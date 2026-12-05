@@ -1,0 +1,135 @@
+# How the two stores can be used as APIs
+
+Tested against the live sites on 6 December 2026. Neither company offers a public
+API; these are the JSON endpoints their own websites use. They are undocumented
+and can change without warning. `npm run smoke` shows quickly whether they have.
+
+## Approach
+
+| Option | Verdict |
+| --- | --- |
+| Call the sites' JSON endpoints directly | **Chosen.** Both answer plain HTTP requests with no login. Structured data, fast. |
+| Parse the HTML pages | Rejected. Slower, breaks with any redesign, and New World's pages returned 403 to a plain request. |
+| Embed the websites in browser views | Rejected. Shows the sites but cannot combine or compare their data. |
+
+Browsing requests are identified as `GCC/1.0 (desktop app)`. Account requests go
+through the app's own browser session, with that browser's normal identity.
+Woolworths reset `curl`'s HTTP/2 connections, while HTTP/1.1 (what Node's
+`fetch` uses) worked.
+
+## Woolworths NZ (`https://www.woolworths.co.nz/api/v1`)
+
+Every request sends `x-requested-with: OnlineShopping.WebApp`.
+
+| Purpose | Request |
+| --- | --- |
+| Search | `GET /products?target=search&search=milk&page=1&size=48` |
+| Browse | `GET /products?target=browse&dasFilter=Department;;fridge-deli;false&dasFilter=Aisle;;milk;false` |
+| Specials | `GET /products?target=specials` |
+| Product detail | `GET /products/{sku}` |
+| Department tree | `GET /shell`, under `mainNavs` > `Browse` |
+| Pickup stores | `GET /addresses/pickup-addresses` |
+| Choose store | `PUT /fulfilment/my/pickup-addresses` `{"addressId": n}` with session cookies and `x-xsrf-token` |
+
+- `size` up to 120. Browse results stop at 10,000, so a full download goes department by department.
+- Prices are dollars. With `isClubPrice`, `salePrice` needs a rewards card.
+- Search and detail both include the barcode.
+- Server-side price sorting of searches gave inconsistent totals, so the app sorts locally instead.
+- With no store chosen the site assumes a default delivery area (Glenfield in testing).
+
+## New World (`https://api-prod.newworld.co.nz/v1/edge`)
+
+`POST https://www.newworld.co.nz/api/user/get-current-user` returns an anonymous
+token valid for 30 minutes, sent as `Authorization: Bearer …`.
+
+| Purpose | Request |
+| --- | --- |
+| Stores | `GET /store` |
+| Category tree | `GET /store/{storeId}/categories` |
+| Search, browse, specials | `POST /search/paginated/products` |
+| Product detail | `GET /store/{storeId}/product/{productId}` |
+| Images | `https://a.fsimg.co.nz/product/retail/fan/image/400x400/{number}.png` |
+
+- Filters are Algolia syntax: `stores:{id}`, `category0NI:"Pantry"`, `onPromotion:{id}`. The suffix is the store's region (`NI` or `SI`).
+- 50 results per page and 1,000 per query at most. A full download splits by category until each slice fits.
+- Prices are cents. `cardDependencyFlag` marks Clubcard prices; `threshold > 1` is a multibuy.
+- Only the detail endpoint has the barcode (field `sku`), and its `promotions` field holds no prices.
+
+## Accounts, trolleys and checkout
+
+Each store has its own persistent browser session. Sign-in and payment happen on
+the store's own pages; the app reads the account and trolley through that session.
+
+| | Woolworths | New World |
+| --- | --- | --- |
+| Sign in | `https://www.woolworths.co.nz/auth/login` (goes to `auth.woolworths.co.nz`) | `https://login.clubplus.co.nz/?banner=MNW&channel=WEB&callback_url=…/auth/callback` |
+| Am I signed in? | `GET /auth/profile` (401 when not) | roles inside the token from `get-current-user` (`ANONYMOUS` when not) |
+| Read trolley | GraphQL `customerCart` at `/api/graphql` | `GET /v1/edge/cart` |
+| Set quantity | GraphQL `setCartLineItemQuantity`, `{variantKey: "282819-EA" or "…-KG", quantity}` | `POST /v1/edge/cart` `{products:[{productId, quantity, sale_type}]}`; grams for `WEIGHT`; 0 removes |
+| Set trolley store | on Woolworths' pages | `POST /v1/edge/cart/store/{storeId}`, needed before the first item |
+| Checkout page | `/cart` | `/shop/shopping-cart` |
+
+### What has and has not been verified (6 December 2026)
+
+- **Confirmed by the owner with a real account:** signing in on the Woolworths page.
+- **Verified live:** New World's trolley as an anonymous visitor (add, change, remove, weighed items, assigning a store). Reading an empty Woolworths trolley. Both sign-in pages open inside the app.
+- **Partly verified:** Woolworths refuses visitors with `banned for cart type 'GuestCart'`, which shows the server accepts the shape of the request, not that it works for a member.
+- **Not verified, needs a real account:** New World sign-in, Woolworths adding and weighed quantities, New World's member trolley, and both checkout pages when signed in.
+
+## Everyday Rewards (Woolworths)
+
+All through `/api/graphql` with the signed-in session.
+
+| Purpose | Operation |
+| --- | --- |
+| Balance and points | `me { loyaltyBalance { displayBalance … redeemableBalance … } }` |
+| Boosts | `availableBoostOffers`; switch on with `boostOffers(offerIds)` |
+| What the trolley earns, and what can be spent | `customerCart { rewardsEstimated, rewardsEligibility, checkout }` |
+| Spend on this order | `setCartRewardsValue({rewardsValueAsCents})`; `0` removes it |
+
+Checked as a visitor on 6 December 2026: the live server accepts the shape of each
+request and refuses it only for not being signed in (trolley rewards read back
+empty). The values a member gets, including the wording of offer states, are
+**not verified**. Nothing is boosted or spent unless the shopper clicks it. New
+World's Club+ points have not been looked into.
+
+## Purchase history and the home page
+
+| | Woolworths (`/api/graphql`) | New World (`/v1/edge`) |
+| --- | --- | --- |
+| The store's own "buy again" | `My.products(searchInput: {byBuyAgain: {sortBy: FREQUENCY}})` | `POST /order/previousPurchases`, then `decorateProducts` |
+| Past orders | `orders(input)`, then `order(orderNumber)` for the lines | `GET /order/paged`, then `/order/{id}` or `/order/instore?orderId=` |
+
+As a visitor, Woolworths' buy-again returns nothing and its orders are refused;
+New World's previous purchases returns nothing and its orders answer 401. **None
+of this has been read from a real account.** In particular the field holding a
+New World order's date is a guess (`orderDate` in `src/core/accounts.js`).
+
+The rules are in `src/core/recommend.js`:
+
+- **Running low:** needs two or more purchases on different days; shown once 75% of the median gap has passed, dropped after three gaps.
+- **Biggest drops:** ranked by percentage off, then dollars saved, with at most one per brand and three per aisle at first.
+- **Goes with your trolley:** a hand-written list of pairings, searched in the store. It is not a store's own recommendation engine.
+- Alcohol and tobacco are never recommended.
+
+## Matching products across stores
+
+New World search results have no barcode, so candidates are ranked on brand, pack
+size and shared words in the name, then confirmed by barcode where possible.
+
+## Legal status
+
+**This project has not had a legal review.**
+
+- New World's [website terms](https://www.newworld.co.nz/terms-and-conditions): an automated summary of the page found no clause naming scraping or bots, but did find restrictions on copying or reposting content without permission and on interfering with the service. Only part of the page was checked word for word, and the separate online shopping terms were not read.
+- Woolworths' [online shopping, website and app terms](https://www.woolworths.co.nz/help/terms-conditions/online-shopping-website-app) have **not been read in full** (the page timed out). Search excerpts showed a clause against manipulating or getting around its automated tools, and the right to suspend accounts for suspected breaches. No excerpt named scraping.
+- Permission has not been asked of either company.
+- Neither company's logo is used, and no endorsement is implied.
+- The app changes real account trolleys.
+- The GCC logo has not been checked against existing trademarks.
+- Full catalogue downloads load the sites far more than ordinary browsing.
+
+## Sources
+
+- Live requests to both sites (the main source for everything above).
+- [Unofficial New World / PAK'nSAVE endpoint list](https://gist.github.com/Arefu/b12d83a5dffb6573a1b1907044ad8de4)

@@ -1,0 +1,42 @@
+// Pack sizes and unit prices, normalised so the two stores can be compared.
+
+const UNIT_FACTORS = {
+  mg: ['g', 0.001],
+  g: ['g', 1],
+  kg: ['g', 1000],
+  ml: ['ml', 1],
+  l: ['ml', 1000],
+  ea: ['ea', 1],
+  pk: ['ea', 1],
+  pack: ['ea', 1],
+  each: ['ea', 1],
+};
+
+const SIZE_RE = /(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(mg|kg|ml|g|l|each|ea|pack|pk)\b/i;
+
+/** "6 x 330ml" -> { total: 1980, unit: 'ml', count: 6 }. Returns null if unknown. */
+export function parseSize(text) {
+  if (!text) return null;
+  const match = SIZE_RE.exec(String(text));
+  if (!match) return null;
+  const count = match[1] ? Number(match[1]) : 1;
+  const [unit, factor] = UNIT_FACTORS[match[3].toLowerCase()];
+  const total = Math.round(count * Number(match[2]) * factor * 1000) / 1000;
+  return total > 0 ? { total, unit, count } : null;
+}
+
+/**
+ * Turns "price per measure" (e.g. 51 cents per "100g") into cents per
+ * kg / litre / each, so unit prices sort correctly across measures.
+ */
+export function standardUnitPrice(cents, measure) {
+  if (!Number.isFinite(cents) || cents <= 0 || !measure) return null;
+  const text = String(measure).trim();
+  const size = parseSize(/^\d/.test(text) ? text : `1${text}`);
+  if (!size) return null;
+  const base = size.unit === 'ea' ? 1 : 1000;
+  const label = { g: 'kg', ml: 'L', ea: 'ea' }[size.unit];
+  return { cents: Math.round((cents * base) / size.total), per: label };
+}
+
+export const toCents = (dollars) => (Number.isFinite(dollars) ? Math.round(dollars * 100) : null);

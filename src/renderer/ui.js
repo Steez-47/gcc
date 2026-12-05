@@ -1,0 +1,144 @@
+// Small pieces shared by the views: DOM building, icons, money.
+
+export const RETAILERS = ['woolworths', 'newworld'];
+export const NAMES = { woolworths: 'Woolworths', newworld: 'New World' };
+export const call = (name, ...args) => window.gcc.call(name, ...args);
+export const $ = (selector) => document.querySelector(selector);
+
+/** Builds a DOM node. Shop data only ever goes in as text, never as HTML. */
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key === 'class') node.className = value;
+    else if (key.includes('-')) node.setAttribute(key, value); // data-*, aria-*
+    else node[key] = value;
+  }
+  node.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+const ICONS = {
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  usual: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
+  special: 'M19 5 5 19M7 4.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM17 14.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z',
+  fruit: 'M3.5 20.5 12 8.5c2-1 4.5 1.5 3.5 3.5zM14 10l6-6M14 10l7-1M14 10l1-7',
+  meat: 'M5 6c5-4 15-2 15 5 0 6-6 10-11 9-5-1-7-5-6-8zM13 9a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  fish: 'M3 12c4-7 11-7 15 0-4 7-11 7-15 0zM18 12l3.5-4.5v9zM7.5 11h.01',
+  dairy: 'M7.5 8.5 9.5 3h5l2 5.5V21h-9zM7.5 8.5h9',
+  bakery: 'M5 12.5C2.5 11 3.5 6 8 6h8c4.5 0 5.5 5 3 6.5V19H5z',
+  frozen: 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9',
+  pantry: 'M8 3h8v4H8zM6 7h12v14H6zM6 12h12',
+  drinks: 'M10 3h4v4l2 4v10H8V11l2-4z',
+  wine: 'M7 3h10c0 6-2 9-5 9S7 9 7 3zM12 12v9M8 21h8',
+  house: 'M8 11h8v10H8zM10 11V6h4v5M14 6h4M10 6H7.5',
+  health: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z',
+  baby: 'M9 8h6v13H9zM10 8V5h4v3M12 5V3M9 13h3M9 17h3',
+  pet: 'M12 12c3 0 6 3.5 6 6 0 3-4 1.5-6 1.5S6 21 6 18c0-2.500 3-6 6-6zM5 9h.01M9 5h.01M15 5h.01M19 9h.01',
+  meal: 'M3 11h18a9 8 0 0 1-18 0zM9 7V4M13 7V3M17 7V5',
+  aisle: 'M4 4h16v16H4zM4 10h16M4 16h16',
+  data: 'M12 3v12M7 10l5 5 5-5M4 20h16',
+  gift: 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C9 7 7 6 7 4.500S8 3 9 3c2 0 3 4 3 4zm0 0c3 0 5-1 5-2.500S16 3 15 3c-2 0-3 4-3 4z',
+  basket: 'M3 9.5h18L19 20H5zM8 9.5 12 4l4 5.5',
+  search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5l5 5',
+  user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.500-6 8-6s8 2 8 6',
+  left: 'M15 5l-7 7 7 7',
+  right: 'M9 5l7 7-7 7',
+  down: 'M6 9l6 6 6-6',
+  close: 'M5 5l14 14M19 5 5 19',
+  minimize: 'M5 12h14',
+  maximize: 'M6 6h12v12H6z',
+  restore: 'M9 9V5h10v10h-4M5 9h10v10H5z',
+};
+
+export function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'ic');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name] ?? ICONS.aisle);
+  svg.append(path);
+  return svg;
+}
+
+const AISLE_ICONS = [
+  [/christmas|cracker|deal|week/i, 'special'],
+  [/fruit|veg/i, 'fruit'],
+  [/fish|seafood(?!.*meat)/i, 'fish'],
+  [/meat|poultry/i, 'meat'],
+  [/dairy|fridge|egg/i, 'dairy'],
+  [/bakery/i, 'bakery'],
+  [/frozen/i, 'frozen'],
+  [/beer|wine|cider/i, 'wine'],
+  [/drink/i, 'drinks'],
+  [/health|body|beauty/i, 'health'],
+  [/baby|child|toddler/i, 'baby'],
+  [/pet/i, 'pet'],
+  [/household|clean/i, 'house'],
+  [/dinner|meal|snack|treat/i, 'meal'],
+  [/pantry/i, 'pantry'],
+];
+
+export const aisleIcon = (name) => icon(/meat.*seafood/i.test(name) ? 'meat' : (AISLE_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? 'aisle'));
+
+export const dollars = (cents) => (cents == null ? '—' : `$${(cents / 100).toFixed(2)}`);
+
+/** The big shelf-ticket price: small dollar sign, raised cents. */
+export function price(cents, suffix = '') {
+  if (cents == null) return el('span', { class: 'price' }, '—');
+  return el(
+    'span',
+    { class: 'price', 'aria-label': `${dollars(cents)}${suffix}` },
+    el('i', {}, '$'),
+    String(Math.floor(cents / 100)),
+    el('sup', {}, String(cents % 100).padStart(2, '0')),
+    suffix && el('small', {}, suffix),
+  );
+}
+
+/** Writes text only when it differs, so nothing flickers. */
+export function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+/**
+ * Keeps one node per item inside `container`: new items are added at the end,
+ * departed ones removed, and the rest updated where they are.
+ */
+export function keepIn(container, cache, items, keyOf, make) {
+  const wanted = new Set(items.map(keyOf));
+  for (const [key, entry] of cache) {
+    if (wanted.has(key)) continue;
+    entry.node.remove();
+    cache.delete(key);
+  }
+  for (const item of items) {
+    let entry = cache.get(keyOf(item));
+    if (!entry) {
+      entry = make(item);
+      cache.set(keyOf(item), entry);
+      container.append(entry.node);
+    }
+    entry.update(item);
+  }
+}
+
+export const amount = (product, quantity) => (product.perKg ? `${Number(quantity.toFixed(2))} kg` : String(quantity));
+
+export function picture(src, alt = '') {
+  const image = el('img', { src: src ?? '', alt, loading: 'lazy', draggable: false, class: 'pending' });
+  image.addEventListener('load', () => image.classList.remove('pending'));
+  if (!src) image.className = 'missing';
+  image.addEventListener('error', () => image.classList.add('missing'));
+  return image;
+}
+
+let toastTimer;
+export function toast(message) {
+  const box = $('#toast');
+  box.textContent = message;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (box.hidden = true), 7000);
+}

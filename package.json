@@ -1,0 +1,67 @@
+{
+  "name": "gcc",
+  "productName": "GCC",
+  "version": "1.0.0",
+  "description": "Shop at New Zealand Woolworths or New World from one desktop app.",
+  "author": "Steez-47",
+  "homepage": "https://github.com/Steez-47/gcc",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Steez-47/gcc.git"
+  },
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "smoke": "node test/live-smoke.js",
+    "dist": "electron-builder --linux --x64 --publish never",
+    "dist:win": "electron-builder --win --x64 --publish never",
+    "install:local": "sh scripts/install-local.sh"
+  },
+  "build": {
+    "appId": "io.github.steez47.gcc",
+    "productName": "GCC",
+    "files": [
+      "src/**",
+      "assets/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Utility",
+      "icon": "assets/icon.png",
+      "executableName": "gcc-desktop",
+      "artifactName": "GCC-${version}-linux-${arch}.${ext}",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "GCC-${version}-windows-setup.exe"
+    },
+    "portable": {
+      "artifactName": "GCC-${version}-windows-portable.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "desktopName": "gcc.desktop"
+}

@@ -1,0 +1,274 @@
+// Product page, store picker, first-run welcome and data export.
+
+import { openDialog } from './modal.js';
+import { $, NAMES, RETAILERS, call, dollars, el, icon, picture, price, toast } from './ui.js';
+
+export const flagFor = (product) => {
+  if (product.inStock === false) return 'Out of stock';
+  if (product.memberOnly) return product.retailer === 'newworld' ? 'Clubcard' : 'Rewards card';
+  if (product.promo) return product.promo;
+  return product.special ? 'Special' : '';
+};
+
+export const metaFor = (product) =>
+  [product.perKg ? 'Loose' : product.size, product.unitPrice && `${dollars(product.unitPrice.cents)} / ${product.unitPrice.per}`].filter(Boolean).join(' · ');
+
+const closeButton = (dialog) => el('button', { class: 'close', onclick: () => dialog.close(), 'aria-label': 'Close' }, icon('close'));
+
+// ---------------------------------------------------------------- product page
+
+export function createDetail({ trolley, shopAt }) {
+  let ticket = 0;
+
+  async function open(product) {
+    const mine = ++ticket;
+    const dialog = $('#detail');
+    const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
+    const gallery = el('div', { class: 'gallery' }, picture(product.image, product.name));
+    const barcode = el('span', {}, product.barcode ? `Barcode ${product.barcode}` : '');
+    const compare = el('section', { class: 'compare' });
+    const body = el('div', {}, el('p', { class: 'note' }, 'Loading details…'));
+    const flag = flagFor(product);
+
+    dialog.dataset.retailer = product.retailer;
+    dialog.replaceChildren(
+      el('div', { class: 'dh' }, el('b', {}, NAMES[product.retailer]), closeButton(dialog)),
+      el(
+        'div',
+        { class: 'db' },
+        gallery,
+        el('div', { class: 'edge' }),
+        el(
+          'div',
+          { class: 'ticket' },
+          trolley.control(product),
+          flag && el('div', { class: 'flag' }, flag),
+          price(product.priceCents, product.perKg ? ' /kg' : ''),
+          product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents)),
+        ),
+        el('h2', {}, product.name),
+        el('p', { class: 'note' }, metaFor(product)),
+        el(
+          'p',
+          { class: 'note row' },
+          barcode,
+          el('button', { class: 'link', onclick: () => call('openShopPage', product.url ?? '').catch((error) => toast(error.message)), hidden: !product.url }, 'Open on website ↗'),
+        ),
+        compare,
+        body,
+      ),
+    );
+    openDialog(dialog);
+    dialog.querySelector('.db').scrollTop = 0;
+
+    let code = product.barcode;
+    try {
+      const detail = await call('detail', product.retailer, product.id);
+      if (mine !== ticket) return;
+      code ||= detail.barcode;
+      barcode.textContent = code ? `Barcode ${code}` : '';
+      if (detail.images.length > 1) gallery.replaceChildren(...detail.images.slice(0, 5).map((source) => picture(source, product.name)));
+      body.replaceChildren(
+        ...detail.sections.map((section) => el('section', {}, el('h3', {}, section.title), el('p', { class: 'text' }, section.text))),
+        ...(detail.nutrition
+          ? [
+              el(
+                'section',
+                {},
+                el('h3', {}, 'Nutrition'),
+                el('p', { class: 'note' }, detail.nutrition.note),
+                el(
+                  'table',
+                  {},
+                  el('tr', {}, detail.nutrition.columns.map((name) => el('th', {}, name))),
+                  detail.nutrition.rows.map((row) => el('tr', {}, row.map((value) => el('td', {}, value)))),
+                ),
+              ),
+            ]
+          : []),
+        el('details', {}, el('summary', {}, 'Raw data from the store'), el('pre', {}, JSON.stringify(detail.raw, null, 2))),
+      );
+    } catch (error) {
+      if (mine !== ticket) return;
+      body.replaceChildren(el('p', { class: 'warn' }, `Details unavailable: ${error.message}`));
+    }
+
+    compare.replaceChildren(el('h3', {}, `At ${NAMES[other]}`), el('p', { class: 'note' }, 'Looking…'));
+    try {
+      const found = await call('counterpart', product, code);
+      if (mine !== ticket) return;
+      const exact = found.filter((entry) => entry.sameBarcode);
+      const shown = exact.length ? exact : found.slice(0, 2);
+      compare.replaceChildren(
+        el('h3', {}, `At ${NAMES[other]}`),
+        ...(shown.length
+          ? shown.map((entry) =>
+              el(
+                'button',
+                { class: 'match', 'data-retailer': other, onclick: () => shopAt(other, entry.product) },
+                picture(entry.product.image),
+                el(
+                  'span',
+                  {},
+                  el('small', {}, entry.sameBarcode ? 'Same barcode' : 'Similar, check the size'),
+                  el('span', {}, entry.product.name),
+                  el('small', {}, metaFor(entry.product)),
+                ),
+                el('b', {}, dollars(entry.product.priceCents)),
+              ),
+            )
+          : [el('p', { class: 'note' }, 'Nothing similar found.')]),
+      );
+    } catch (error) {
+      if (mine !== ticket) return;
+      compare.replaceChildren(el('p', { class: 'warn' }, `Could not check ${NAMES[other]}: ${error.message}`));
+    }
+  }
+
+  return open;
+}
+
+// ---------------------------------------------------------------- store picker
+
+export function openPicker({ retailer, stores, selected, onPick }) {
+  const dialog = $('#picker');
+  const all = [...(retailer === 'woolworths' ? [{ id: '', name: 'No particular store', address: 'Prices for the website’s default area' }] : []), ...stores];
+  const list = el('div', { class: 'storeList' });
+  const filter = el('input', { type: 'search', placeholder: 'Type a suburb, town or street', autofocus: true });
+  const draw = () => {
+    const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = all.filter((store) => words.every((word) => `${store.name} ${store.address}`.toLowerCase().includes(word)));
+    list.replaceChildren(
+      ...hits.map((store) =>
+        el(
+          'button',
+          {
+            class: store.id === selected ? 'on' : '',
+            onclick: () => {
+              dialog.close();
+              onPick(store.id);
+            },
+          },
+          el('b', {}, store.name),
+          el('span', {}, store.address),
+        ),
+      ),
+      ...(hits.length ? [] : [el('p', { class: 'note' }, stores.length ? 'No store matches that.' : 'The store list could not be loaded. Check your connection and try again.')]),
+    );
+  };
+  filter.addEventListener('input', draw);
+  dialog.dataset.retailer = retailer;
+  dialog.replaceChildren(el('div', { class: 'dh' }, el('b', {}, `Choose your ${NAMES[retailer]}`), closeButton(dialog)), filter, list);
+  draw();
+  openDialog(dialog);
+  filter.focus();
+  list.querySelector('.on')?.scrollIntoView({ block: 'center' });
+}
+
+// ---------------------------------------------------------------- welcome
+
+export function showWelcome(choose) {
+  const box = $('#welcome');
+  box.replaceChildren(
+    el('div', { class: 'hello' }, el('img', { src: 'logo.svg', alt: 'GCC' }), el('h1', {}, 'Where are you shopping?'), el('p', {}, 'You can switch at any time.')),
+    el(
+      'div',
+      { class: 'choices' },
+      RETAILERS.map((retailer) =>
+        el(
+          'button',
+          {
+            'data-retailer': retailer,
+            onclick: () => {
+              box.hidden = true;
+              choose(retailer);
+            },
+          },
+          el('b', {}, NAMES[retailer]),
+          el('span', {}, 'Start shopping →'),
+        ),
+      ),
+    ),
+  );
+  box.hidden = false;
+}
+
+// ---------------------------------------------------------------- data export
+
+export function createDataDialog() {
+  const dialog = $('#data');
+  const progress = {};
+  let status = null;
+
+  async function refresh() {
+    status = await call('catalogueStatus');
+    render();
+  }
+
+  async function download(retailer) {
+    progress[retailer] = { done: 0, steps: 1, label: 'Starting', count: 0 };
+    status[retailer].running = true;
+    render();
+    try {
+      const result = await call('downloadCatalogue', retailer);
+      toast(`${NAMES[retailer]}: saved ${result.count.toLocaleString()} products`);
+    } catch (error) {
+      toast(`${NAMES[retailer]} download: ${error.message}`);
+    }
+    delete progress[retailer];
+    await refresh();
+  }
+
+  async function exportAs(format) {
+    try {
+      const result = await call('exportCatalogue', format);
+      if (result) toast(`Saved ${result.count.toLocaleString()} products to ${result.filePath}`);
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  function render() {
+    if (!dialog.open || !status) return;
+    dialog.replaceChildren(
+      el('div', { class: 'dh' }, el('b', {}, 'Data & export'), closeButton(dialog)),
+      el(
+        'div',
+        { class: 'db' },
+        el('p', { class: 'note' }, 'Download every product a store lists, with today’s prices, and save it as a spreadsheet or JSON.'),
+        RETAILERS.map((retailer) => {
+          const saved = status[retailer];
+          const step = progress[retailer];
+          return el(
+            'section',
+            { class: 'download', 'data-retailer': retailer },
+            el('h3', {}, NAMES[retailer]),
+            el('p', { class: 'note' }, saved.count ? `${saved.count.toLocaleString()} products from ${saved.store}, ${new Date(saved.downloadedAt).toLocaleString('en-NZ')}` : 'Not downloaded yet. Takes a few minutes.'),
+            saved.warnings.length ? el('p', { class: 'warn' }, `${saved.warnings.length} categories may be incomplete.`) : null,
+            saved.running
+              ? el(
+                  'div',
+                  {},
+                  el('progress', { max: step?.steps ?? 1, value: step?.done ?? 0 }),
+                  el('p', { class: 'note' }, step ? `${step.label}: ${step.count.toLocaleString()} products` : 'Downloading…'),
+                  el('button', { class: 'plain', onclick: () => call('cancelDownload', retailer) }, 'Cancel'),
+                )
+              : el('button', { class: 'solid', onclick: () => download(retailer) }, saved.count ? 'Download again' : 'Download'),
+          );
+        }),
+        el('div', { class: 'row' }, el('button', { class: 'plain', onclick: () => exportAs('csv') }, 'Export CSV'), el('button', { class: 'plain', onclick: () => exportAs('json') }, 'Export JSON')),
+      ),
+    );
+  }
+
+  window.gcc.onProgress((update) => {
+    progress[update.retailer] = update;
+    render();
+  });
+
+  return () => {
+    dialog.replaceChildren(el('div', { class: 'dh' }, el('b', {}, 'Data & export'), closeButton(dialog)));
+    openDialog(dialog);
+    refresh().catch((error) => toast(error.message));
+  };
+}

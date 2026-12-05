@@ -1,0 +1,182 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { toCsv } from '../core/catalogue.js';
+import { createService, RETAILERS } from '../core/service.js';
+import { clearStoreSession, createAccounts, openStoreWindow } from './stores.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const page = path.join(here, '../renderer/index.html');
+const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz']);
+const CALLS = [
+  'getSettings',
+  'homeDeals',
+  'homePersonal',
+  'homePairs',
+  'setRetailer',
+  'setStore',
+  'stores',
+  'categories',
+  'list',
+  'detail',
+  'counterpart',
+  'usuals',
+  'trolley',
+  'refreshTrolley',
+  'setQuantity',
+  'rewards',
+  'cartRewards',
+  'boostOffers',
+  'useRewards',
+  'catalogueStatus',
+  'cancelDownload',
+];
+
+let window = null;
+
+async function openShopPage(address) {
+  const url = new URL(address);
+  if (url.protocol !== 'https:' || !SHOP_HOSTS.has(url.host)) throw new Error('Only Woolworths and New World pages can be opened');
+  await shell.openExternal(url.href);
+}
+
+async function exportCatalogue(service, format) {
+  const products = await service.catalogueProducts();
+  if (!products.length) throw new Error('Download a catalogue first');
+  const extension = format === 'json' ? 'json' : 'csv';
+  const { filePath, canceled } = await dialog.showSaveDialog(window, {
+    defaultPath: path.join(app.getPath('downloads'), `gcc-products.${extension}`),
+    filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+  });
+  if (canceled || !filePath) return null;
+  await writeFile(filePath, extension === 'json' ? JSON.stringify(products, null, 2) : toCsv(products));
+  return { filePath, count: products.length };
+}
+
+function accountCalls(service, accounts) {
+  const check = (retailer) => {
+    if (!RETAILERS.includes(retailer)) throw new Error(`Unknown retailer: ${retailer}`);
+  };
+  const signIn = async (retailer) => {
+    check(retailer);
+    await openStoreWindow(retailer, 'signIn', {
+      parent: window,
+      closeWhen: async () => {
+        accounts[retailer].forget();
+        return (await accounts[retailer].status()).signedIn;
+      },
+    });
+    accounts[retailer].forget();
+    return service.refreshTrolley(retailer);
+  };
+  return {
+    signIn,
+    async signOut(retailer) {
+      check(retailer);
+      await clearStoreSession(retailer);
+      return service.signedOut(retailer);
+    },
+    /** Payment happens on the store's own trolley and checkout pages. */
+    async checkout(retailer) {
+      check(retailer);
+      let view = await service.refreshTrolley(retailer);
+      if (!view.account.signedIn) view = await signIn(retailer);
+      if (!view.account.signedIn) return view;
+      await openStoreWindow(retailer, 'trolley', { parent: window });
+      accounts[retailer].forget();
+      return service.refreshTrolley(retailer);
+    },
+  };
+}
+
+const windowState = () => ({ maximized: Boolean(window?.isMaximized()) });
+
+/** The buttons of the app's own title bar. */
+function windowControl(action) {
+  if (action === 'minimize') window.minimize();
+  else if (action === 'maximize') window.isMaximized() ? window.unmaximize() : window.maximize();
+  else if (action === 'close') window.close();
+  else if (action !== 'state') throw new Error(`Unknown window action: ${action}`);
+  return action === 'close' ? null : windowState();
+}
+
+function registerCalls(service, accounts) {
+  const handlers = {
+    windowControl,
+    ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
+    ...accountCalls(service, accounts),
+    downloadCatalogue: (retailer) =>
+      service.downloadCatalogue(retailer, (progress) => window?.webContents.send('gcc:progress', progress)),
+    exportCatalogue: (format) => exportCatalogue(service, format),
+    openShopPage,
+  };
+  ipcMain.handle('gcc:call', async (event, name, args) => {
+    // Only the app's own window may call in; store windows have no bridge at all,
+    // and this window is never allowed to navigate away from its page. (Comparing
+    // file addresses as text would be fragile with Windows paths.)
+    if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Unexpected caller');
+    if (!Object.hasOwn(handlers, name)) throw new Error(`Unknown call: ${name}`);
+    // Errors are returned as data so the message reaches the UI unwrapped.
+    try {
+      return { value: await handlers[name](...args) };
+    } catch (error) {
+      console.warn(`${name} failed: ${error.message}`);
+      return { error: error.message };
+    }
+  });
+}
+
+function createWindow() {
+  window = new BrowserWindow({
+    width: 1320,
+    height: 860,
+    minWidth: 880,
+    minHeight: 560,
+    title: 'GCC',
+    // No system title bar on any platform: the header is the title bar.
+    frame: false,
+    backgroundColor: '#101014',
+    icon: path.join(here, '../../assets/icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  for (const change of ['maximize', 'unmaximize']) window.on(change, () => window.webContents.send('gcc:window', windowState()));
+  window.on('closed', () => {
+    window = null;
+    app.quit();
+  });
+  window.loadFile(page);
+}
+
+// Lets Windows group the window with its shortcut on the taskbar.
+app.setAppUserModelId('io.github.steez47.gcc');
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore();
+    window?.focus();
+  });
+  app.on('window-all-closed', () => app.quit());
+  app
+    .whenReady()
+    .then(async () => {
+      const accounts = createAccounts();
+      const service = await createService(app.getPath('userData'), { accounts });
+      registerCalls(service, accounts);
+      // Let any trolley write finish before the process goes away.
+      app.once('will-quit', (event) => {
+        event.preventDefault();
+        service.flush().finally(() => app.exit(0));
+      });
+      createWindow();
+    })
+    .catch((error) => {
+      dialog.showErrorBox('GCC could not start', error.stack ?? error.message);
+      app.quit();
+    });
+}

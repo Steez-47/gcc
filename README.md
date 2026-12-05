@@ -1,0 +1,80 @@
+<img src="assets/icon.svg" width="72" height="72" alt="">
+
+# GCC
+
+A desktop app for grocery shopping at New Zealand **Woolworths** or **New World**,
+for Linux and Windows. Pick a store, fill your trolley, sign in to your own
+account and check out on the store's own page.
+
+> **Unofficial.** GCC is not affiliated with, endorsed by or supported by
+> Woolworths, New World or Foodstuffs. Their names and trademarks belong to them.
+> The app relies on the undocumented services their websites use, which can change
+> or be blocked at any time. Check the stores' terms before using it; you use it
+> at your own risk.
+
+## Download
+
+Get the latest build from the [Releases](https://github.com/Steez-47/gcc/releases) page.
+
+| System | File | Notes |
+| --- | --- | --- |
+| Windows 10/11 (64-bit) | `GCC-…-windows-setup.exe` | Installer |
+| Windows 10/11 (64-bit) | `GCC-…-windows-portable.exe` | Runs without installing |
+| Linux (64-bit) | `GCC-…-linux-x86_64.AppImage` | `chmod +x`, then run. Needs FUSE 2 (`libfuse2`). |
+| Linux (64-bit) | `GCC-…-linux-x64.tar.gz` | Unpack and run `gcc-desktop` |
+
+The builds are **not code-signed**. Windows SmartScreen will warn the first time
+(**More info → Run anyway**). On distributions that restrict unprivileged user
+namespaces, such as recent Ubuntu, the Linux builds may refuse to start.
+`SHA256SUMS.txt` on each release lets you check a download.
+
+## What it does
+
+- **Home:** your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, and deals by aisle.
+- **Browse** aisles, specials and search results at the store you choose.
+- **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley.
+- **Check out** on the store's own page. GCC never places an order itself.
+- **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
+- **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
+- **Data & export:** download a store's product list as CSV or JSON.
+
+Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to search.
+
+## Your account and data
+
+- You type your password into the store's own sign-in page, in a separate window that GCC's interface cannot reach into.
+- Each store's sign-in session, your trolley and settings are kept only on your computer (`~/.config/GCC` on Linux, `%APPDATA%\GCC` on Windows). **Sign out** erases that store's session.
+- GCC has no server of its own and sends no analytics. It talks to the two stores and their sign-in and image services.
+
+## Known limits
+
+- **Several signed-in features have had little or no testing with real accounts:** trolley syncing, checkout, Everyday Rewards, purchase history, and New World sign-in. Check your trolley on the store's page before you pay.
+- A signed-out estimate ignores multibuy discounts.
+- A Woolworths account trolley is priced for the pickup or delivery choice on the account, which you change on Woolworths' pages.
+- Finding a product at the other store is a guess unless the barcode matches.
+- New World Club+ points are not shown.
+
+## Build from source
+
+Needs Node.js 22 or newer.
+
+```sh
+npm install
+node node_modules/electron/install.js   # only if Electron was not downloaded
+npm start                               # run from source
+npm run dist                            # Linux builds into dist/
+npm run dist:win                        # Windows builds (needs Wine on Linux)
+npm run install:local                   # Linux: add the built AppImage to your app menu
+```
+
+```sh
+npm test        # offline tests
+npm run smoke   # real requests to both stores, to check they still behave
+```
+
+| Path | Contents |
+| --- | --- |
+| `src/core/` | Store adapters, accounts, trolley, recommendations. Plain Node, no Electron. |
+| `src/main/` | Windows, store sign-in sessions and the bridge to the interface. |
+| `src/renderer/` | Interface in plain HTML, CSS and JavaScript. Typeface: Archivo (SIL OFL). |
+| `docs/research.md` | How the two sites work, what has been verified, and the legal status. |
