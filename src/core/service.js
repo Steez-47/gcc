@@ -4,9 +4,18 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createCatalogueStore } from './catalogue.js';
 import { createHomeData } from './home.js';
+import { jsonFile } from './jsonfile.js';
 import { brandKey, matchScore, nameScore } from './match.js';
-import { createNewWorld, DEFAULT_STORE } from './newworld.js';
+import { createNewWorld, DEFAULT_STORE, DIETS } from './newworld.js';
+import { createPriceHistory, priceVerdict } from './prices.js';
+import { totalCents } from './pricing.js';
+import { proteinPerDollar } from './protein.js';
+import { fetchRecipe, ingredientItem, isLink } from './recipe.js';
+import { createSaved, isHit } from './saved.js';
+import { LIST_LIMIT, parseList, quantityFor, rankChoices } from './shoppinglist.js';
+import { findSwaps } from './swaps.js';
 import { createTrolley } from './trolley.js';
+import { parseSize } from './units.js';
 import { createWoolworths } from './woolworths.js';
 
 export const RETAILERS = ['woolworths', 'newworld'];
@@ -15,15 +24,22 @@ const byConfidence = (a, b) => b.sameBarcode - a.sameBarcode || b.score - a.scor
 
 const signedOutAccount = { status: async () => ({ signedIn: false, name: null }), setStore: async () => {}, forget() {} };
 
+const SWAP_LINES = 30;
+const PROTEIN_BATCH = 60;
+
 export async function createService(
   dataDirectory,
-  { adapters = { woolworths: createWoolworths(), newworld: createNewWorld() }, accounts = { woolworths: signedOutAccount, newworld: signedOutAccount } } = {},
+  {
+    adapters: stores = { woolworths: createWoolworths(), newworld: createNewWorld() },
+    accounts = { woolworths: signedOutAccount, newworld: signedOutAccount },
+    readRecipe = fetchRecipe,
+  } = {},
 ) {
   const settingsFile = path.join(dataDirectory, 'settings.json');
   const catalogues = createCatalogueStore(dataDirectory);
   const downloads = new Map();
   // `retailer` stays null until the shopper has picked where to shop.
-  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE } };
+  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, budgetCents: null, diet: [] };
 
   try {
     const saved = JSON.parse(await readFile(settingsFile, 'utf8'));
@@ -31,6 +47,31 @@ export async function createService(
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable settings: ${error.message}`);
   }
+
+  const saved = await createSaved(path.join(dataDirectory, 'saved.json'));
+  let trolley = null;
+  const history = await createPriceHistory(path.join(dataDirectory, 'prices.json'), {
+    keep: (retailer) => new Set([...saved.ids(retailer), ...(trolley?.ids(retailer) ?? [])]),
+  });
+  const nutritionFile = await jsonFile(path.join(dataDirectory, 'nutrition.json'), { delayMs: 2000 });
+  const nutrition = { woolworths: {}, newworld: {}, ...nutritionFile.data };
+
+  // Every price the app is shown goes into the price diary on the way past.
+  const adapters = Object.fromEntries(
+    RETAILERS.map((retailer) => {
+      const store = stores[retailer];
+      const noting = async (work, pick) => {
+        const storeId = settings.stores[retailer];
+        const result = await work;
+        if (storeId === settings.stores[retailer]) history.record(retailer, storeId, pick(result));
+        return result;
+      };
+      const watched = Object.create(store);
+      watched.list = (options) => noting(store.list(options), (result) => result.products);
+      watched.lookup = (ids) => noting(store.lookup(ids), (products) => products);
+      return [retailer, watched];
+    }),
+  );
   for (const retailer of RETAILERS) adapters[retailer].setStore(settings.stores[retailer]);
 
   const adapter = (retailer) => {
@@ -38,14 +79,31 @@ export async function createService(
     return adapters[retailer];
   };
 
-  const trolley = await createTrolley(path.join(dataDirectory, 'trolley.json'), {
+  trolley = await createTrolley(path.join(dataDirectory, 'trolley.json'), {
     accounts,
     adapters,
     // Woolworths account trolleys get their store on the Woolworths site.
     storeFor: (retailer) => (retailer === 'newworld' ? settings.stores.newworld : null),
   });
 
-  const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer] });
+  // Only New World tags its products well enough to filter on.
+  const dietOf = (retailer) => (retailer === 'newworld' ? (settings.diet ?? []) : []);
+  const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf });
+
+  /** Today's prices for bundles and watched products. Old ones stay if the store is unreachable. */
+  async function refreshSaved(retailer) {
+    const ids = [...saved.ids(retailer)];
+    if (!ids.length) return null;
+    try {
+      await saved.update(retailer, new Map((await adapter(retailer).lookup(ids)).map((product) => [product.id, product])));
+      return null;
+    } catch (error) {
+      return `Could not check today’s prices: ${error.message}`;
+    }
+  }
+
+  const watchList = (retailer) => saved.watches(retailer).map((watch) => ({ ...watch, hit: isHit(watch) }));
+  const bundleList = (retailer) => saved.bundles(retailer).map((bundle) => ({ ...bundle, totalCents: totalCents(bundle.items) }));
 
   async function saveSettings() {
     await mkdir(dataDirectory, { recursive: true });
@@ -56,7 +114,7 @@ export async function createService(
     adapter(retailer).setStore(id);
     settings.stores[retailer] = id;
     await saveSettings();
-    await trolley.reprice(retailer).catch((error) => console.warn(`Could not reprice the trolley: ${error.message}`));
+    await trolley.refreshPrices(retailer, { force: true }).catch((error) => console.warn(`Could not reprice the trolley: ${error.message}`));
   }
 
   return {
@@ -101,7 +159,169 @@ export async function createService(
     },
 
     trolley: (retailer) => trolley.view(retailer),
-    usuals: (retailer) => (adapter(retailer), trolley.usuals(retailer)),
+    refreshPrices: (retailer) => (adapter(retailer), trolley.refreshPrices(retailer)),
+    async usuals(retailer) {
+      adapter(retailer);
+      await trolley.refreshPrices(retailer).catch((error) => console.warn(`Could not update your usuals: ${error.message}`));
+      return trolley.usuals(retailer);
+    },
+
+    // ---- budget and diet
+
+    async setBudget(cents) {
+      settings.budgetCents = cents > 0 ? Math.round(cents) : null;
+      await saveSettings();
+      return settings;
+    },
+
+    dietChoices: () => DIETS,
+
+    async setDiet(tags) {
+      settings.diet = DIETS.filter((tag) => tags?.includes(tag));
+      await saveSettings();
+      home.forget('newworld');
+      return settings;
+    },
+
+    // ---- price history and watching
+
+    async priceHistory(retailer, product) {
+      const storeId = () => settings.stores[retailer];
+      if (!history.summary(retailer, storeId(), product.id)) await adapter(retailer).lookup([product.id]).catch(() => {});
+      const summary = history.summary(retailer, storeId(), product.id);
+      return { summary, verdict: priceVerdict(summary, { special: Boolean(product.special) }), watch: saved.watch(retailer, product.id) };
+    },
+
+    async watches(retailer) {
+      adapter(retailer);
+      const problem = await refreshSaved(retailer);
+      return { watches: watchList(retailer), problem };
+    },
+
+    async setWatch(retailer, product, targetCents) {
+      adapter(retailer);
+      await saved.setWatch(retailer, product.shelf ? { ...product, ...product.shelf, shelf: null } : product, targetCents);
+      return watchList(retailer);
+    },
+
+    async removeWatch(retailer, id) {
+      adapter(retailer);
+      await saved.removeWatch(retailer, id);
+      return watchList(retailer);
+    },
+
+    /** Watches that have newly reached their price, for a notification. */
+    async checkWatches() {
+      const found = [];
+      for (const retailer of RETAILERS) {
+        if (!saved.watches(retailer).length || (await refreshSaved(retailer))) continue;
+        found.push(...(await saved.due(retailer)));
+      }
+      return found;
+    },
+
+    // ---- bundles
+
+    async bundles(retailer) {
+      adapter(retailer);
+      const problem = await refreshSaved(retailer);
+      return { bundles: bundleList(retailer), problem };
+    },
+
+    async saveBundle(retailer, name) {
+      adapter(retailer);
+      const { lines } = await trolley.view(retailer);
+      const items = lines.map(({ product, quantity }) => ({ product: product.shelf ? { ...product, ...product.shelf, shelf: null } : product, quantity }));
+      await saved.saveBundle(retailer, name, items);
+      return bundleList(retailer);
+    },
+
+    async deleteBundle(retailer, id) {
+      adapter(retailer);
+      await saved.deleteBundle(retailer, id);
+      return bundleList(retailer);
+    },
+
+    // ---- cheaper swaps
+
+    async swaps(retailer) {
+      adapter(retailer);
+      await trolley.refreshPrices(retailer).catch((error) => console.warn(`Could not update prices: ${error.message}`));
+      const lines = (await trolley.view(retailer)).lines.slice(0, SWAP_LINES);
+      const results = await Promise.allSettled(
+        lines.map(async ({ product, quantity }) => {
+          const current = product.shelf ? { ...product, ...product.shelf } : product;
+          if (!current.unitPrice) return null;
+          const options = findSwaps({ product: current, quantity }, await adapter(retailer).similar(current, { diet: dietOf(retailer) }));
+          return options.length ? { from: { product: current, quantity }, options } : null;
+        }),
+      );
+      const failed = results.filter((result) => result.status === 'rejected');
+      if (lines.length && failed.length === lines.length) throw failed[0].reason;
+      return {
+        checked: lines.length - failed.length,
+        failed: failed.length,
+        swaps: results.map((result) => result.value).filter(Boolean),
+      };
+    },
+
+    // ---- shopping lists and recipes
+
+    /** `text` is a list, or a link to a recipe. Nothing is added: this only looks. */
+    async matchList(retailer, text) {
+      adapter(retailer);
+      let title = null;
+      let entries;
+      if (isLink(text?.trim())) {
+        const recipe = await readRecipe(text.trim());
+        title = recipe.title;
+        entries = recipe.ingredients.slice(0, LIST_LIMIT).flatMap((line) => {
+          const item = ingredientItem(line);
+          // A weight in the line ("500g mince") sets how much loose food to get.
+          return item ? [{ text: line, query: item.query, quantity: 1, size: parseSize(line), staple: item.staple, recipe: true }] : [];
+        });
+      } else {
+        entries = parseList(text);
+      }
+      if (!entries.length) throw new Error('Nothing to look for. Put one item on each line.');
+
+      const usuals = trolley.usuals(retailer);
+      const usualIds = new Set(usuals.map((product) => product.id));
+      const results = await Promise.allSettled(entries.map((entry) => adapter(retailer).list({ query: entry.query, diet: dietOf(retailer) })));
+      if (results.every((result) => result.status === 'rejected')) throw results[0].reason;
+      const rows = entries.map((entry, index) => {
+        const found = results[index].value?.products ?? [];
+        const ids = new Set(found.map((product) => product.id));
+        // Something you buy may not be on the first page of results.
+        const words = entry.query.toLowerCase().split(/\s+/).map((word) => word.replace(/s$/, ''));
+        const mine = dietOf(retailer).length ? [] : usuals.filter((product) => !ids.has(product.id) && words.every((word) => product.name.toLowerCase().includes(word)));
+        const options = rankChoices(entry, [...mine, ...found], usualIds).map(({ product, usual }) => ({ product, usual, quantity: quantityFor(entry, product) }));
+        return { text: entry.text, staple: Boolean(entry.staple), failed: results[index].status === 'rejected', options };
+      });
+      return { title, rows };
+    },
+
+    // ---- protein per dollar
+
+    /** Grams of protein per dollar, by product id. Null where the store does not say. */
+    async protein(retailer, products) {
+      adapter(retailer);
+      const book = nutrition[retailer];
+      const wanted = products.slice(0, PROTEIN_BATCH);
+      const results = await Promise.allSettled(
+        wanted
+          .filter((product) => !(product.id in book))
+          .map(async (product) => {
+            book[product.id] = (await adapter(retailer).detail(product.id)).protein ?? null;
+          }),
+      );
+      if (results.length) {
+        const failed = results.filter((result) => result.status === 'rejected');
+        if (failed.length === results.length && failed.length === wanted.length) throw failed[0].reason;
+        nutritionFile.save(nutrition);
+      }
+      return Object.fromEntries(wanted.map((product) => [product.id, proteinPerDollar(product, book[product.id])]));
+    },
 
     /** Everyday Rewards: balance, Boosts and what this trolley earns or spends. */
     async rewards() {
@@ -147,7 +367,7 @@ export async function createService(
 
     stores: (retailer) => adapter(retailer).stores(),
     categories: (retailer) => adapter(retailer).categories(),
-    list: (retailer, options) => adapter(retailer).list(options),
+    list: (retailer, { anyDiet = false, ...options } = {}) => adapter(retailer).list({ ...options, diet: anyDiet ? [] : dietOf(retailer) }),
     detail: (retailer, id) => adapter(retailer).detail(id),
     /** Looks for `product` (with `barcode` if known) in the other store. */
     async counterpart(product, barcode) {
@@ -238,6 +458,6 @@ export async function createService(
     },
 
     catalogueProducts: () => catalogues.products(RETAILERS),
-    flush: () => trolley.flush(),
+    flush: () => Promise.all([trolley.flush(), history.flush(), saved.flush(), nutritionFile.flush()]),
   };
 }

@@ -1,18 +1,20 @@
 // What the home page suggests. Plain functions over product lists, so each rule
 // can be tested without a store.
 
+import { percentOff, savingCents } from './pricing.js';
+
+export { percentOff };
+
 const DAY = 86400000;
 
 // Never pushed as a recommendation; still available to anyone who looks for it.
 const RESTRICTED = /\b(beer|wine|cider|liquor|spirits?|tobacco|cigarettes?|vapes?|vaping)\b/i;
 export const canSuggest = (product) => !RESTRICTED.test(`${product.category ?? ''} ${product.name}`) && product.inStock !== false;
 
-export const percentOff = (product) =>
-  product.wasCents > product.priceCents && product.priceCents > 0 ? Math.round(((product.wasCents - product.priceCents) / product.wasCents) * 100) : 0;
-
 /** The deals worth shouting about: deep and worth real money, without repeats. */
 export function rankDeals(products, { count = 13 } = {}) {
-  const score = (product) => percentOff(product) / 100 + Math.min((product.wasCents - product.priceCents) / 2000, 0.3);
+  // A multibuy only pays off if you want several, so it counts for a bit less.
+  const score = (product) => (percentOff(product) / 100) * (product.multibuy ? 0.8 : 1) + Math.min(savingCents(product) / 2000, 0.3);
   const seen = new Set();
   const ranked = products
     .filter((product) => percentOff(product) >= 10 && canSuggest(product) && !seen.has(product.id) && seen.add(product.id))

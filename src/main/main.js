@@ -1,8 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toCsv } from '../core/catalogue.js';
+import { bestRateCents } from '../core/pricing.js';
 import { createService, RETAILERS } from '../core/service.js';
 import { clearStoreSession, createAccounts, openStoreWindow } from './stores.js';
 import { createUpdater } from './updater.js';
@@ -32,6 +33,20 @@ const CALLS = [
   'useRewards',
   'catalogueStatus',
   'cancelDownload',
+  'refreshPrices',
+  'setBudget',
+  'dietChoices',
+  'setDiet',
+  'priceHistory',
+  'watches',
+  'setWatch',
+  'removeWatch',
+  'bundles',
+  'saveBundle',
+  'deleteBundle',
+  'swaps',
+  'matchList',
+  'protein',
 ];
 
 let window = null;
@@ -156,6 +171,34 @@ function createWindow() {
   window.loadFile(page);
 }
 
+/** Says when a watched price is reached. Each price is only mentioned once. */
+function watchPrices(service) {
+  const check = async () => {
+    try {
+      for (const { product } of await service.checkWatches()) {
+        const rate = `$${(bestRateCents(product) / 100).toFixed(2)}${product.perKg ? '/kg' : ''}`;
+        const deal = product.multibuy ? ` when you buy ${product.multibuy.qty}` : '';
+        const note = new Notification({
+          title: `${product.name} is ${rate}${deal}`,
+          body: `At your price at ${product.retailer === 'newworld' ? 'New World' : 'Woolworths'}.`,
+          icon: path.join(here, '../../assets/icon.png'),
+        });
+        note.on('click', () => {
+          if (window?.isMinimized()) window.restore();
+          window?.focus();
+        });
+        note.show();
+      }
+    } catch (error) {
+      console.warn(`Price watch failed: ${error.message}`);
+    }
+  };
+  // Checking marks a price as told, so only check where it can be told.
+  if (!Notification.isSupported()) return;
+  setTimeout(check, 20_000);
+  setInterval(check, 3 * 60 * 60 * 1000);
+}
+
 // Lets Windows group the window with its shortcut on the taskbar.
 app.setAppUserModelId('io.github.steez47.gcc');
 
@@ -188,6 +231,7 @@ if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
       });
       createWindow();
       updater.start();
+      watchPrices(service);
     })
     .catch((error) => {
       dialog.showErrorBox('GCC could not start', error.stack ?? error.message);

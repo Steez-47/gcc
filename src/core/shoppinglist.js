@@ -1,0 +1,96 @@
+// Turns a typed or pasted list into things to look for, and picks the likeliest
+// product for each. The shopper always confirms before anything is added.
+
+import { parseSize } from './units.js';
+
+export const LIST_LIMIT = 40;
+
+// "6 eggs" means a carton of six, not six cartons.
+const COUNTED_IN_PACKS = /\b(eggs?|rolls?|buns?|sausages?|nappies|tea ?bags?|wraps|bagels|muffins|crumpets|capsules|pods)\b/i;
+const SIZE = /\b(\d+\s*x\s*)?\d+(\.\d+)?\s*(mg|kg|ml|g|l|pk|pack)\b/i;
+const CLAIMS = /\b(no added|reduced|low|less)\s+\w+|\b\w+\s+reduced\b/gi;
+const DEAR_PER_KG = 3000; // cents
+
+export function parseLine(line) {
+  let text = line.replace(/^\s*([-*•▪◦–]|\[[ xX]?\]|\d+[.)])\s*/, '').replace(/^\[[ xX]?\]\s*/, '').trim();
+  if (!text || text.endsWith(':')) return null;
+  const original = text;
+  let quantity = 1;
+  let pack = null;
+  const times = /^(\d{1,2})\s*[x×]\s+(?!\d)/i.exec(text) ?? /\s+[x×]\s*(\d{1,2})$/i.exec(text) ?? /\s*\((\d{1,2})\)$/.exec(text);
+  const bare = /^(\d{1,2})\s+(?=[a-z])/i.exec(text);
+  if (times) {
+    quantity = Number(times[1]);
+    text = (text.slice(0, times.index) + text.slice(times.index + times[0].length)).trim();
+  } else if (bare && !SIZE.test(bare.input.slice(0, bare[0].length + 4))) {
+    const rest = text.slice(bare[0].length);
+    if (Number(bare[1]) <= 6 && !COUNTED_IN_PACKS.test(rest)) {
+      quantity = Number(bare[1]);
+      text = rest;
+    } else if (!/^(pk|pack)\b/i.test(rest)) {
+      // A pack of that many is the best fit.
+      pack = { total: Number(bare[1]), unit: 'ea', count: 1 };
+      text = rest;
+    }
+  }
+  const found = SIZE.exec(text);
+  const size = found ? parseSize(found[0].replace(/\s+(?=[a-z])/i, '')) : pack;
+  const query = (found ? text.slice(0, found.index) + text.slice(found.index + found[0].length) : text)
+    .replace(/[^\p{L}\p{N}&'’ +-]/gu, ' ')
+    .replace(/^\s*(of|a|an)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return query ? { text: original, query, quantity: Math.max(1, quantity), size } : null;
+}
+
+export const parseList = (text) => String(text ?? '').split(/\r?\n|;|,(?!\d)/).map(parseLine).filter(Boolean).slice(0, LIST_LIMIT);
+
+const stem = (word) => word.toLowerCase().replace(/(ies)$/, 'y').replace(/(oes)$/, 'o').replace(/s$/, '');
+const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
+
+/**
+ * Orders search results for one list entry: things you buy first, then names
+ * that contain every word, with the size asked for, in the store's own order.
+ */
+export function rankChoices(entry, results, usualIds = new Set(), { count = 6 } = {}) {
+  const wanted = wordsOf(entry.query);
+  const keepClaims = /\b(no|reduced|low|less)\b/i.test(entry.query);
+  const scored = results.map((product, position) => {
+    // "No Added Salt" tomato paste is not an answer to "salt".
+    const name = wordsOf(keepClaims ? product.name : product.name.replace(CLAIMS, ' '));
+    const hits = wanted.filter((word) => name.some((other) => other === word || other.startsWith(word))).length;
+    const size = parseSize(product.size);
+    // A recipe says how much it uses, which says little about which pack.
+    const sizeFits = !entry.recipe && entry.size && size && size.unit === entry.size.unit && Math.abs(size.total - entry.size.total) / entry.size.total < 0.06;
+    const all = hits === wanted.length;
+    // "milk" should find milk before milk chocolate: the thing asked for tends to
+    // end the name.
+    const ends = wanted.length && name.at(-1) && wanted.includes(name.at(-1));
+    const score =
+      (wanted.length ? hits / wanted.length : 0) * 4 +
+      (all && (usualIds.has(product.id) || product.boughtBefore) ? 4 : 0) +
+      (sizeFits ? 2 : 0) +
+      (ends ? 1 : 0) +
+      // The last word is the thing itself: "cooking salt" is salt, not sauce.
+      (wanted.length > 1 && name.some((other) => other.startsWith(wanted.at(-1))) ? 1.5 : 0) +
+      (product.inStock === false ? -6 : 0) -
+      position * 0.08;
+    return { product, score, usual: usualIds.has(product.id) };
+  });
+  return scored.sort((a, b) => b.score - a.score).slice(0, count);
+}
+
+/** How much of a product to add for a list entry. Loose food is sold by weight. */
+export function quantityFor(entry, product) {
+  if (!product.perKg) {
+    // "800g crushed tomatoes" is two 400g cans.
+    const pack = entry.recipe && entry.size ? parseSize(product.size) : null;
+    return pack?.unit === entry.size?.unit && pack ? Math.max(1, Math.ceil(entry.size.total / pack.total - 0.1)) : entry.quantity;
+  }
+  // With no weight given, half a kilo; "3 bananas" is three of the smallest
+  // amount. A recipe, or something dear like garlic, starts at the smallest.
+  const usual = entry.recipe || product.priceCents > DEAR_PER_KG ? product.qtyMin : 0.5;
+  const kg = entry.size?.unit === 'g' ? entry.size.total / 1000 : entry.quantity > 1 ? entry.quantity * product.qtyMin : usual;
+  const steps = Math.round((Math.max(kg, product.qtyMin) - product.qtyMin) / product.qtyStep);
+  return Number((product.qtyMin + steps * product.qtyStep).toFixed(3));
+}

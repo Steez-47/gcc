@@ -5,6 +5,7 @@ import { createHome } from './home.js';
 import { createRewards } from './rewards.js';
 import { createSettings } from './settings.js';
 import { createTitleBar } from './titlebar.js';
+import { createTools } from './tools.js';
 import { createTrolleyPanel } from './trolley.js';
 import { createUpdateButton } from './update.js';
 import { $, NAMES, RETAILERS, aisleIcon, call, dollars, el, icon, picture, price, toast } from './ui.js';
@@ -28,6 +29,8 @@ const state = {
   listing: emptyListing(),
   ticket: 0,
   sort: '',
+  anyDiet: false, // set to look past your dietary needs in the list on screen
+  protein: new Map(), // grams per dollar, by store and product
   foldLeft: remembered('foldLeft'),
   foldRight: remembered('foldRight'),
   refreshed: new Set(),
@@ -39,6 +42,8 @@ const trolley = createTrolleyPanel({
   openDetail: (product) => openDetail(product),
   toggleFold,
   extra: (retailer) => rewards.strip(retailer),
+  onSwaps: () => tools.swaps(),
+  onBundles: () => tools.bundles(),
   onStoreChanged: async (retailer) => {
     state.settings = await call('getSettings');
     delete state.categories[retailer];
@@ -67,7 +72,28 @@ const openSettings = createSettings({
   toggleFold,
   openData: createDataDialog(),
 });
-const home = createHome({ state, trolley, rewards, openDetail: (product) => openDetail(product), go: (section) => go(section) });
+const tools = createTools({
+  state,
+  trolley,
+  openDetail: (product) => openDetail(product),
+  async onDiet(tags) {
+    state.settings = await call('setDiet', tags);
+    go(state.section);
+  },
+});
+const home = createHome({
+  state,
+  trolley,
+  rewards,
+  openDetail: (product) => openDetail(product),
+  go: (section) => go(section),
+  openWatches: () => tools.watches(),
+});
+
+const dietNow = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
+// New World sorts the whole result itself; otherwise only what has loaded is sorted.
+const serverSort = () => state.retailer === 'newworld' && state.section?.kind !== 'usuals' && (state.sort === 'price' || state.sort === 'unit');
+const proteinKey = (product) => `${product.retailer}:${state.settings.stores[product.retailer]}:${product.id}`;
 
 function toggleFold(key) {
   state[key] = !state[key];
@@ -130,7 +156,8 @@ async function load({ more = false } = {}) {
       const products = await call('usuals', retailer);
       result = { products, total: products.length, page: 1, hasMore: false };
     } else {
-      const options = { page: more ? listing.page + 1 : 1 };
+      const options = { page: more ? listing.page + 1 : 1, anyDiet: state.anyDiet };
+      if (serverSort()) options.sort = state.sort;
       if (section.kind === 'search') options.query = section.query;
       if (section.kind === 'specials') options.specials = true;
       if (section.kind === 'aisle') Object.assign(options, { department: section.department, aisle: section.aisle });
@@ -141,9 +168,10 @@ async function load({ more = false } = {}) {
     const fresh = result.products.filter((product) => !known.has(product.id));
     listing.products.push(...fresh);
     Object.assign(listing, { total: result.total, page: result.page, hasMore: result.hasMore, capped: Boolean(result.capped), loading: false });
-    // Adding to the end keeps the reader's place; a sorted view must redraw.
-    if (more && !state.sort) $('#shelves').append(...fresh.map(shelfItem));
+    // Adding to the end keeps the reader's place; a view sorted here must redraw.
+    if (more && (!state.sort || serverSort())) $('#shelves').append(...fresh.map(shelfItem));
     else renderShelves();
+    if (state.sort === 'protein') rankProtein();
   } catch (error) {
     if (ticket !== state.ticket) return;
     listing.loading = false;
@@ -154,8 +182,36 @@ async function load({ more = false } = {}) {
   renderFoot();
 }
 
+let ranking = null;
+
+/** Reads nutrition for the loaded items, a few at a time, then reorders them. */
+async function rankProtein() {
+  const { ticket, retailer, listing } = state;
+  if (ranking === ticket) return;
+  ranking = ticket;
+  try {
+    for (;;) {
+      const waiting = listing.products.filter((product) => !state.protein.has(proteinKey(product)));
+      if (!waiting.length) break;
+      const status = $('#title .count');
+      if (status) status.textContent = `Reading nutrition: ${listing.products.length - waiting.length} of ${listing.products.length}`;
+      const batch = waiting.slice(0, 8);
+      const found = await call('protein', retailer, batch);
+      if (ticket !== state.ticket || state.sort !== 'protein') return;
+      for (const product of batch) state.protein.set(proteinKey(product), found[product.id] ?? null);
+    }
+    renderShelves();
+    renderTitle();
+  } catch (error) {
+    toast(`Nutrition: ${error.message}`);
+  } finally {
+    if (ranking === ticket) ranking = null;
+  }
+}
+
 function go(section) {
   state.section = section;
+  state.anyDiet = false;
   if (section.aisle) state.openAisles.add(aisleKey(section.department));
   $('#main').scrollTop = 0;
   $('#query').value = section.kind === 'search' ? section.query : '';
@@ -186,12 +242,13 @@ async function enter(retailer, section) {
   $('#home').replaceChildren();
   loadStores(retailer).then(renderHeader);
   loadCategories(retailer);
-  trolley.load(retailer).then(() => {
+  trolley.load(retailer).then(async () => {
     // Ask the store once per run whether we are still signed in.
     if (!state.refreshed.has(retailer) && !trolley.isBusy(retailer)) {
       state.refreshed.add(retailer);
-      trolley.refresh(retailer);
+      await trolley.refresh(retailer);
     }
+    await trolley.reprice(retailer);
   });
   go(section ?? { kind: 'home' });
 }
@@ -336,10 +393,14 @@ function departmentBlock(department) {
 }
 
 let railBuiltFor = null;
+let railLabel = null; // the store and diet the rail was built for
+
+const railState = () => `${state.retailer}:${dietNow()}`;
 
 function buildRail() {
   const departments = state.categories[state.retailer];
   railBuiltFor = departments ?? 'none';
+  railLabel = railState();
   $('#rail').replaceChildren(
     el(
       'div',
@@ -348,12 +409,17 @@ function buildRail() {
       railButton({ label: 'Your usuals', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
       railButton({ label: 'Specials', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
       el('hr'),
+      railButton({ label: 'Shopping list', glyph: icon('list'), onclick: () => tools.shoppingList() }),
+      railButton({ label: 'Bundles', glyph: icon('bundle'), onclick: () => tools.bundles() }),
+      railButton({ label: 'Price watch', glyph: icon('bell'), onclick: () => tools.watches() }),
+      el('hr'),
       (departments ?? []).map(departmentBlock),
       !departments?.length && el('p', { class: 'note' }, departments ? 'Loading aisles…' : 'Aisles unavailable'),
     ),
     el(
       'div',
       { class: 'railFoot' },
+      state.retailer === 'newworld' && railButton({ label: dietNow().join(', ') || 'Dietary needs', glyph: icon('leaf'), onclick: () => tools.diet() }),
       railButton({ label: 'Settings', glyph: icon('settings'), onclick: openSettings }),
       railButton({ label: 'Fold aisles', glyph: icon('left'), 'data-kind': 'fold', onclick: () => toggleFold('foldLeft') }),
     ),
@@ -380,7 +446,7 @@ function updateRail() {
 }
 
 function renderRail() {
-  if (railBuiltFor !== (state.categories[state.retailer] ?? 'none') || !$('#rail .aisles')) buildRail();
+  if (railBuiltFor !== (state.categories[state.retailer] ?? 'none') || railLabel !== railState() || !$('#rail .aisles')) buildRail();
   updateRail();
 }
 
@@ -403,21 +469,44 @@ function renderTitle() {
     {
       'aria-label': 'Sort',
       onchange: (event) => {
+        const wasServer = serverSort();
         state.sort = event.target.value;
-        renderShelves();
+        // The store has to be asked again to change the order it sends.
+        if (wasServer || serverSort()) load();
+        else renderShelves();
+        renderTitle();
+        renderFoot();
+        if (state.sort === 'protein') rankProtein();
       },
     },
     el('option', { value: '' }, 'Popular'),
     el('option', { value: 'price' }, 'Lowest price'),
     el('option', { value: 'unit' }, 'Lowest unit price'),
+    el('option', { value: 'protein' }, 'Most protein per $'),
   );
   sort.value = state.sort;
+  const diet = section.kind === 'usuals' ? [] : dietNow();
   $('#title').replaceChildren(
     aisle ? el('button', { class: 'crumb', onclick: () => go({ kind: 'aisle', department: department.value }) }, department.name, icon('right')) : '',
     el('h1', { class: 'ell' }, name),
     el('span', { class: 'count' }, count),
-    el('label', { title: 'Sorts the items loaded so far' }, 'Sort', sort),
+    diet.length
+      ? el(
+          'button',
+          { class: `dietChip ${state.anyDiet ? 'off' : ''}`, title: state.anyDiet ? 'Filter by your dietary needs again' : 'Show everything in this list', onclick: () => setAnyDiet(!state.anyDiet) },
+          icon('leaf'),
+          el('span', { class: 'ell' }, state.anyDiet ? 'Showing everything' : `Only ${diet.join(', ')}`),
+          state.anyDiet ? '' : icon('close'),
+        )
+      : '',
+    el('label', { title: serverSort() || !state.sort ? 'Sorts everything in this list' : 'Sorts the items loaded so far' }, 'Sort', sort),
   );
+}
+
+function setAnyDiet(on) {
+  state.anyDiet = on;
+  load();
+  renderTitle();
 }
 
 // ---------------------------------------------------------------- shelf layout
@@ -450,6 +539,8 @@ function fitColumns() {
 
 function shelfItem(product) {
   const flag = flagFor(product);
+  const grams = state.sort === 'protein' ? state.protein.get(proteinKey(product)) : undefined;
+  const protein = grams === undefined ? '' : grams === null ? 'No protein figure' : `${grams}g protein per $`;
   return el(
     'article',
     { class: `item ${product.inStock === false ? 'gone' : ''}` },
@@ -461,13 +552,17 @@ function shelfItem(product) {
       el('div', { class: 'flag ell' }, flag),
       el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : ''), product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents))),
       el('button', { class: 'nm', onclick: () => openDetail(product), title: product.name }, product.name),
-      el('div', { class: 'meta ell' }, metaFor(product)),
+      el('div', { class: 'meta ell', title: metaFor(product) }, protein ? [el('b', {}, protein), product.size ? ` · ${product.size}` : ''] : metaFor(product)),
     ),
   );
 }
 
 function sorted(products) {
-  if (!state.sort) return products;
+  if (!state.sort || serverSort()) return products;
+  if (state.sort === 'protein') {
+    const grams = (product) => state.protein.get(proteinKey(product)) ?? -1;
+    return [...products].sort((a, b) => grams(b) - grams(a));
+  }
   const key = (product) => (state.sort === 'price' ? product.priceCents : product.unitPrice?.cents) ?? Infinity;
   const unknown = (product) => Number(key(product) === Infinity);
   const group = (product) => (state.sort === 'unit' ? (product.unitPrice?.per ?? '') : '');
@@ -491,6 +586,12 @@ function renderFoot() {
     foot.replaceChildren(el('p', { class: 'warn' }, error), el('button', { class: 'solid', onclick: () => load({ more: products.length > 0 }) }, 'Try again'));
   } else if (loading) {
     foot.replaceChildren(el('p', { class: 'note' }, products.length ? 'Loading more…' : ''));
+  } else if (!products.length && section.kind !== 'usuals' && dietNow().length && !state.anyDiet) {
+    foot.replaceChildren(
+      el('h2', {}, `Nothing here is tagged ${dietNow().join(', ')}`),
+      el('p', { class: 'note' }, 'That does not mean nothing is suitable: much fresh food has no tags at all.'),
+      el('button', { class: 'solid', onclick: () => setAnyDiet(true) }, 'Show everything'),
+    );
   } else if (!products.length) {
     foot.replaceChildren(
       el('h2', {}, section.kind === 'usuals' ? 'Nothing here yet' : 'No products found'),
@@ -506,7 +607,8 @@ function renderFoot() {
 
 new IntersectionObserver(
   ([entry]) => {
-    if (entry.isIntersecting && state.listing.hasMore && !state.listing.loading && !state.listing.error) load({ more: true });
+    // Ranking by protein reads each product, so more is only loaded when asked.
+    if (entry.isIntersecting && state.sort !== 'protein' && state.listing.hasMore && !state.listing.loading && !state.listing.error) load({ more: true });
   },
   { root: $('#main'), rootMargin: '0px 0px 500px 0px' },
 ).observe($('#listFoot'));
@@ -514,6 +616,10 @@ new IntersectionObserver(
 window.addEventListener('resize', () => {
   fitColumns();
   home.measure();
+});
+// Coming back after a while, saved prices may have moved on.
+window.addEventListener('focus', () => {
+  if (state.settings?.retailer && state.refreshed.has(state.retailer)) trolley.reprice(state.retailer);
 });
 $('#brand').addEventListener('click', () => go({ kind: 'home' }));
 $('.searchIcon').replaceWith(icon('search'));

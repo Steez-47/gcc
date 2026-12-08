@@ -1,0 +1,46 @@
+// One JSON file of saved data: read once, written whole and atomically.
+
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+export async function jsonFile(file, { delayMs = 0 } = {}) {
+  let data = null;
+  try {
+    data = JSON.parse(await readFile(file, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable ${path.basename(file)}: ${error.message}`);
+  }
+
+  let saving = Promise.resolve();
+  let timer = null;
+  let pending = null;
+
+  function write() {
+    clearTimeout(timer);
+    timer = null;
+    const value = pending;
+    pending = null;
+    if (value === null) return saving;
+    saving = saving
+      .then(async () => {
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(`${file}.tmp`, JSON.stringify(value));
+        await rename(`${file}.tmp`, file);
+      })
+      .catch((error) => console.warn(`Could not save ${path.basename(file)}: ${error.message}`));
+    return saving;
+  }
+
+  return {
+    data,
+    /** With a delay, many quick changes become one write. */
+    save(value) {
+      pending = value;
+      if (!delayMs) return write();
+      timer ??= setTimeout(write, delayMs);
+      timer.unref?.();
+      return saving;
+    },
+    flush: write,
+  };
+}

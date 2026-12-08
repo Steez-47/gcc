@@ -10,9 +10,11 @@ const UNIT_FACTORS = {
   pk: ['ea', 1],
   pack: ['ea', 1],
   each: ['ea', 1],
+  sheet: ['sheet', 1],
+  sheets: ['sheet', 1],
 };
 
-const SIZE_RE = /(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(mg|kg|ml|g|l|each|ea|pack|pk)\b/i;
+const SIZE_RE = /(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(mg|kg|ml|g|l|each|ea|pack|pk|sheets|sheet)\b/i;
 
 /** "6 x 330ml" -> { total: 1980, unit: 'ml', count: 6 }. Returns null if unknown. */
 export function parseSize(text) {
@@ -34,8 +36,8 @@ export function standardUnitPrice(cents, measure) {
   const text = String(measure).trim();
   const size = parseSize(/^\d/.test(text) ? text : `1${text}`);
   if (!size) return null;
-  const base = size.unit === 'ea' ? 1 : 1000;
-  const label = { g: 'kg', ml: 'L', ea: 'ea' }[size.unit];
+  const base = { ea: 1, sheet: 100 }[size.unit] ?? 1000;
+  const label = { g: 'kg', ml: 'L', ea: 'ea', sheet: '100 sheets' }[size.unit];
   return { cents: Math.round((cents * base) / size.total), per: label };
 }
 

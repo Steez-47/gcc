@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createPriceHistory, priceVerdict } from '../src/core/prices.js';
+import { multibuyNudges, percentOff, priceLines, savingCents, totalCents } from '../src/core/pricing.js';
+import { newWorldProtein, proteinPerDollar, woolworthsProtein } from '../src/core/protein.js';
+import { rankDeals } from '../src/core/recommend.js';
+import { checkAddress, fetchRecipe, ingredientItem, readRecipe } from '../src/core/recipe.js';
+import { createSaved, freshen } from '../src/core/saved.js';
+import { createService } from '../src/core/service.js';
+import { parseList, quantityFor, rankChoices } from '../src/core/shoppinglist.js';
+import { findSwaps } from '../src/core/swaps.js';
+import { standardUnitPrice } from '../src/core/units.js';
+
+const DAY = 86400000;
+const scratch = async (name) => path.join(await mkdtemp(path.join(tmpdir(), 'gcc-')), name);
+const item = (id, priceCents, extra = {}) => ({ id, name: id, brand: '', priceCents, wasCents: null, perKg: false, inStock: true, qtyMin: 1, qtyStep: 1, ...extra });
+const twoFor = (cents, extra = {}) => ({ id: 'promo', qty: 2, cents, limit: null, mix: false, ...extra });
+
+test('multibuys and limited specials are priced', () => {
+  const soda = item('soda', 300, { multibuy: twoFor(500) });
+  assert.equal(totalCents([{ product: soda, quantity: 1 }]), 300);
+  assert.equal(totalCents([{ product: soda, quantity: 2 }]), 500);
+  assert.equal(totalCents([{ product: soda, quantity: 5 }]), 1300);
+  assert.deepEqual([savingCents(soda), percentOff(soda)], [100, 17]);
+
+  const limited = item('butter', 500, { wasCents: 800, limit: 2 });
+  assert.deepEqual(priceLines([{ product: limited, quantity: 3 }]).map((line) => [line.totalCents, line.savedCents]), [[1800, 600]]);
+
+  // Two flavours in one mix-and-match offer count together; a plain one does not.
+  const mix = twoFor(500, { mix: true });
+  const pair = [{ product: item('a', 300, { multibuy: mix }), quantity: 1 }, { product: item('b', 300, { multibuy: mix }), quantity: 1 }];
+  assert.equal(totalCents(pair), 500);
+  assert.equal(totalCents(pair.map((line) => ({ ...line, product: { ...line.product, multibuy: twoFor(500) } }))), 600);
+});
+
+test('a part-finished multibuy is pointed out, even when taking it costs less', () => {
+  const dear = item('chips', 519, { multibuy: twoFor(500) });
+  const [nudge] = multibuyNudges([{ product: dear, quantity: 1 }]);
+  assert.deepEqual([nudge.need, nudge.extraCents, nudge.savedCents], [1, -19, 538]);
+  assert.deepEqual(multibuyNudges([{ product: dear, quantity: 2 }]), []);
+  assert.deepEqual(multibuyNudges([{ product: item('capped', 300, { multibuy: twoFor(500, { limit: 1 }) }), quantity: 1 }]), []);
+});
+
+test('multibuys count as deals', () => {
+  const found = rankDeals([item('multi', 300, { multibuy: twoFor(400), image: 'x' }), item('full', 300, { image: 'x' })]);
+  assert.deepEqual(found.map((product) => product.id), ['multi']);
+});
+
+test('price history keeps one price a day and says whether a special is real', async () => {
+  let clock = Date.UTC(2026, 9, 1, 0);
+  const history = await createPriceHistory(await scratch('prices.json'), { now: () => clock, delayMs: 0 });
+  const see = (cents, days) => {
+    clock += days * DAY;
+    history.record('newworld', 'store', [item('oil', cents)]);
+  };
+  see(900, 0);
+  see(950, 0); // changed again the same day
+  see(600, 20);
+  see(950, 7);
+  const summary = history.summary('newworld', 'store', 'oil');
+  assert.deepEqual(summary.points.map((point) => point.cents), [950, 600, 950]);
+  assert.deepEqual([summary.lowest.cents, summary.usualCents, summary.days], [600, 950, 28]);
+  assert.equal(priceVerdict(summary, { special: true }).tone, 'poor');
+  see(550, 1);
+  assert.equal(priceVerdict(history.summary('newworld', 'store', 'oil')).tone, 'good');
+  assert.equal(history.summary('newworld', 'elsewhere', 'oil'), null);
+  await history.flush();
+});
+
+test('bundles are saved by name and a watched price is told once', async () => {
+  const saved = await createSaved(await scratch('saved.json'));
+  await saved.saveBundle('newworld', 'Tacos', [{ product: item('shells', 400), quantity: 1 }]);
+  await saved.saveBundle('newworld', 'tacos', [{ product: item('mince', 900), quantity: 2 }]);
+  assert.deepEqual(saved.bundles('newworld').map((bundle) => [bundle.name, bundle.items.length]), [['tacos', 1]]);
+  await assert.rejects(saved.saveBundle('newworld', ' ', []), /name/);
+
+  await saved.setWatch('newworld', item('coffee', 1200), 1000);
+  const price = (cents) => saved.update('newworld', new Map([['coffee', item('coffee', cents)]]));
+  assert.deepEqual(await saved.due('newworld'), []);
+  await price(990);
+  assert.equal((await saved.due('newworld')).length, 1);
+  assert.deepEqual(await saved.due('newworld'), []);
+  await price(1200);
+  await saved.due('newworld');
+  await price(990);
+  assert.equal((await saved.due('newworld')).length, 1);
+  assert.equal(freshen(item('x', 1), undefined).stalePrice, true);
+  await saved.flush();
+});
+
+test('swaps are the same kind of thing and cheaper per unit', () => {
+  const sized = (id, name, priceCents, size, extra = {}) => item(id, priceCents, { name, size, unitPrice: standardUnitPrice(priceCents, size), ...extra });
+  const mine = sized('brand', 'Anchor Tasty Cheese Block', 1500, '1kg');
+  const found = findSwaps({ product: mine, quantity: 1 }, [
+    sized('cheap', 'Pams Tasty Cheese Block', 1100, '1kg'),
+    sized('grated', 'Pams Grated Tasty Cheese', 900, '1kg'),
+    sized('mild', 'Pams Mild Cheese Block', 900, '1kg'),
+    sized('crumb', 'Pams Tasty Cheese Block', 90, '100g'),
+    sized('same', 'Value Tasty Cheese Block', 1450, '1kg'),
+  ]);
+  assert.deepEqual(found.map((swap) => [swap.product.id, swap.percent, swap.savedCents]), [['cheap', 27, 400]]);
+
+  // A multibuy only counts if the swap would buy enough to earn it.
+  const deal = sized('deal', 'Pams Tasty Cheese Block', 1500, '1kg', { multibuy: twoFor(2000) });
+  assert.deepEqual(findSwaps({ product: mine, quantity: 1 }, [deal]), []);
+  assert.equal(findSwaps({ product: mine, quantity: 2 }, [deal])[0].costCents, 2000);
+});
+
+test('toilet paper is priced per hundred sheets', () => {
+  assert.deepEqual(standardUnitPrice(40, '100 sheets'), { cents: 40, per: '100 sheets' });
+});
+
+test('a typed list becomes searches with quantities', () => {
+  assert.deepEqual(
+    parseList('- 2 x milk 2L\nbread\n6 eggs\n500g beef mince\nFruit:\n3 lemons').map((entry) => [entry.query, entry.quantity, entry.size?.total ?? null]),
+    [['milk', 2, 2000], ['bread', 1, null], ['eggs', 1, 6], ['beef mince', 1, 500], ['lemons', 3, null]],
+  );
+  const [milk] = parseList('milk 2L');
+  const ranked = rankChoices(milk, [item('a', 1, { name: 'Milk Chocolate', size: '200g' }), item('b', 1, { name: 'Standard Milk', size: '2L' })]);
+  assert.equal(ranked[0].product.id, 'b');
+  const loose = item('banana', 400, { perKg: true, qtyMin: 0.2, qtyStep: 0.1 });
+  assert.equal(quantityFor({ quantity: 1, size: null }, loose), 0.5);
+  assert.equal(quantityFor({ quantity: 1, size: { unit: 'g', total: 800 } }, loose), 0.8);
+  // Dear loose food, and anything from a recipe without a weight, starts small.
+  assert.equal(quantityFor({ quantity: 1, size: null }, { ...loose, priceCents: 4499 }), 0.2);
+  assert.equal(quantityFor({ quantity: 1, size: null, recipe: true }, loose), 0.2);
+  const salt = rankChoices({ query: 'cooking salt' }, [item('paste', 1, { name: 'Tomato Paste No Added Salt' }), item('salt', 1, { name: 'Table Salt' })]);
+  assert.equal(salt[0].product.id, 'salt');
+  const tomatoes = { quantity: 1, recipe: true, size: { unit: 'g', total: 800 } };
+  assert.equal(quantityFor(tomatoes, item('can', 200, { size: '400g' })), 2);
+});
+
+test('a recipe page gives its ingredients, and only public pages are read', async () => {
+  const html = `<script type="application/ld+json">{"@graph":[{"@type":["Recipe"],"name":"Ragu","recipeIngredient":["1 x 400g can crushed tomatoes","2 tbsp olive oil, for frying","1 tsp cooking salt"]}]}</script>`;
+  const recipe = readRecipe(html);
+  assert.equal(recipe.title, 'Ragu');
+  assert.deepEqual(recipe.ingredients.map((line) => ingredientItem(line)), [
+    { query: 'crushed tomatoes', staple: false },
+    { query: 'olive oil', staple: false },
+    { query: 'cooking salt', staple: true },
+  ]);
+  for (const bad of ['https://localhost/x', 'https://192.168.1.1/', 'https://router.lan/', 'file:///etc/passwd', 'https://user:pw@example.com/']) {
+    assert.throws(() => checkAddress(bad), bad);
+  }
+  const sneaky = async () => new Response(null, { status: 302, headers: { location: 'https://127.0.0.1/' } });
+  await assert.rejects(fetchRecipe('https://example.com/r', { fetchImpl: sneaky }), /public/);
+  const page = async () => new Response(html);
+  assert.equal((await fetchRecipe('https://example.com/r', { fetchImpl: page })).ingredients.length, 3);
+});
+
+test('protein per dollar is worked out from either store’s panel', () => {
+  const nw = newWorldProtein({
+    noServesPerPack: 2,
+    nutrients: [
+      { nutrientTypeDescription: 'Protein', nutrientUom: 'GRM', nutrientBasisQty: 100, nutrientBasisQtyUom: 'GRM', qtyContained: 25 },
+      { nutrientTypeDescription: 'Protein', nutrientUom: 'GRM', nutrientBasisQuantityType: 'BY_SERVING', qtyContained: 22 },
+    ],
+  });
+  assert.equal(proteinPerDollar(item('tuna', 200, { size: '185g' }), nw), 23.1);
+  const ww = woolworthsProtein({ columns: ['', 'Per Serving', 'Per 100g'], rows: [['Protein', '10g', '20g']] }, 'Servings per pack: 4');
+  assert.equal(proteinPerDollar(item('mince', 2000, { perKg: true }), ww), 10);
+  assert.equal(proteinPerDollar(item('unknown', 200), null), null);
+});
+
+test('a saved trolley and usuals are repriced, and views are recorded', async () => {
+  const directory = path.dirname(await scratch('x'));
+  let cents = 500;
+  const shelf = () => item('rice', cents, { retailer: 'newworld', name: 'Jasmine Rice' });
+  const store = { setStore() {}, lookup: async () => [shelf()], list: async () => ({ products: [shelf()], total: 1, page: 1, hasMore: false }) };
+  const service = await createService(directory, { adapters: { woolworths: store, newworld: store } });
+  await service.setQuantity('newworld', shelf(), 2);
+
+  cents = 650;
+  assert.equal((await service.usuals('newworld'))[0].priceCents, 650);
+  assert.equal((await service.trolley('newworld')).subtotalCents, 1300);
+
+  assert.equal((await service.priceHistory('newworld', shelf())).summary.currentCents, 650);
+  await service.saveBundle('newworld', 'Pantry');
+  assert.equal((await service.bundles('newworld')).bundles[0].totalCents, 1300);
+  const { rows } = await service.matchList('newworld', '3 rice');
+  assert.deepEqual([rows[0].options[0].usual, rows[0].options[0].quantity], [true, 3]);
+
+  await service.setWatch('newworld', shelf(), 700);
+  assert.equal((await service.checkWatches()).length, 1);
+  assert.equal((await service.checkWatches()).length, 0);
+  await service.setDiet(['Gluten Free', 'Made up']);
+  await service.setBudget(15000);
+  assert.deepEqual([service.getSettings().diet, service.getSettings().budgetCents], [['Gluten Free'], 15000]);
+  await service.flush();
+});

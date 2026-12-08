@@ -1,13 +1,14 @@
 // Gathers the home page. Split into three calls so each part can appear as soon
 // as it is ready.
 
+import { savingCents } from './pricing.js';
 import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickPair, rankDeals, runningLow } from './recommend.js';
 
 const FRESH_FOR = 15 * 60000;
 const SPECIAL_PAGES = { woolworths: [{ page: 1, size: 120 }, { page: 2, size: 120 }], newworld: [{ page: 1 }, { page: 2 }, { page: 3 }, { page: 4 }] };
 const LOOKUPS = 24; // saved products repriced per visit
 
-export function createHomeData({ adapters, accounts, trolley, storeOf }) {
+export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [] }) {
   const cache = new Map();
 
   /** Remembers an answer for a while; a failure is not remembered. */
@@ -28,8 +29,9 @@ export function createHomeData({ adapters, accounts, trolley, storeOf }) {
     },
 
     deals: (retailer) =>
-      remember(`deals:${retailer}:${storeOf(retailer)}`, async () => {
-        const results = await Promise.allSettled(SPECIAL_PAGES[retailer].map((options) => adapters[retailer].list({ ...options, specials: true })));
+      remember(`deals:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`, async () => {
+        const diet = dietOf(retailer);
+        const results = await Promise.allSettled(SPECIAL_PAGES[retailer].map((options) => adapters[retailer].list({ ...options, specials: true, diet })));
         const pages = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
         if (!pages.length) throw results[0].reason;
         const products = pages.flatMap((page) => page.products);
@@ -85,7 +87,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf }) {
         usualShop: usual.map((habit) => ({ product: habit.product, quantity: habit.product.perKg ? Math.max(habit.quantity, habit.product.qtyMin) : Math.max(1, Math.round(habit.quantity)) })),
         buyAgain: buyAgain.slice(0, 24),
         runningLow: runningLow(purchases).filter((entry) => entry.product && canSuggest(entry.product) && !have.has(entry.id)),
-        onSpecial: buyAgain.filter((product) => percentOff(product) > 0).sort((a, b) => b.wasCents - b.priceCents - (a.wasCents - a.priceCents)).slice(0, 10),
+        onSpecial: buyAgain.filter((product) => percentOff(product) > 0).sort((a, b) => savingCents(b) - savingCents(a)).slice(0, 10),
         errors,
       };
     },
@@ -96,7 +98,8 @@ export function createHomeData({ adapters, accounts, trolley, storeOf }) {
       const found = [];
       for (const idea of pairIdeas(products)) {
         try {
-          const result = await remember(`search:${retailer}:${storeOf(retailer)}:${idea.term}`, () => adapters[retailer].list({ query: idea.term }));
+          const diet = dietOf(retailer);
+          const result = await remember(`search:${retailer}:${storeOf(retailer)}:${diet}:${idea.term}`, () => adapters[retailer].list({ query: idea.term, diet }));
           const product = pickPair(result.products, idea.term, taken);
           if (!product) continue;
           taken.add(product.id);

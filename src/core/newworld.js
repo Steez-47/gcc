@@ -2,12 +2,18 @@
 // accepted by the Foodstuffs product API. Undocumented; can change any time.
 
 import { createClient, HttpError } from './http.js';
+import { dealText } from './pricing.js';
+import { newWorldProtein } from './protein.js';
 import { standardUnitPrice } from './units.js';
 
 const SITE = 'https://www.newworld.co.nz';
 const API = 'https://api-prod.newworld.co.nz/v1/edge';
 export const PAGE_SIZE = 50; // the API rejects anything larger
 export const RESULT_CAP = 1000; // and never pages past this many results
+const LOOKUP_SIZE = 100; // products priced per request
+const SIMILAR_PAGES = 3;
+const SORTS = { price: 'PRICE_ASC', unit: 'UNIT_PRICE_ASC' };
+export const DIETS = ['Gluten Free', 'Dairy Free', 'Vegan', 'Vegetarian', 'Halal', 'Keto', 'Low Sugar', 'Low Fat', 'Low Salt', 'Organic', 'Free Range'];
 export const DEFAULT_STORE = '89ba1656-0ad7-4af0-8694-08bf335e99b9'; // Wellington City
 
 const imageUrl = (productId) => `https://a.fsimg.co.nz/product/retail/fan/image/400x400/${productId.split('-')[0]}.png`;
@@ -25,14 +31,25 @@ export function normalizeProduct(item) {
   let priceCents = regular;
   let wasCents = null;
   let promoText = null;
+  let multibuy = null;
+  let limit = null;
   let comparative = base.comparativePrice;
   if (promo?.rewardType === 'NEW_PRICE') {
     if (promo.threshold > 1) {
-      promoText = `${promo.threshold} for $${(promo.rewardValue / 100).toFixed(2)}`;
+      const deal = {
+        id: String(promo.promoId ?? item.productId),
+        qty: promo.threshold,
+        cents: promo.rewardValue,
+        limit: promo.limit > 0 ? promo.limit : null,
+        mix: Boolean(promo.multiProducts && promo.promoId),
+      };
+      promoText = dealText(deal);
+      if (!perKg) multibuy = deal;
     } else {
       priceCents = promo.rewardValue;
       if (regular > promo.rewardValue) wasCents = regular;
       comparative = promo.comparativePrice ?? comparative;
+      if (wasCents && promo.limit > 0) limit = promo.limit;
     }
     if (promo.limit > 0) promoText = [promoText, `limit ${promo.limit}`].filter(Boolean).join(', ');
   }
@@ -53,10 +70,14 @@ export function normalizeProduct(item) {
     special: promos.length > 0,
     memberOnly: Boolean(promo?.cardDependencyFlag),
     promo: promoText,
+    multibuy,
+    limit,
+    boughtBefore: Boolean(item.boughtBefore),
     unitPrice: comparative ? standardUnitPrice(comparative.pricePerUnit, `${comparative.unitQuantity}${comparative.unitQuantityUom}`) : null,
     image: imageUrl(item.productId),
     inStock: item.availability ? item.availability.includes('ONLINE') || item.availability.includes('IN_STORE') : null,
     category: item.categoryTrees?.[0]?.level0 ?? null,
+    subcategory: item.categoryTrees?.[0]?.level2 ?? null,
     url: productUrl(item.productId, item.name),
   };
 }
@@ -91,6 +112,7 @@ export function normalizeDetail(data) {
     description: data.description ?? null,
     sections,
     nutrition,
+    protein: newWorldProtein(data.nutritionalInfo),
     images: images.length ? images : [imageUrl(data.productId)],
     raw: data,
   };
@@ -187,12 +209,14 @@ export function createNewWorld({ client = createClient() } = {}) {
     return path.map((name, level) => `category${level}${store.region}:${quote(name)}`);
   }
 
+  const dietFilters = (diet = []) => diet.filter((tag) => DIETS.includes(tag)).map((tag) => `productFacets:${quote(tag)}`);
+
   /** page is 1-based, to match the Woolworths adapter. */
-  async function list({ query = '', department, aisle, specials, page = 1 } = {}) {
+  async function list({ query = '', department, aisle, specials, page = 1, sort, diet } = {}) {
     const store = await currentStore();
-    const filters = categoryFilters(store, [department, aisle].filter(Boolean));
+    const filters = [...categoryFilters(store, [department, aisle].filter(Boolean)), ...dietFilters(diet)];
     if (specials) filters.push(`onPromotion:${store.id}`);
-    const data = await search({ query, filters, page: page - 1, store });
+    const data = await search({ query, filters, page: page - 1, store, sort: SORTS[sort] });
     const items = data.products ?? [];
     return {
       products: items.map(normalizeProduct),
@@ -201,6 +225,7 @@ export function createNewWorld({ client = createClient() } = {}) {
       page,
       hasMore: items.length > 0 && page < (data.totalPages ?? 0),
       store: store.name,
+      sorted: Boolean(SORTS[sort]),
     };
   }
 
@@ -231,8 +256,28 @@ export function createNewWorld({ client = createClient() } = {}) {
     async lookup(productIds) {
       if (!productIds.length) return [];
       const store = await currentStore();
-      const data = await call(`/store/${store.id}/decorateProducts`, { method: 'POST', body: { productIds } });
-      return (data.products ?? []).map(normalizeProduct);
+      const found = [];
+      for (let start = 0; start < productIds.length; start += LOOKUP_SIZE) {
+        const data = await call(`/store/${store.id}/decorateProducts`, { method: 'POST', body: { productIds: productIds.slice(start, start + LOOKUP_SIZE) } });
+        found.push(...(data.products ?? []).map(normalizeProduct));
+      }
+      return found;
+    },
+
+    /** Products from the same shelf, cheapest per unit first. */
+    async similar(product, { diet } = {}) {
+      const store = await currentStore();
+      // Older saved products do not say which shelf they came from.
+      const shelf = product.subcategory ?? (await this.lookup([product.id]))[0]?.subcategory;
+      if (!shelf) return [];
+      const filters = [`category2${store.region}:${quote(shelf)}`, ...dietFilters(diet)];
+      const found = [];
+      for (let page = 0; page < SIMILAR_PAGES; page++) {
+        const data = await search({ filters, page, store, sort: SORTS.unit });
+        found.push(...(data.products ?? []).map(normalizeProduct));
+        if (page + 1 >= (data.totalPages ?? 0)) break;
+      }
+      return found;
     },
 
     async detail(productId) {
