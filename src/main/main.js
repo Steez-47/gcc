@@ -105,7 +105,9 @@ function windowControl(action) {
 function registerCalls(service, accounts, updater) {
   const handlers = {
     windowControl,
+    appVersion: () => app.getVersion(),
     updateState: () => updater.state(),
+    checkForUpdate: () => updater.checkNow(),
     applyUpdate: () => updater.apply(),
     ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
     ...accountCalls(service, accounts),

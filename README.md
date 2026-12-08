@@ -31,7 +31,7 @@ namespaces, such as recent Ubuntu, the Linux builds may refuse to start.
 ### Updates
 
 GCC looks at GitHub for a newer release shortly after starting and every few
-hours.
+hours. **Settings → Check for updates** looks straight away.
 
 - **Windows installer and AppImage:** the update downloads in the background and
   installs when you quit, or straight away with **Restart to update**. An AppImage
@@ -48,7 +48,8 @@ Version 1.0.0 has no updater, so move from it to a later version by hand.
 - **Check out** on the store's own page. GCC never places an order itself.
 - **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
-- **Data & export:** download a store's product list as CSV or JSON.
+- **Settings** (bottom left): store locations, side panels, data export and updates.
+- **Data & export** (in Settings): download a store's product list as CSV or JSON.
 
 Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to search.
 
