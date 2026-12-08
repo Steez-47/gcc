@@ -8,7 +8,7 @@ export { percentOff };
 const DAY = 86400000;
 
 // Never pushed as a recommendation; still available to anyone who looks for it.
-const RESTRICTED = /\b(beer|wine|cider|liquor|spirits?|tobacco|cigarettes?|vapes?|vaping)\b/i;
+const RESTRICTED = /\b((?<!ginger |root )beer|wine|cider|liquor|spirits?|tobacco|cigarettes?|vapes?|vaping)\b/i;
 export const canSuggest = (product) => !RESTRICTED.test(`${product.category ?? ''} ${product.name}`) && product.inStock !== false;
 
 /** The deals worth shouting about: deep and worth real money, without repeats. */

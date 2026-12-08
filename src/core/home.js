@@ -1,15 +1,19 @@
-// Gathers the home page. Split into three calls so each part can appear as soon
-// as it is ready.
+// Gathers the home page. Split into separate calls so each part can appear as
+// soon as it is ready, and the feed below arrives a few shelves at a time.
 
+import { COLLECTIONS, pickForFeed, planFeed } from './feed.js';
 import { savingCents } from './pricing.js';
 import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickPair, rankDeals, runningLow } from './recommend.js';
 
 const FRESH_FOR = 15 * 60000;
 const SPECIAL_PAGES = { woolworths: [{ page: 1, size: 120 }, { page: 2, size: 120 }], newworld: [{ page: 1 }, { page: 2 }, { page: 3 }, { page: 4 }] };
 const LOOKUPS = 24; // saved products repriced per visit
+const FEED_BATCH = 4; // sections handed over at a time
+const FEED_FEWEST = 4; // a thinner shelf is not worth a section
 
-export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [] }) {
+export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], random = Math.random }) {
   const cache = new Map();
+  const feeds = new Map(); // the order of each feed, kept for as long as the app runs
 
   /** Remembers an answer for a while; a failure is not remembered. */
   function remember(key, work) {
@@ -23,20 +27,70 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
 
   const inTrolley = async (retailer) => (await trolley.view(retailer)).lines.map((line) => line.product);
 
+  const specials = (retailer) =>
+    remember(`specials:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`, async () => {
+      const diet = dietOf(retailer);
+      const results = await Promise.allSettled(SPECIAL_PAGES[retailer].map((options) => adapters[retailer].list({ ...options, specials: true, diet })));
+      const pages = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+      if (!pages.length) throw results[0].reason;
+      return { total: pages[0].total, capped: Boolean(pages[0].capped), products: pages.flatMap((page) => page.products) };
+    });
+
+  async function feedFor(retailer) {
+    const key = `${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`;
+    if (!feeds.has(key)) {
+      const tree = await remember(`tree:${retailer}:${storeOf(retailer)}`, () => adapters[retailer].categories());
+      const bought = [...trolley.history(retailer).map((entry) => entry.product), ...(await inTrolley(retailer))];
+      const plan = planFeed(tree, { familiar: new Set(bought.map((product) => product.subcategory).filter(Boolean)), random });
+      // Two requests can get here together; both must see the same order.
+      if (!feeds.has(key)) feeds.set(key, { plan, claimed: new Map() });
+    }
+    return feeds.get(key);
+  }
+
+  /** The products for one place in the feed, before any are ruled out. */
+  async function stock(retailer, entry) {
+    if (entry.kind === 'collection') {
+      const { fits } = COLLECTIONS.find((collection) => collection.id === entry.id);
+      const { products } = await specials(retailer);
+      return products.filter(fits);
+    }
+    const diet = dietOf(retailer);
+    const { department, aisle, shelf } = entry;
+    const result = await remember(`shelf:${retailer}:${storeOf(retailer)}:${diet}:${department}>${aisle}>${shelf}`, () => adapters[retailer].list({ department, aisle, shelf, diet }));
+    return result.products;
+  }
+
   return {
     forget(retailer) {
       for (const key of cache.keys()) if (key.includes(retailer)) cache.delete(key);
     },
 
-    deals: (retailer) =>
-      remember(`deals:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`, async () => {
-        const diet = dietOf(retailer);
-        const results = await Promise.allSettled(SPECIAL_PAGES[retailer].map((options) => adapters[retailer].list({ ...options, specials: true, diet })));
-        const pages = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
-        if (!pages.length) throw results[0].reason;
-        const products = pages.flatMap((page) => page.products);
-        return { total: pages[0].total, capped: Boolean(pages[0].capped), top: rankDeals(products), aisles: aisleDeals(products) };
-      }),
+    async deals(retailer) {
+      const { total, capped, products } = await specials(retailer);
+      return { total, capped, top: rankDeals(products), aisles: aisleDeals(products) };
+    },
+
+    /** The next few sections from `cursor`. `next` is null at the very end. */
+    async feed(retailer, cursor = 0) {
+      const { plan, claimed } = await feedFor(retailer);
+      const groups = [];
+      let next = Math.max(0, Math.trunc(cursor) || 0);
+      // Empty shelves are passed over, but only so far in one go.
+      for (let round = 0; round < 3 && groups.length < FEED_BATCH && next < plan.length; round++) {
+        const entries = plan.slice(next, next + FEED_BATCH - groups.length);
+        const results = await Promise.allSettled(entries.map((entry) => stock(retailer, entry)));
+        // Nothing at all came back: say so, and let the same place be asked again.
+        if (!groups.length && results.every((result) => result.status === 'rejected')) throw results[0].reason;
+        results.forEach((result, index) => {
+          if (result.status === 'rejected') return console.warn(`No ${entries[index].title} in the feed: ${result.reason.message}`);
+          const products = pickForFeed(result.value, next + index, claimed);
+          if (products.length >= FEED_FEWEST) groups.push({ ...entries[index], products });
+        });
+        next += entries.length;
+      }
+      return { groups, next: next < plan.length ? next : null };
+    },
 
     /** Built from the account's purchases when signed in, plus what was added here. */
     async personal(retailer) {

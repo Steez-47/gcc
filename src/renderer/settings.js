@@ -1,4 +1,4 @@
-// Settings: store locations, side panels, data export and updates.
+// Settings: store locations, side panels, data export, updates and Nightly.
 
 import { closeButton } from './dialogs.js';
 import { openDialog } from './modal.js';
@@ -13,10 +13,13 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, tog
   const status = el('small', { role: 'status' });
   const news = el('div', { class: 'updateNews' });
   const checkButton = el('button', { class: 'solid', onclick: check }, 'Check for updates');
+  let running = ''; // the version of this copy
 
   function showUpdate(update) {
     if (!update) return;
-    if (update.kind === 'current') status.textContent = 'You have the latest version.';
+    // Turning Nightly off never goes back a version.
+    const waiting = !state.settings.nightly && running.includes('-nightly.');
+    if (update.kind === 'current') status.textContent = waiting ? 'You stay on this nightly build until a newer release is out.' : 'You have the latest version.';
     else if (update.kind === 'off') status.textContent = 'Updates are off when GCC runs from source.';
     else status.textContent = '';
     if (update.kind !== 'ready' && update.kind !== 'available') return news.replaceChildren();
@@ -45,6 +48,31 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, tog
     }
     checkButton.disabled = false;
   }
+
+  const nightlyRow = () =>
+    el(
+      'label',
+      { class: 'setting' },
+      el('span', {}, 'Nightly builds', el('small', {}, 'Get new changes early, before they are released. They may be broken.')),
+      el('input', {
+        type: 'checkbox',
+        role: 'switch',
+        checked: Boolean(state.settings.nightly),
+        disabled: checkButton.disabled,
+        onchange: async (event) => {
+          const toggle = event.target;
+          toggle.disabled = true;
+          try {
+            state.settings = await call('setNightly', toggle.checked);
+            await check();
+          } catch (error) {
+            toggle.checked = Boolean(state.settings.nightly);
+            toast(error.message);
+          }
+          toggle.disabled = false;
+        },
+      }),
+    );
 
   function storeRow(retailer) {
     const where = el('small', {});
@@ -83,11 +111,18 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, tog
         el('h3', {}, 'Updates'),
         el('div', { class: 'setting' }, el('span', {}, version, status), checkButton),
         news,
+        nightlyRow(),
       ),
     );
     openDialog(dialog);
-    call('appVersion').then((number) => (version.textContent = `GCC ${number}`), () => {});
-    // An update found earlier is offered without checking again.
-    if (!checkButton.disabled) call('updateState').then(showUpdate, () => {});
+    call('appVersion').then(
+      (number) => {
+        running = number;
+        version.textContent = `GCC ${number}`;
+        // An update found earlier is offered without checking again.
+        if (!checkButton.disabled) call('updateState').then(showUpdate, () => {});
+      },
+      () => {},
+    );
   };
 }

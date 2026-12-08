@@ -1,10 +1,11 @@
 // Looks for a new release shortly after start, every few hours, and when asked
-// to from Settings. Where the app can replace itself, the update downloads in the background and is installed on
-// quit, or at once if asked.
+// to from Settings. Where the app can replace itself, the update downloads in the
+// background and is installed on quit, or at once if asked. With Nightly turned
+// on, the early builds published as pre-releases count too.
 
 import { app, net, shell } from 'electron';
 import electronUpdater from 'electron-updater';
-import { newerRelease, RELEASES_PAGE, updateMode } from '../core/updates.js';
+import { isNightly, newerRelease, releasePage, updateMode } from '../core/updates.js';
 
 const FIRST_CHECK = 10_000;
 const EVERY = 4 * 60 * 60 * 1000;
@@ -13,8 +14,9 @@ const EVERY = 4 * 60 * 60 * 1000;
  * `onChange` receives null, or { kind: 'ready' | 'available', version }:
  * 'ready' is downloaded and waiting, 'available' has to be fetched by hand.
  */
-export function createUpdater({ onChange, beforeRestart }) {
+export function createUpdater({ onChange, beforeRestart, nightly = false }) {
   const mode = updateMode({ isPackaged: app.isPackaged, platform: process.platform, env: process.env, execPath: process.execPath });
+  let wantsNightly = nightly;
   let state = null;
   let timer = null;
 
@@ -30,15 +32,22 @@ export function createUpdater({ onChange, beforeRestart }) {
   /** One look at GitHub. Resolves once any update it found has been downloaded. */
   async function look() {
     if (autoUpdater) {
+      // Left alone, the library decides this from the version that is running.
+      autoUpdater.allowPrerelease = wantsNightly;
       await (await autoUpdater.checkForUpdates())?.downloadPromise;
     } else {
-      const version = await newerRelease(app.getVersion(), (url, options) => net.fetch(url, options));
+      const version = await newerRelease(app.getVersion(), (url, options) => net.fetch(url, options), { nightly: wantsNightly });
       if (version) found('available', version);
     }
   }
 
   // Offline, or GitHub is unavailable. The next check will try again.
   const check = () => look().catch((error) => console.warn(`Update check failed: ${error.message}`));
+
+  function schedule() {
+    clearInterval(timer);
+    timer = setInterval(check, EVERY);
+  }
 
   return {
     state: () => state,
@@ -58,17 +67,32 @@ export function createUpdater({ onChange, beforeRestart }) {
       }
       return state ?? { kind: 'current' };
     },
+    /** Changes which builds count. Anything already found is looked for afresh. */
+    setNightly(on) {
+      if (on === wantsNightly) return;
+      wantsNightly = on;
+      if (mode === 'off') return;
+      // A download made for the old choice must not install itself on quit.
+      if (autoUpdater) autoUpdater.autoInstallOnAppQuit = false;
+      state = null;
+      onChange(state);
+      schedule();
+    },
     start() {
       if (mode === 'off') return;
-      autoUpdater?.on('update-downloaded', ({ version }) => found('ready', version));
+      autoUpdater?.on('update-downloaded', ({ version }) => {
+        // Nightly may have been turned off while this was downloading.
+        autoUpdater.autoInstallOnAppQuit = wantsNightly || !isNightly(version);
+        if (autoUpdater.autoInstallOnAppQuit) found('ready', version);
+      });
       // Failures also reject the calls above; unheard, this event would throw.
       autoUpdater?.on('error', () => {});
       setTimeout(check, FIRST_CHECK);
-      timer = setInterval(check, EVERY);
+      schedule();
     },
     /** Restarts into a downloaded update, or opens the download page. */
     async apply() {
-      if (state?.kind === 'available') return shell.openExternal(RELEASES_PAGE);
+      if (state?.kind === 'available') return shell.openExternal(releasePage(state.version));
       if (state?.kind !== 'ready') throw new Error('No update is ready yet');
       await beforeRestart();
       // The new copy starts while this one is still closing, and would quit at

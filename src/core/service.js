@@ -39,7 +39,7 @@ export async function createService(
   const catalogues = createCatalogueStore(dataDirectory);
   const downloads = new Map();
   // `retailer` stays null until the shopper has picked where to shop.
-  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, budgetCents: null, diet: [] };
+  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, budgetCents: null, diet: [], nightly: false };
 
   try {
     const saved = JSON.parse(await readFile(settingsFile, 'utf8'));
@@ -122,6 +122,13 @@ export async function createService(
     homeDeals: (retailer) => (adapter(retailer), home.deals(retailer)),
     homePersonal: (retailer) => (adapter(retailer), home.personal(retailer)),
     homePairs: (retailer) => (adapter(retailer), home.pairs(retailer)),
+    homeFeed: (retailer, cursor) => (adapter(retailer), home.feed(retailer, cursor)),
+
+    async setNightly(on) {
+      settings.nightly = Boolean(on);
+      await saveSettings();
+      return settings;
+    },
 
     async setRetailer(retailer) {
       adapter(retailer);

@@ -1,0 +1,92 @@
+# Builds every change to main as a pre-release. Only copies of GCC with Nightly
+# turned on in Settings update to these; everyone else keeps to full releases.
+name: Nightly
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'assets/**', 'package.json', 'package-lock.json', '.github/workflows/nightly.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  KEEP: 5 # older nightlies are deleted
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          echo "version=$(node scripts/nightly-version.js "$released" "$GITHUB_RUN_NUMBER")" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            script: dist
+          - os: windows-latest
+            script: dist:win
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.script == 'dist'
+        run: npm test
+      - run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version
+      - run: npm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            dist/GCC-*
+            dist/*.yml
+            !dist/builder-*.yml
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the pre-release
+        run: |
+          (cd dist && sha256sum GCC-* > SHA256SUMS.txt)
+          gh release create "v$VERSION" dist/* --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "GCC $VERSION" \
+            --notes "Nightly build of ${GITHUB_SHA::7}. Not a release: it may be broken. Turn on Nightly builds in Settings to get these automatically."
+      - name: Delete old nightlies
+        run: |
+          gh release list --limit 100 --json tagName,isPrerelease,createdAt \
+            --jq '[.[] | select(.isPrerelease and (.tagName | contains("-nightly.")))] | sort_by(.createdAt) | reverse | .[env.KEEP | tonumber:] | .[].tagName' |
+            while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done

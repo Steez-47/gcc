@@ -16,6 +16,7 @@ const CALLS = [
   'homeDeals',
   'homePersonal',
   'homePairs',
+  'homeFeed',
   'setRetailer',
   'setStore',
   'stores',
@@ -123,6 +124,11 @@ function registerCalls(service, accounts, updater) {
     appVersion: () => app.getVersion(),
     updateState: () => updater.state(),
     checkForUpdate: () => updater.checkNow(),
+    async setNightly(on) {
+      const settings = await service.setNightly(on);
+      updater.setNightly(settings.nightly);
+      return settings;
+    },
     applyUpdate: () => updater.apply(),
     ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
     ...accountCalls(service, accounts),
@@ -220,6 +226,7 @@ if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
       const accounts = createAccounts();
       const service = await createService(app.getPath('userData'), { accounts });
       const updater = createUpdater({
+        nightly: Boolean(service.getSettings().nightly),
         onChange: (state) => window?.webContents.send('gcc:update', state),
         beforeRestart: () => service.flush(),
       });

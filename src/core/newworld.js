@@ -212,9 +212,11 @@ export function createNewWorld({ client = createClient() } = {}) {
   const dietFilters = (diet = []) => diet.filter((tag) => DIETS.includes(tag)).map((tag) => `productFacets:${quote(tag)}`);
 
   /** page is 1-based, to match the Woolworths adapter. */
-  async function list({ query = '', department, aisle, specials, page = 1, sort, diet } = {}) {
+  async function list({ query = '', department, aisle, shelf, specials, page = 1, sort, diet } = {}) {
     const store = await currentStore();
-    const filters = [...categoryFilters(store, [department, aisle].filter(Boolean)), ...dietFilters(diet)];
+    // A shelf sits inside an aisle, so it only means something with both.
+    const where = [department, aisle, aisle && shelf].filter(Boolean);
+    const filters = [...categoryFilters(store, where), ...dietFilters(diet)];
     if (specials) filters.push(`onPromotion:${store.id}`);
     const data = await search({ query, filters, page: page - 1, store, sort: SORTS[sort] });
     const items = data.products ?? [];
@@ -248,7 +250,11 @@ export function createNewWorld({ client = createClient() } = {}) {
       return tree.map((department) => ({
         name: department.name,
         value: department.name,
-        children: (department.children ?? []).map((aisle) => ({ name: aisle.name, value: aisle.name })),
+        children: (department.children ?? []).map((aisle) => ({
+          name: aisle.name,
+          value: aisle.name,
+          shelves: (aisle.children ?? []).map((shelf) => shelf.name),
+        })),
       }));
     },
 

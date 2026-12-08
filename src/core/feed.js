@@ -1,0 +1,92 @@
+// The endless part of the home page: what to put where. One shelf of the store
+// after another, mixed so neighbours come from different departments, with
+// collections of specials in between.
+
+import { canSuggest, percentOff } from './recommend.js';
+
+// Not things to put in front of someone who has not gone looking for them.
+const QUIET = /\b(beer|wine|cider|liquor|spirits|smoking|tobacco|contraception|condoms|lubricant|formula)\b/i;
+// Its shelves only repeat the departments, and the specials are covered anyway.
+const REPEATS = /cracker deals/i;
+const quiet = (name) => QUIET.test(name) && !/ginger beer/i.test(name);
+
+/** Where each collection goes, counted in shelves from the top of the feed. */
+const COLLECTION_AT = [1, 5, 10, 16];
+const FAMILIAR_AT = 3; // one in this many near the top is a shelf you buy from
+
+export const COLLECTIONS = [
+  { id: 'deep', title: 'Prices cut deepest', note: 'A third off or more', fits: (product) => percentOff(product) >= 33 },
+  { id: 'cheap', title: 'Specials under $5', note: 'Small prices, still marked down', fits: (product) => !product.perKg && product.priceCents <= 500 && percentOff(product) > 0 },
+  { id: 'multi', title: 'Buy more, pay less', note: 'This week’s multibuys', fits: (product) => Boolean(product.multibuy) },
+  { id: 'fresh', title: 'Fresh for less', note: 'Fruit, vegetables, meat and bakery', fits: (product) => /fruit|vegetable|meat|seafood|bakery/i.test(product.category ?? '') && percentOff(product) > 0 },
+];
+
+/** Every shelf worth showing. Stores without a third level give their aisles. */
+export function shelvesOf(tree) {
+  const seen = new Set();
+  const found = [];
+  for (const department of tree) {
+    if (REPEATS.test(department.name) || quiet(department.name)) continue;
+    for (const aisle of department.children ?? []) {
+      if (quiet(aisle.name)) continue;
+      for (const shelf of aisle.shelves?.length ? aisle.shelves : [null]) {
+        const title = shelf ?? aisle.name;
+        // The same shelf can hang under two departments.
+        if (quiet(title) || seen.has(title.toLowerCase())) continue;
+        seen.add(title.toLowerCase());
+        found.push({ kind: 'shelf', title, from: department.name, department: department.value, aisle: aisle.value, aisleName: aisle.name, shelf });
+      }
+    }
+  }
+  return found;
+}
+
+const shuffled = (list, random) => {
+  const copy = [...list];
+  for (let index = copy.length - 1; index > 0; index--) {
+    const other = Math.floor(random() * (index + 1));
+    [copy[index], copy[other]] = [copy[other], copy[index]];
+  }
+  return copy;
+};
+
+/** The order of the whole feed. `familiar` holds names of shelves you buy from. */
+export function planFeed(tree, { familiar = new Set(), random = Math.random } = {}) {
+  const shelves = shuffled(shelvesOf(tree), random);
+  const known = shelves.filter((shelf) => familiar.has(shelf.title)).map((shelf) => ({ ...shelf, familiar: true }));
+  const departments = new Map();
+  for (const shelf of shelves.filter((entry) => !familiar.has(entry.title))) {
+    if (!departments.has(shelf.from)) departments.set(shelf.from, []);
+    departments.get(shelf.from).push(shelf);
+  }
+  // Deal one from each department in turn.
+  const mixed = [];
+  while ([...departments.values()].some((list) => list.length)) {
+    for (const list of shuffled([...departments.values()], random)) if (list.length) mixed.push(list.pop());
+  }
+  const plan = [];
+  while (mixed.length || known.length) {
+    const familiarTurn = known.length && (plan.length % FAMILIAR_AT === 0 || !mixed.length);
+    plan.push(familiarTurn ? known.shift() : mixed.shift());
+  }
+  COLLECTION_AT.forEach((at, index) => {
+    const { id, title, note } = COLLECTIONS[index];
+    plan.splice(Math.min(at, plan.length), 0, { kind: 'collection', id, title, note });
+  });
+  return plan;
+}
+
+/**
+ * Up to `count` products for one place in the feed. `claimed` remembers which
+ * place showed a product first, so it is not shown again further down.
+ */
+export function pickForFeed(products, place, claimed, { count = 12 } = {}) {
+  const picked = [];
+  for (const product of products) {
+    if (picked.length >= count) break;
+    if (!canSuggest(product) || (claimed.get(product.id) ?? place) !== place) continue;
+    claimed.set(product.id, place);
+    picked.push(product);
+  }
+  return picked;
+}

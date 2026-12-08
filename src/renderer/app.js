@@ -47,7 +47,8 @@ const trolley = createTrolleyPanel({
   onStoreChanged: async (retailer) => {
     state.settings = await call('getSettings');
     delete state.categories[retailer];
-    if (retailer === state.retailer) await enter(retailer);
+    // Prices have changed, so the page reloads, but it stays the same page.
+    if (retailer === state.retailer) await enter(retailer, state.section?.kind === 'aisle' ? null : state.section);
   },
 });
 const rewards = createRewards({ trolley });
@@ -93,6 +94,8 @@ const home = createHome({
 const dietNow = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
 // New World sorts the whole result itself; otherwise only what has loaded is sorted.
 const serverSort = () => state.retailer === 'newworld' && state.section?.kind !== 'usuals' && (state.sort === 'price' || state.sort === 'unit');
+// Whether more products simply go on the end of what is showing.
+const inStoreOrder = () => !state.sort || serverSort();
 const proteinKey = (product) => `${product.retailer}:${state.settings.stores[product.retailer]}:${product.id}`;
 
 function toggleFold(key) {
@@ -160,7 +163,7 @@ async function load({ more = false } = {}) {
       if (serverSort()) options.sort = state.sort;
       if (section.kind === 'search') options.query = section.query;
       if (section.kind === 'specials') options.specials = true;
-      if (section.kind === 'aisle') Object.assign(options, { department: section.department, aisle: section.aisle });
+      if (section.kind === 'aisle') Object.assign(options, { department: section.department, aisle: section.aisle, shelf: section.shelf });
       result = await call('list', retailer, options);
     }
     if (ticket !== state.ticket) return;
@@ -169,7 +172,7 @@ async function load({ more = false } = {}) {
     listing.products.push(...fresh);
     Object.assign(listing, { total: result.total, page: result.page, hasMore: result.hasMore, capped: Boolean(result.capped), loading: false });
     // Adding to the end keeps the reader's place; a view sorted here must redraw.
-    if (more && (!state.sort || serverSort())) $('#shelves').append(...fresh.map(shelfItem));
+    if (more && inStoreOrder()) $('#shelves').append(...fresh.map(shelfItem));
     else renderShelves();
     if (state.sort === 'protein') rankProtein();
   } catch (error) {
@@ -399,6 +402,8 @@ const railState = () => `${state.retailer}:${dietNow()}`;
 
 function buildRail() {
   const departments = state.categories[state.retailer];
+  // Rebuilding for the same store keeps the reader's place in the aisles.
+  const scrolled = railLabel === railState() ? ($('#rail .aisles')?.scrollTop ?? 0) : 0;
   railBuiltFor = departments ?? 'none';
   railLabel = railState();
   $('#rail').replaceChildren(
@@ -424,6 +429,7 @@ function buildRail() {
       railButton({ label: 'Fold aisles', glyph: icon('left'), 'data-kind': 'fold', onclick: () => toggleFold('foldLeft') }),
     ),
   );
+  $('#rail .aisles').scrollTop = scrolled;
 }
 
 /** Marks what is selected and open, without rebuilding, so it can animate. */
@@ -462,7 +468,9 @@ function renderTitle() {
   const { products, total, capped, loading } = state.listing;
   const department = currentDepartment();
   const aisle = department?.children.find((entry) => entry.value === section.aisle);
-  const name = { usuals: 'Your usuals', specials: 'Specials', search: `“${section.query}”` }[section.kind] ?? aisle?.name ?? department?.name ?? 'Aisle';
+  const name = { usuals: 'Your usuals', specials: 'Specials', search: `“${section.query}”` }[section.kind] ?? section.shelf ?? aisle?.name ?? department?.name ?? 'Aisle';
+  // One step back up: from a shelf to its aisle, from an aisle to its department.
+  const above = section.shelf ? { label: aisle?.name, to: { aisle: section.aisle } } : aisle ? { label: department.name, to: {} } : null;
   const count = loading && !products.length ? '' : `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 ? 'item' : 'items'}`;
   const sort = el(
     'select',
@@ -487,7 +495,7 @@ function renderTitle() {
   sort.value = state.sort;
   const diet = section.kind === 'usuals' ? [] : dietNow();
   $('#title').replaceChildren(
-    aisle ? el('button', { class: 'crumb', onclick: () => go({ kind: 'aisle', department: department.value }) }, department.name, icon('right')) : '',
+    above?.label ? el('button', { class: 'crumb', onclick: () => go({ kind: 'aisle', department: section.department, ...above.to }) }, above.label, icon('right')) : '',
     el('h1', { class: 'ell' }, name),
     el('span', { class: 'count' }, count),
     diet.length
@@ -526,12 +534,14 @@ function fitColumns() {
   const columns = Math.max(1, Math.floor((room + gap) / (read(shelves, '--min-cell') + gap)));
   const before = Number(shelves.dataset.columns);
   if (columns === before) return;
-  // After a window resize, keep the same product at the top of the view.
+  // After a window resize, keep the same product at the top of the view. Only
+  // for a list that is showing: elsewhere this would move the reader's place.
+  const anchored = before && !shelves.hidden && shelves.childElementCount > 0;
   const stride = read(shelves, 'grid-auto-rows') + read(shelves, 'row-gap');
   const into = main.scrollTop - shelves.offsetTop;
   shelves.dataset.columns = columns;
   shelves.style.setProperty('--columns', columns);
-  if (before && into > 0) {
+  if (anchored && into > 0) {
     const first = Math.floor(into / stride) * before;
     main.scrollTop = shelves.offsetTop + Math.floor(first / columns) * stride + (into % stride);
   }
@@ -607,8 +617,9 @@ function renderFoot() {
 
 new IntersectionObserver(
   ([entry]) => {
-    // Ranking by protein reads each product, so more is only loaded when asked.
-    if (entry.isIntersecting && state.sort !== 'protein' && state.listing.hasMore && !state.listing.loading && !state.listing.error) load({ more: true });
+    // A list sorted here reshuffles when it grows, which looks like being thrown
+    // back to the top, so that only happens when asked.
+    if (entry.isIntersecting && inStoreOrder() && state.listing.hasMore && !state.listing.loading && !state.listing.error) load({ more: true });
   },
   { root: $('#main'), rootMargin: '0px 0px 500px 0px' },
 ).observe($('#listFoot'));

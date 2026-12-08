@@ -4,7 +4,7 @@ import { $, call, el, icon, toast } from './ui.js';
 
 export function createUpdateButton() {
   function show(update) {
-    if (!update) return;
+    if (!update) return $('#updateSlot').replaceChildren();
     const ready = update.kind === 'ready';
     const label = ready ? 'Restart to update' : 'Get the update';
     const title = ready ? `GCC ${update.version} is ready. It also installs when you quit.` : `GCC ${update.version} is available to download`;

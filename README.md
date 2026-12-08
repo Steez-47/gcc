@@ -40,9 +40,17 @@ hours. **Settings → Check for updates** looks straight away.
 
 Version 1.0.0 has no updater, so move from it to a later version by hand.
 
+### Nightly builds
+
+Turn on **Settings → Nightly builds** (1.2.1 or later) to get changes before they
+are released. Every change pushed to `main` is built by the
+[Nightly workflow](.github/workflows/nightly.yml) and published as a GitHub
+*pre-release*, which GCC ignores unless Nightly is on. The last five are kept.
+Turning it off again keeps the build you have until a newer release is out.
+
 ## What it does
 
-- **Home:** your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, and deals by aisle.
+- **Home:** your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley and deals by aisle, then a feed that carries on as you scroll: one shelf of the store after another, with collections of specials in between.
 - **Browse** aisles, specials and search results at the store you choose, sorted by price, unit price or protein per dollar.
 - **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley.
 - **Check out** on the store's own page. GCC never places an order itself.

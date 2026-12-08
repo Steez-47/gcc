@@ -1,7 +1,8 @@
-// The home page: what you probably need, then what is worth grabbing.
+// The home page: what you probably need, what is worth grabbing, then a feed of
+// shelves that carries on as you scroll.
 //
-// Sections fill in as their data arrives and are only redrawn if it changed, so
-// the page stays still while you use it.
+// Sections fill in as their data arrives and are only redrawn if it changed, and
+// the feed only ever adds to the end, so the page stays still while you use it.
 
 import { dealText, percentOff as off, savingCents as saving, totalCents } from '../core/pricing.js';
 import { flagFor, metaFor } from './dialogs.js';
@@ -26,6 +27,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
   let ticket = 0;
   let page = null;
   let timer = null;
+  // Asks for more of the feed while its end is near the bottom of the view.
+  const nearEnd = new IntersectionObserver(([entry]) => entry.isIntersecting && loadFeed(), { root: $('#main'), rootMargin: '0px 0px 900px 0px' });
 
   const diet = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
   const key = () => `${state.retailer}:${state.settings.stores[state.retailer]}:${diet()}`;
@@ -219,6 +222,60 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     );
   }
 
+  // ---- the feed: one shelf or collection after another
+
+  function seeAll(group) {
+    if (group.kind === 'collection') return go({ kind: 'specials' });
+    go({ kind: 'aisle', department: group.department, aisle: group.aisle, shelf: group.shelf });
+  }
+
+  function feedBand(group, index) {
+    const collection = group.kind === 'collection';
+    // The aisle is worth naming too: "Indian" alone does not say much.
+    const where = group.aisleName === group.from || !group.shelf ? group.from : `${group.from} · ${group.aisleName}`;
+    const note = collection ? group.note : group.familiar ? 'You’ve bought from this shelf' : where;
+    const section = band(collection ? `fed collection hue${index % 4}` : 'fed', group.title, note);
+    const all = el('button', { class: 'seeAll', onclick: () => seeAll(group), 'aria-label': `See all: ${collection ? 'specials' : group.title}` }, collection ? 'All specials' : 'See all', icon('right'));
+    section.node.querySelector('header .note').after(all);
+    // Most sections are one row; every third is two, to break up the page.
+    const deep = !collection && index % 3 === 2 && group.products.length >= 8;
+    section.fill(group.products, () => el('div', { class: `strip ${deep ? 'pantry' : ''}` }, group.products.map((product) => tile(product))));
+    return section;
+  }
+
+  const waiting = () => el('div', { class: 'feedWaiting', 'aria-label': 'Loading more' }, Array.from({ length: 6 }, () => el('div', { class: 'skeleton' })));
+
+  async function loadFeed() {
+    const current = page;
+    if (!current || !visible() || current.feeding || current.cursor === null) return;
+    current.feeding = true;
+    const mine = ticket;
+    current.tail.replaceChildren(waiting());
+    try {
+      const { groups, next } = await call('homeFeed', state.retailer, current.cursor);
+      if (mine !== ticket) return;
+      for (const group of groups) {
+        const section = feedBand(group, current.fed.length);
+        current.fed.push(section);
+        current.feed.append(section.node);
+        section.measure();
+      }
+      current.cursor = next;
+      current.feeding = false;
+      current.tail.replaceChildren(next === null ? el('p', { class: 'note' }, 'That’s every shelf. Use the aisles or search to find anything else.') : '');
+      // Watching again reports straight away if the end is still in reach.
+      nearEnd.unobserve(current.tail);
+      if (next !== null) nearEnd.observe(current.tail);
+    } catch (error) {
+      if (mine !== ticket) return;
+      // Stays marked as busy so that only the button tries again.
+      current.tail.replaceChildren(
+        el('p', { class: 'warn' }, `More shelves could not be loaded: ${error.message}`),
+        el('button', { class: 'solid', onclick: () => ((current.feeding = false), loadFeed()) }, 'Try again'),
+      );
+    }
+  }
+
   // ---------------------------------------------------------------- page
 
   function build() {
@@ -243,6 +300,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       aisles: band('aisles', 'Deals by aisle'),
     };
     const problems = el('div', { class: 'problems' });
+    const feed = el('div', { class: 'feed' });
+    const tail = el('div', { class: 'feedTail' });
+    nearEnd.disconnect();
     root.replaceChildren(
       el('section', { class: 'welcomeBand' }, el('div', { class: 'greet' }, hello, sub, perks, shortcuts), slot),
       bands.watched.node,
@@ -253,8 +313,10 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       bands.again.node,
       bands.aisles.node,
       problems,
+      feed,
+      tail,
     );
-    return { hello, sub, perks, slot, bands, problems, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
+    return { hello, sub, perks, slot, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
   }
 
   function greet() {
@@ -387,6 +449,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     loadPersonal();
     loadPairs();
     loadWatched();
+    nearEnd.observe(page.tail);
   }
 
   /** Called whenever the trolley changes. */
@@ -407,7 +470,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     }
   }
 
-  const measure = () => page && Object.values(page.bands).forEach((section) => section.measure());
+  const measure = () => page && [...Object.values(page.bands), ...page.fed].forEach((section) => section.measure());
 
   return { show, onTrolley, measure };
 }
