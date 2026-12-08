@@ -3,9 +3,17 @@
 // Nothing here is rebuilt just because the trolley changed: nodes are made once
 // and only the text that differs is rewritten, so photos and buttons stay still.
 
-import { $, NAMES, amount, call, dollars, el, icon, keepIn, picture, price, setText, toast } from './ui.js';
+import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
+import { $, NAMES, amount, call, centsFrom, dollars, el, icon, keepIn, picture, price, setText, toast } from './ui.js';
 
-export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChanged, extra = () => null }) {
+/** What completing a multibuy would do, in a few words. */
+const nudgeText = ({ need, extraCents, deal }) => {
+  if (extraCents < 0) return `Add ${need} more and pay ${dollars(-extraCents)} less`;
+  if (extraCents === 0) return `Add ${need} more at no extra cost`;
+  return `${dealText(deal)}: add ${need} more for ${dollars(extraCents)}`;
+};
+
+export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChanged, onSwaps, onBundles, extra = () => null }) {
   const views = { woolworths: null, newworld: null };
   const latest = { woolworths: 0, newworld: 0 };
   const pending = { woolworths: 0, newworld: 0 };
@@ -26,8 +34,9 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
   /** Until a signed-out trolley is saved, work its totals out here. */
   function retotal(view) {
+    view.lines = priceLines(view.lines);
     view.subtotalCents = view.lines.reduce((sum, line) => sum + line.totalCents, 0);
-    view.savingsCents = view.lines.reduce((sum, { product, quantity }) => sum + (product.wasCents ? Math.round((product.wasCents - product.priceCents) * quantity) : 0), 0);
+    view.savingsCents = view.lines.reduce((sum, line) => sum + line.savedCents, 0);
   }
 
   /** Updates the screen at once, then lets the store's answer correct it. */
@@ -142,6 +151,13 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       save: el('div', { class: 'save' }),
       extra: el('div'),
       go: el('button', { class: 'go' }),
+      budget: budgetMeter(),
+      tools: el(
+        'div',
+        { class: 'cartTools' },
+        el('button', { onclick: onSwaps, title: 'Compare each item with others on its shelf' }, 'Cheaper swaps'),
+        el('button', { onclick: onBundles, title: 'Save these to add again in one click' }, 'Save as bundle'),
+      ),
     };
     open.go.addEventListener('click', () => {
       const view = views[state.retailer];
@@ -156,7 +172,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       el('div', { class: 'ch' }, open.title, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
       open.status,
       el('div', { class: 'lines' }, open.rows, open.notes),
-      el('div', { class: 'sum' }, el('div', { class: 'r' }, open.label, open.total), open.save, open.extra, open.go),
+      open.tools,
+      el('div', { class: 'sum' }, el('div', { class: 'r' }, open.label, open.total), open.save, open.budget.node, open.extra, open.go),
     );
     folded.layer = el(
       'div',
@@ -170,15 +187,78 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     return { open, folded };
   }
 
+  /** A spending limit for this shop, shown against the total. */
+  function budgetMeter() {
+    let editing = false;
+    let total = 0;
+    const text = el('span');
+    const edit = el('button', { type: 'button', onclick: () => toggle(true) });
+    const bar = el('progress', { max: 1, 'aria-label': 'Share of your budget' });
+    const input = el('input', { type: 'text', inputMode: 'decimal', placeholder: '150', 'aria-label': 'Budget in dollars', size: 7 });
+    const line = el('div', { class: 'budgetLine' }, text, edit);
+    const form = el(
+      'form',
+      {
+        onsubmit: async (event) => {
+          event.preventDefault();
+          const cents = input.value.trim() ? centsFrom(input.value) : 0;
+          if (cents === null) return toast('Enter an amount, like 150');
+          try {
+            state.settings = await call('setBudget', cents);
+            toggle(false);
+          } catch (error) {
+            toast(error.message);
+          }
+        },
+        onkeydown: (event) => event.key === 'Escape' && toggle(false),
+      },
+      el('label', {}, 'Budget $', input),
+      el('button', { type: 'submit' }, 'Set'),
+    );
+    const node = el('div', { class: 'budget' }, line, bar, form);
+
+    function draw() {
+      const budget = state.settings?.budgetCents;
+      form.hidden = !editing;
+      line.hidden = editing;
+      bar.hidden = editing || !budget;
+      const over = Boolean(budget) && total > budget;
+      node.classList.toggle('over', over);
+      setText(text, !budget ? '' : over ? `${dollars(total - budget)} over your ${dollars(budget)} budget` : `${dollars(budget - total)} left of ${dollars(budget)}`);
+      setText(edit, budget ? 'Change' : 'Set a budget');
+      bar.value = budget ? Math.min(total / budget, 1) : 0;
+    }
+    function toggle(on) {
+      editing = on;
+      if (on) input.value = state.settings.budgetCents ? String(state.settings.budgetCents / 100) : '';
+      draw();
+      if (on) input.focus();
+    }
+    return {
+      node,
+      update(cents) {
+        total = cents;
+        draw();
+      },
+    };
+  }
+
   function makeRow(line) {
     const row = { product: line.product };
     const image = picture(line.product.image);
     const name = el('div', { class: 'ell' });
     const total = el('b');
     const steps = stepper(() => row.product);
+    let nudge = null;
+    const hint = el('button', { class: 'nudge', hidden: true, onclick: () => setQuantity(row.product, quantityOf(row.product) + nudge.need) });
+    const old = el('small', { class: 'stale', hidden: true }, 'Price may be out of date');
     const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) }, image);
-    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, steps), total);
+    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, steps, old, hint), total);
     row.update = (next) => {
+      nudge = next.nudge;
+      hint.hidden = !nudge;
+      if (nudge) setText(hint, nudgeText(nudge));
+      old.hidden = !next.product.stalePrice;
       row.product = next.product;
       setText(name, next.product.name);
       name.title = next.product.name;
@@ -227,7 +307,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     );
     open.status.className = `status ${busy[retailer] ? 'busy' : signedIn ? 'in' : ''}`;
 
-    keepIn(open.rows, rows, lines, (line) => keyOf(line.product), makeRow);
+    const nudges = new Map(multibuyNudges(lines).map((nudge) => [nudge.productId, nudge]));
+    keepIn(open.rows, rows, lines.map((line) => ({ ...line, nudge: nudges.get(line.product.id) })), (line) => keyOf(line.product), makeRow);
 
     const elsewhere = signedIn && view.store && state.settings.stores[retailer] && view.store.id !== state.settings.stores[retailer];
     const notes = [
@@ -242,9 +323,13 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       open.notes.replaceChildren(...notes.map(([kind, text]) => el('p', { class: kind }, text)));
     }
 
-    setText(open.label, signedIn ? 'Subtotal' : 'Estimate');
+    // A signed-out estimate counts card prices, so say which card.
+    const card = lines.some((line) => line.product.memberOnly) ? (retailer === 'newworld' ? ' with Clubcard' : ' with Rewards card') : '';
+    setText(open.label, signedIn ? 'Subtotal' : `Estimate${card}`);
     setPrice(open.total, total);
     setText(open.save, view?.savingsCents > 0 ? `You save ${dollars(view.savingsCents)}` : '');
+    open.budget.update(total);
+    open.tools.hidden = !lines.length;
 
     const perks = extra(retailer);
     const perksKey = perks?.dataset.key ?? '';
@@ -290,6 +375,16 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     total: (retailer) => views[retailer]?.subtotalCents ?? 0,
     async load(retailer) {
       show(await call('trolley', retailer));
+    },
+    /** Brings saved prices up to date. Skipped by the app if checked lately. */
+    async reprice(retailer) {
+      try {
+        const view = await call('refreshPrices', retailer);
+        // A change made meanwhile will bring its own, newer view.
+        if (!busy[retailer] && !pending[retailer]) show(view);
+      } catch (error) {
+        toast(`Showing saved prices. ${NAMES[retailer]}: ${error.message}`);
+      }
     },
   };
 }

@@ -1,11 +1,16 @@
 // Product page, store picker, first-run welcome and data export.
 
+import { dealText } from '../core/pricing.js';
+import { showHistory } from './history.js';
 import { openDialog } from './modal.js';
 import { $, NAMES, RETAILERS, call, dollars, el, icon, picture, price, toast } from './ui.js';
 
 export const flagFor = (product) => {
   if (product.inStock === false) return 'Out of stock';
-  if (product.memberOnly) return product.retailer === 'newworld' ? 'Clubcard' : 'Rewards card';
+  const card = product.memberOnly ? (product.retailer === 'newworld' ? 'Clubcard' : 'Rewards card') : '';
+  // The deal is the news; the card it needs comes after.
+  if (product.multibuy) return [dealText(product.multibuy), card].filter(Boolean).join(' · ');
+  if (card) return card;
   if (product.promo) return product.promo;
   return product.special ? 'Special' : '';
 };
@@ -27,6 +32,7 @@ export function createDetail({ trolley, shopAt }) {
     const gallery = el('div', { class: 'gallery' }, picture(product.image, product.name));
     const barcode = el('span', {}, product.barcode ? `Barcode ${product.barcode}` : '');
     const compare = el('section', { class: 'compare' });
+    const history = el('section', { class: 'history' });
     const body = el('div', {}, el('p', { class: 'note' }, 'Loading details…'));
     const flag = flagFor(product);
 
@@ -54,12 +60,14 @@ export function createDetail({ trolley, shopAt }) {
           barcode,
           el('button', { class: 'link', onclick: () => call('openShopPage', product.url ?? '').catch((error) => toast(error.message)), hidden: !product.url }, 'Open on website ↗'),
         ),
+        history,
         compare,
         body,
       ),
     );
     openDialog(dialog);
     dialog.querySelector('.db').scrollTop = 0;
+    showHistory(history, product);
 
     let code = product.barcode;
     try {

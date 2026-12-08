@@ -50,6 +50,16 @@ const ICONS = {
   minimize: 'M5 12h14',
   maximize: 'M6 6h12v12H6z',
   restore: 'M9 9V5h10v10h-4M5 9h10v10H5z',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  bundle: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
+  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+  leaf: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8',
+};
+
+/** "$6.50" or "6.5" -> 650. Null when it is not an amount. */
+export const centsFrom = (text) => {
+  const value = Number(String(text).replace(/[$,\s]/g, ''));
+  return value > 0 && Number.isFinite(value) ? Math.round(value * 100) : null;
 };
 
 export function icon(name) {

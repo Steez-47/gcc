@@ -4,8 +4,11 @@
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { priceLines } from './pricing.js';
+import { freshen } from './saved.js';
 
 const USUALS_LIMIT = 40;
+const PRICES_GOOD_FOR = 10 * 60000;
 const round = (quantity) => Math.round(quantity * 1000) / 1000;
 
 const emptyData = () => ({ local: { woolworths: {}, newworld: {} }, usuals: { woolworths: {}, newworld: {} } });
@@ -23,6 +26,7 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
   const remote = { woolworths: null, newworld: null };
   const seen = { woolworths: new Map(), newworld: new Map() };
   const queues = {};
+  const priced = {}; // when saved prices were last checked
   let saving = Promise.resolve();
 
   function save() {
@@ -73,6 +77,8 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
           brand: product?.brand ?? line.brand,
           image: product?.image ?? line.image,
           priceCents: line.priceCents ?? product?.priceCents ?? null,
+          // What the shelf says, as opposed to what this line was charged.
+          shelf: product?.shelf ?? (product?.priceCents > 0 ? { priceCents: product.priceCents, wasCents: product.wasCents } : null),
         },
       };
     });
@@ -82,15 +88,23 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
     const account = { ...status[retailer] };
     if (account.signedIn && remote[retailer]) {
       const cart = remote[retailer];
-      return { retailer, account, lines: await describe(retailer, cart), subtotalCents: cart.subtotalCents, savingsCents: cart.savingsCents, store: cart.store, unavailable: cart.unavailable, problems: cart.problems, notice };
+      const lines = await describe(retailer, cart);
+      // New World does not total the savings itself, so compare with the shelf.
+      const savingsCents =
+        cart.savingsCents ||
+        lines.reduce((sum, { product, quantity, totalCents }) => {
+          const full = product.shelf?.wasCents ?? product.shelf?.priceCents;
+          return sum + (full ? Math.max(0, Math.round(full * quantity) - totalCents) : 0);
+        }, 0);
+      return { retailer, account, lines, subtotalCents: cart.subtotalCents, savingsCents, store: cart.store, unavailable: cart.unavailable, problems: cart.problems, notice };
     }
-    const lines = Object.values(data.local[retailer]).map(({ product, quantity }) => ({ product, quantity, totalCents: Math.round((product.priceCents ?? 0) * quantity) }));
+    const lines = priceLines(Object.values(data.local[retailer]).map(({ product, quantity }) => ({ product, quantity })));
     return {
       retailer,
       account,
       lines,
       subtotalCents: lines.reduce((sum, line) => sum + line.totalCents, 0),
-      savingsCents: lines.reduce((sum, { product, quantity }) => sum + (product.wasCents ? Math.round((product.wasCents - product.priceCents) * quantity) : 0), 0),
+      savingsCents: lines.reduce((sum, line) => sum + line.savedCents, 0),
       store: null,
       unavailable: [],
       problems: [],
@@ -128,8 +142,34 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
     return `${moved} ${moved === 1 ? 'item is' : 'items are'} now in your account trolley.`;
   }
 
+  /**
+   * Brings saved products up to today's prices. The store is asked outside the
+   * queue, so adding to the trolley never waits on it.
+   */
+  async function refreshPrices(retailer, { force = false } = {}) {
+    const storeId = storeFor(retailer);
+    const last = priced[retailer];
+    if (!force && last && last.storeId === storeId && Date.now() - last.at < PRICES_GOOD_FOR) return view(retailer);
+    const ids = [...new Set([data.local[retailer], data.usuals[retailer]].flatMap(Object.keys))];
+    if (force) seen[retailer].clear();
+    if (ids.length) {
+      const fresh = new Map((await adapters[retailer].lookup(ids)).map((product) => [product.id, product]));
+      await inTurn(retailer, async () => {
+        for (const entries of [data.local[retailer], data.usuals[retailer]]) {
+          for (const id of ids) if (entries[id]) entries[id].product = freshen(entries[id].product, fresh.get(id));
+        }
+        for (const [id, product] of fresh) seen[retailer].set(id, product);
+        await save();
+      });
+    }
+    priced[retailer] = { at: Date.now(), storeId };
+    return view(retailer);
+  }
+
   return {
     view: (retailer) => view(retailer),
+    refreshPrices,
+    ids: (retailer) => new Set([data.local[retailer], data.usuals[retailer]].flatMap(Object.keys)),
 
     /** Asks the store who we are, and syncs the trolley if signed in. */
     refresh: (retailer) =>
@@ -146,8 +186,10 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
       }),
 
     /** Sets (not adds) the quantity of one product; 0 removes it. */
-    set: (retailer, product, quantity) =>
+    set: (retailer, given, quantity) =>
       inTurn(retailer, async () => {
+        // A line from an account trolley carries what it was charged; keep the shelf price.
+        const product = given.shelf ? { ...given, ...given.shelf, shelf: null } : given;
         const wanted = Math.max(0, round(Number(quantity) || 0));
         const before = known(retailer, product.id);
         seen[retailer].set(product.id, { ...before, ...product });
@@ -189,21 +231,6 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
 
     /** What has been added here before, with when and how much. */
     history: (retailer) => Object.values(data.usuals[retailer]).map((entry) => ({ ...entry, quantity: entry.quantity ?? 1 })),
-
-    /** Brings saved products up to date after changing store. */
-    reprice: (retailer) =>
-      inTurn(retailer, async () => {
-        const saved = [data.local[retailer], data.usuals[retailer]];
-        const ids = [...new Set(saved.flatMap(Object.keys))];
-        seen[retailer].clear();
-        if (!ids.length) return view(retailer);
-        const fresh = new Map((await adapters[retailer].lookup(ids)).map((product) => [product.id, product]));
-        for (const entries of saved) {
-          for (const [id, entry] of Object.entries(entries)) if (fresh.has(id)) entry.product = fresh.get(id);
-        }
-        await save();
-        return view(retailer);
-      }),
 
     /** Forgets what was read from the account, e.g. after signing out. */
     async signedOut(retailer) {

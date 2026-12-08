@@ -2,6 +2,8 @@
 // undocumented and can change without notice.
 
 import { createClient, HttpError } from './http.js';
+import { dealText } from './pricing.js';
+import { woolworthsProtein } from './protein.js';
 import { standardUnitPrice, toCents } from './units.js';
 
 const BASE = 'https://www.woolworths.co.nz';
@@ -22,6 +24,8 @@ export function normalizeProduct(item) {
   const perKg = String(item.unit ?? '').toLowerCase() === 'kg';
   const brand = titleCase(item.brand);
   const sku = String(item.sku);
+  const multibuy =
+    !perKg && multiBuy?.quantity > 1 && multiBuy?.value > 0 ? { id: sku, qty: multiBuy.quantity, cents: toCents(Number(multiBuy.value)), limit: null, mix: false } : null;
   return {
     retailer: 'woolworths',
     id: sku,
@@ -36,7 +40,8 @@ export function normalizeProduct(item) {
     qtyStep: perKg ? (item.quantity?.increment || 0.1) : 1,
     special: Boolean(price.isSpecial || price.isClubPrice),
     memberOnly: Boolean(price.isClubPrice),
-    promo: multiBuy?.quantity && multiBuy?.value ? `${multiBuy.quantity} for $${Number(multiBuy.value).toFixed(2)}` : null,
+    promo: multibuy ? dealText(multibuy) : null,
+    multibuy,
     unitPrice: standardUnitPrice(toCents(size.cupPrice), size.cupMeasure),
     image: (item.images?.big ?? item.images?.small)?.replace(/([?&]w=)200(&h=)200\b/, '$1400$2400') ?? null,
     inStock: item.availabilityStatus ? item.availabilityStatus === 'In Stock' : null,
@@ -124,6 +129,7 @@ export function normalizeDetail(data) {
     description: data.description ?? null,
     sections,
     nutrition,
+    protein: woolworthsProtein(nutrition, panel?.servings),
     images: (data.images ?? []).map((image) => image.big).filter(Boolean),
     raw: data,
   };
@@ -251,11 +257,30 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
     async lookup(skus) {
       await ensureStore();
       const found = [];
+      let failure = null;
       for (const sku of skus) {
-        const data = await call(`/products/${encodeURIComponent(sku)}`);
-        if (data.sku) found.push(normalizeProduct({ ...data, barcode: normalizeDetail(data).barcode, images: data.images?.[0], departments: [] }));
+        try {
+          const data = await call(`/products/${encodeURIComponent(sku)}`);
+          if (data.sku) found.push(normalizeProduct({ ...data, barcode: normalizeDetail(data).barcode, images: data.images?.[0], departments: [] }));
+        } catch (error) {
+          // One delisted product must not hide the prices of the rest.
+          if (!(error instanceof HttpError && error.status === 404)) failure = error;
+          if (failure && !found.length) break;
+        }
       }
+      if (failure && !found.length) throw failure;
       return found;
+    },
+
+    /** Woolworths has no shelf to ask for, so search for the kind of thing. */
+    async similar(product) {
+      const words = product.name
+        .toLowerCase()
+        .replace(String(product.brand ?? '').toLowerCase(), ' ')
+        .split(/[^a-z]+/)
+        .filter((word) => word.length > 2);
+      if (!words.length) return [];
+      return (await list({ query: words.slice(-2).join(' '), size: MAX_PAGE_SIZE })).products;
     },
 
     async detail(sku) {

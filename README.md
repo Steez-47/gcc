@@ -43,25 +43,44 @@ Version 1.0.0 has no updater, so move from it to a later version by hand.
 ## What it does
 
 - **Home:** your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, and deals by aisle.
-- **Browse** aisles, specials and search results at the store you choose.
+- **Browse** aisles, specials and search results at the store you choose, sorted by price, unit price or protein per dollar.
 - **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley.
 - **Check out** on the store's own page. GCC never places an order itself.
 - **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
 - **Data & export:** download a store's product list as CSV or JSON.
 
+### Saving money
+
+- **Multibuys** are counted in your estimate, and the trolley says when one more item would complete one.
+- **Cheaper swaps:** compares each thing in your trolley with others on its shelf, by unit price.
+- **Price history:** GCC notes the prices it sees, so a product page can say whether a "special" really is one. History starts when you install this version.
+- **Price watch:** name your price and get a notification when it is reached.
+- **Budget:** a limit for the shop, shown against your total.
+
+### Saving time
+
+- **Shopping list:** type or paste one item per line, or paste a link to a recipe. You check the matches before anything is added.
+- **Bundles:** save a trolley under a name and add it again in one click.
+- **Dietary needs** (New World): only show products tagged gluten free, vegan and so on.
+
 Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to search.
 
 ## Your account and data
 
 - You type your password into the store's own sign-in page, in a separate window that GCC's interface cannot reach into.
-- Each store's sign-in session, your trolley and settings are kept only on your computer (`~/.config/GCC` on Linux, `%APPDATA%\GCC` on Windows). **Sign out** erases that store's session.
-- GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates.
+- Each store's sign-in session, your trolley, settings, bundles, watched prices and price history are kept only on your computer (`~/.config/GCC` on Linux, `%APPDATA%\GCC` on Windows). **Sign out** erases that store's session.
+- GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates. If you paste a recipe link, it fetches that one page from that website.
 
 ## Known limits
 
 - **Several signed-in features have had little or no testing with real accounts:** trolley syncing, checkout, Everyday Rewards, purchase history, and New World sign-in. Check your trolley on the store's page before you pay.
-- A signed-out estimate ignores multibuy discounts.
+- Multibuy totals are worked out by GCC and **have not been checked against a member's trolley**. Most need a Clubcard.
+- Price watches are only checked while GCC is open.
+- Swaps and shopping-list matches are best guesses from product names. Read them before accepting.
+- Dietary filters rely on New World's own tags, which many suitable products (especially fresh food) lack. **For allergies, read the label.**
+- Not every product has a protein figure; fresh meat usually has none.
+- The Woolworths side of multibuys, swaps and protein sorting has not been tried against the live site.
 - A Woolworths account trolley is priced for the pickup or delivery choice on the account, which you change on Woolworths' pages.
 - Finding a product at the other store is a guess unless the barcode matches.
 - New World Club+ points are not shown.
@@ -96,7 +115,7 @@ Installed copies only see a published (not draft or pre-release) release in a
 
 | Path | Contents |
 | --- | --- |
-| `src/core/` | Store adapters, accounts, trolley, recommendations. Plain Node, no Electron. |
+| `src/core/` | Store adapters, accounts, trolley, pricing, price history, recommendations. Plain Node, no Electron. |
 | `src/main/` | Windows, store sign-in sessions and the bridge to the interface. |
 | `src/renderer/` | Interface in plain HTML, CSS and JavaScript. Typeface: Archivo (SIL OFL). |
 | `docs/research.md` | How the two sites work, what has been verified, and the legal status. |

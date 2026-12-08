@@ -55,6 +55,15 @@ token valid for 30 minutes, sent as `Authorization: Bearer …`.
 - Prices are cents. `cardDependencyFlag` marks Clubcard prices; `threshold > 1` is a multibuy.
 - Only the detail endpoint has the barcode (field `sku`), and its `promotions` field holds no prices.
 
+Checked on 9 December 2026:
+
+- `sortOrder` accepts `PRICE_ASC`, `PRICE_DESC`, `UNIT_PRICE_ASC`, `UNIT_PRICE_DESC`, `AOV_RANK_ASC` and `NI_`/`SI_POPULARITY_ASC`. `PRICE_ASC` sorts by the price shown; `UNIT_PRICE_ASC` mixes per-kg, per-litre and per-each.
+- Dietary tags filter with `productFacets:"Gluten Free"`. Fruit & Vegetables returned nothing for it, so an untagged product is not an unsuitable one.
+- A promotion has `promoId`, `rewardValue` (the total for `threshold` items), `threshold`, `limit`, `multiProducts`, `cardDependencyFlag` and `bestPromotion`.
+- Every multibuy among 1,000 specials needed a Clubcard, and a visitor's trolley does not apply card prices. So **how multibuys are charged is unverified**: GCC assumes that products sharing a `promoId` with `multiProducts` can be mixed, and that `limit` counts items (`src/core/pricing.js`).
+- `decorateProducts` takes 100 ids at a time and returns promotions and categories.
+- Nutrition is in `nutritionalInfo` on the detail endpoint (`noServesPerPack`, `nutrients[]` per 100 g/ml and per serving). Fresh meat had none.
+
 ## Accounts, trolleys and checkout
 
 Each store has its own persistent browser session. Sign-in and payment happen on
@@ -111,6 +120,12 @@ The rules are in `src/core/recommend.js`:
 - **Biggest drops:** ranked by percentage off, then dollars saved, with at most one per brand and three per aisle at first.
 - **Goes with your trolley:** a hand-written list of pairings, searched in the store. It is not a store's own recommendation engine.
 - Alcohol and tobacco are never recommended.
+
+## Price history, lists and recipes
+
+- Neither store publishes past prices, so GCC keeps its own record, per store, of what it has been shown (`src/core/prices.js`).
+- Recipe links are read from the page's schema.org `Recipe` block. Only public `https` addresses are fetched, including after redirects. Some sites refuse the request.
+- Swaps need a unit price at least 10% lower, the same measure, a similar pack size and matching diet, form, cut and flavour words (`src/core/swaps.js`). The rules are hand-written and will miss things.
 
 ## Matching products across stores
 
