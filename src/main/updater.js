@@ -1,5 +1,5 @@
-// Looks for a new release shortly after start and every few hours. Where the app
-// can replace itself, the update downloads in the background and is installed on
+// Looks for a new release shortly after start, every few hours, and when asked
+// to from Settings. Where the app can replace itself, the update downloads in the background and is installed on
 // quit, or at once if asked.
 
 import { app, net, shell } from 'electron';
@@ -27,22 +27,37 @@ export function createUpdater({ onChange, beforeRestart }) {
   // Only touched when it will be used: reading it sets the library up.
   const autoUpdater = mode === 'install' ? electronUpdater.autoUpdater : null;
 
-  async function check() {
-    try {
-      if (autoUpdater) {
-        await (await autoUpdater.checkForUpdates())?.downloadPromise;
-      } else {
-        const version = await newerRelease(app.getVersion(), (url, options) => net.fetch(url, options));
-        if (version) found('available', version);
-      }
-    } catch (error) {
-      // Offline, or GitHub is unavailable. The next check will try again.
-      console.warn(`Update check failed: ${error.message}`);
+  /** One look at GitHub. Resolves once any update it found has been downloaded. */
+  async function look() {
+    if (autoUpdater) {
+      await (await autoUpdater.checkForUpdates())?.downloadPromise;
+    } else {
+      const version = await newerRelease(app.getVersion(), (url, options) => net.fetch(url, options));
+      if (version) found('available', version);
     }
   }
 
+  // Offline, or GitHub is unavailable. The next check will try again.
+  const check = () => look().catch((error) => console.warn(`Update check failed: ${error.message}`));
+
   return {
     state: () => state,
+    /**
+     * A check the user asked for: unlike the background one, it reports failure.
+     * Resolves to the state, or { kind: 'current' } or { kind: 'off' }.
+     */
+    async checkNow() {
+      if (mode === 'off') return { kind: 'off' };
+      if (state?.kind !== 'ready') {
+        try {
+          await look();
+        } catch (error) {
+          console.warn(`Update check failed: ${error.message}`);
+          throw new Error('Could not check for updates. Check your connection and try again.');
+        }
+      }
+      return state ?? { kind: 'current' };
+    },
     start() {
       if (mode === 'off') return;
       autoUpdater?.on('update-downloaded', ({ version }) => found('ready', version));

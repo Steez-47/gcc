@@ -18,7 +18,7 @@ export const flagFor = (product) => {
 export const metaFor = (product) =>
   [product.perKg ? 'Loose' : product.size, product.unitPrice && `${dollars(product.unitPrice.cents)} / ${product.unitPrice.per}`].filter(Boolean).join(' · ');
 
-const closeButton = (dialog) => el('button', { class: 'close', onclick: () => dialog.close(), 'aria-label': 'Close' }, icon('close'));
+export const closeButton = (dialog) => el('button', { class: 'close', onclick: () => dialog.close(), 'aria-label': 'Close' }, icon('close'));
 
 // ---------------------------------------------------------------- product page
 

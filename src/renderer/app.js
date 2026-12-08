@@ -3,6 +3,7 @@
 import { createDataDialog, createDetail, flagFor, metaFor, openPicker, showWelcome } from './dialogs.js';
 import { createHome } from './home.js';
 import { createRewards } from './rewards.js';
+import { createSettings } from './settings.js';
 import { createTitleBar } from './titlebar.js';
 import { createTools } from './tools.js';
 import { createTrolleyPanel } from './trolley.js';
@@ -63,7 +64,14 @@ const openDetail = createDetail({
     openDetail(product);
   },
 });
-const openData = createDataDialog();
+const openSettings = createSettings({
+  state,
+  storeLabel: (retailer) => storeLabel(retailer),
+  loadStores: (retailer) => loadStores(retailer),
+  chooseStore: (retailer, after) => chooseStore(retailer, after),
+  toggleFold,
+  openData: createDataDialog(),
+});
 const tools = createTools({
   state,
   trolley,
@@ -253,7 +261,7 @@ async function switchRetailer(retailer) {
   await enter(retailer, previous?.kind === 'aisle' ? null : previous);
 }
 
-function chooseStore(retailer) {
+function chooseStore(retailer, after) {
   loadStores(retailer).then(() =>
     openPicker({
       retailer,
@@ -267,7 +275,10 @@ function chooseStore(retailer) {
           state.settings = await call('getSettings');
         }
         delete state.categories[retailer];
-        await enter(retailer, state.section?.kind === 'aisle' ? null : state.section);
+        // Settings can change the other store's location without switching to it.
+        if (retailer === state.retailer) await enter(retailer, state.section?.kind === 'aisle' ? null : state.section);
+        else renderHeader();
+        after?.();
       },
     }),
   );
@@ -409,7 +420,7 @@ function buildRail() {
       'div',
       { class: 'railFoot' },
       state.retailer === 'newworld' && railButton({ label: dietNow().join(', ') || 'Dietary needs', glyph: icon('leaf'), onclick: () => tools.diet() }),
-      railButton({ label: 'Data & export', glyph: icon('data'), onclick: openData }),
+      railButton({ label: 'Settings', glyph: icon('settings'), onclick: openSettings }),
       railButton({ label: 'Fold aisles', glyph: icon('left'), 'data-kind': 'fold', onclick: () => toggleFold('foldLeft') }),
     ),
   );
