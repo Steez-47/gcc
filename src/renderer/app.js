@@ -5,6 +5,7 @@ import { createHome } from './home.js';
 import { createRewards } from './rewards.js';
 import { createTitleBar } from './titlebar.js';
 import { createTrolleyPanel } from './trolley.js';
+import { createUpdateButton } from './update.js';
 import { $, NAMES, RETAILERS, aisleIcon, call, dollars, el, icon, picture, price, toast } from './ui.js';
 
 const remembered = (key) => {
@@ -537,4 +538,5 @@ async function start() {
 }
 
 createTitleBar();
+createUpdateButton();
 start().catch((error) => toast(error.message));

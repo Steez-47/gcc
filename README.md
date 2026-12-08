@@ -28,6 +28,18 @@ The builds are **not code-signed**. Windows SmartScreen will warn the first time
 namespaces, such as recent Ubuntu, the Linux builds may refuse to start.
 `SHA256SUMS.txt` on each release lets you check a download.
 
+### Updates
+
+GCC looks at GitHub for a newer release shortly after starting and every few
+hours.
+
+- **Windows installer and AppImage:** the update downloads in the background and
+  installs when you quit, or straight away with **Restart to update**. An AppImage
+  with a version in its file name is replaced by one named for the new version.
+- **Portable exe and tar.gz:** **Get the update** opens the download page.
+
+Version 1.0.0 has no updater, so move from it to a later version by hand.
+
 ## What it does
 
 - **Home:** your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, and deals by aisle.
@@ -44,7 +56,7 @@ Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to sear
 
 - You type your password into the store's own sign-in page, in a separate window that GCC's interface cannot reach into.
 - Each store's sign-in session, your trolley and settings are kept only on your computer (`~/.config/GCC` on Linux, `%APPDATA%\GCC` on Windows). **Sign out** erases that store's session.
-- GCC has no server of its own and sends no analytics. It talks to the two stores and their sign-in and image services.
+- GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates.
 
 ## Known limits
 
@@ -71,6 +83,16 @@ npm run install:local                   # Linux: add the built AppImage to your 
 npm test        # offline tests
 npm run smoke   # real requests to both stores, to check they still behave
 ```
+
+### Publishing a release
+
+Installed copies only see a published (not draft or pre-release) release in a
+**public** repository, tagged `v` plus the version in `package.json`.
+
+1. Raise `version` in `package.json` and `package-lock.json`: `npm version 1.1.0 --no-git-tag-version`.
+2. `npm run dist && npm run dist:win`
+3. Attach the four downloads and `SHA256SUMS.txt`, plus the files the updater
+   reads: `latest.yml`, `latest-linux.yml` and `GCC-…-windows-setup.exe.blockmap`.
 
 | Path | Contents |
 | --- | --- |

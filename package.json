@@ -1,7 +1,7 @@
 {
   "name": "gcc",
   "productName": "GCC",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Shop at New Zealand Woolworths or New World from one desktop app.",
   "author": "Steez-47",
   "homepage": "https://github.com/Steez-47/gcc",
@@ -30,6 +30,11 @@
     ],
     "directories": {
       "output": "dist"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Steez-47",
+      "repo": "gcc"
     },
     "linux": {
       "target": [
@@ -63,5 +68,8 @@
     "electron": "45.6.1",
     "electron-builder": "26.18.0"
   },
-  "desktopName": "gcc.desktop"
+  "desktopName": "gcc.desktop",
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  }
 }

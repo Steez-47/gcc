@@ -14,7 +14,7 @@ cat > "$data/applications/gcc.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=GCC
-Comment=Compare Woolworths and New World
+Comment=Shop at Woolworths or New World
 Exec="$HOME/Applications/GCC.AppImage"
 Icon=gcc
 Categories=Utility;

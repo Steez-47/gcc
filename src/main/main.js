@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { toCsv } from '../core/catalogue.js';
 import { createService, RETAILERS } from '../core/service.js';
 import { clearStoreSession, createAccounts, openStoreWindow } from './stores.js';
+import { createUpdater } from './updater.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, '../renderer/index.html');
@@ -101,9 +102,11 @@ function windowControl(action) {
   return action === 'close' ? null : windowState();
 }
 
-function registerCalls(service, accounts) {
+function registerCalls(service, accounts, updater) {
   const handlers = {
     windowControl,
+    updateState: () => updater.state(),
+    applyUpdate: () => updater.apply(),
     ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
     ...accountCalls(service, accounts),
     downloadCatalogue: (retailer) =>
@@ -154,7 +157,11 @@ function createWindow() {
 // Lets Windows group the window with its shortcut on the taskbar.
 app.setAppUserModelId('io.github.steez47.gcc');
 
-if (!app.requestSingleInstanceLock()) {
+// Installing an update on quit, the AppImage updater runs the new file once and
+// waits for it. It must exit again rather than open a window.
+if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -167,13 +174,18 @@ if (!app.requestSingleInstanceLock()) {
     .then(async () => {
       const accounts = createAccounts();
       const service = await createService(app.getPath('userData'), { accounts });
-      registerCalls(service, accounts);
+      const updater = createUpdater({
+        onChange: (state) => window?.webContents.send('gcc:update', state),
+        beforeRestart: () => service.flush(),
+      });
+      registerCalls(service, accounts, updater);
       // Let any trolley write finish before the process goes away.
       app.once('will-quit', (event) => {
         event.preventDefault();
         service.flush().finally(() => app.exit(0));
       });
       createWindow();
+      updater.start();
     })
     .catch((error) => {
       dialog.showErrorBox('GCC could not start', error.stack ?? error.message);
