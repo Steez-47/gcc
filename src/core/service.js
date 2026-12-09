@@ -2,6 +2,7 @@
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { standardSpecials } from './cards.js';
 import { createCatalogueStore } from './catalogue.js';
 import { createHomeData } from './home.js';
 import { jsonFile } from './jsonfile.js';
@@ -39,11 +40,11 @@ export async function createService(
   const catalogues = createCatalogueStore(dataDirectory);
   const downloads = new Map();
   // `retailer` stays null until the shopper has picked where to shop.
-  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, budgetCents: null, diet: [], nightly: false };
+  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, cards: { woolworths: true, newworld: true }, budgetCents: null, diet: [], nightly: false };
 
   try {
     const saved = JSON.parse(await readFile(settingsFile, 'utf8'));
-    settings = { ...settings, ...saved, stores: { ...settings.stores, ...saved.stores } };
+    settings = { ...settings, ...saved, stores: { ...settings.stores, ...saved.stores }, cards: { ...settings.cards, ...saved.cards } };
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable settings: ${error.message}`);
   }
@@ -56,23 +57,33 @@ export async function createService(
   const nutritionFile = await jsonFile(path.join(dataDirectory, 'nutrition.json'), { delayMs: 2000 });
   const nutrition = { woolworths: {}, newworld: {}, ...nutritionFile.data };
 
+  const hasCard = (retailer) => settings.cards[retailer] !== false;
+  // Prices with and without a card are different prices, so each has its own diary.
+  const bookOf = (retailer) => (hasCard(retailer) ? settings.stores[retailer] : `${settings.stores[retailer] || 'default'}:no-card`);
+
   // Every price the app is shown goes into the price diary on the way past.
   const adapters = Object.fromEntries(
     RETAILERS.map((retailer) => {
       const store = stores[retailer];
       const noting = async (work, pick) => {
-        const storeId = settings.stores[retailer];
+        const book = bookOf(retailer);
         const result = await work;
-        if (storeId === settings.stores[retailer]) history.record(retailer, storeId, pick(result));
+        if (book === bookOf(retailer)) history.record(retailer, book, pick(result));
         return result;
       };
       const watched = Object.create(store);
-      watched.list = (options) => noting(store.list(options), (result) => result.products);
+      // Neither store can leave card-only specials out, so without a card they are dropped here.
+      watched.list = (options = {}) =>
+        noting(hasCard(retailer) || !options.specials ? store.list(options) : standardSpecials((page) => store.list({ ...options, page }), { retailer, page: options.page ?? 1 }), (result) => result.products);
       watched.lookup = (ids) => noting(store.lookup(ids), (products) => products);
       return [retailer, watched];
     }),
   );
-  for (const retailer of RETAILERS) adapters[retailer].setStore(settings.stores[retailer]);
+  for (const retailer of RETAILERS) {
+    adapters[retailer].setStore(settings.stores[retailer]);
+    // Test doubles and old adapters may not know about cards.
+    adapters[retailer].setCard?.(hasCard(retailer));
+  }
 
   const adapter = (retailer) => {
     if (!RETAILERS.includes(retailer)) throw new Error(`Unknown retailer: ${retailer}`);
@@ -88,7 +99,7 @@ export async function createService(
 
   // Only New World tags its products well enough to filter on.
   const dietOf = (retailer) => (retailer === 'newworld' ? (settings.diet ?? []) : []);
-  const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf });
+  const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf, cardOf: hasCard });
 
   /** Today's prices for bundles and watched products. Old ones stay if the store is unreachable. */
   async function refreshSaved(retailer) {
@@ -123,6 +134,18 @@ export async function createService(
     homePersonal: (retailer) => (adapter(retailer), home.personal(retailer)),
     homePairs: (retailer) => (adapter(retailer), home.pairs(retailer)),
     homeFeed: (retailer, cursor) => (adapter(retailer), home.feed(retailer, cursor)),
+
+    /** Whether the shopper has the store's membership card; without one, member-only prices are left out. */
+    async setCard(retailer, on) {
+      adapter(retailer);
+      settings.cards[retailer] = Boolean(on);
+      adapters[retailer].setCard?.(Boolean(on));
+      await saveSettings();
+      home.forget(retailer);
+      // The trolley keeps the prices it last saw, which were for the other answer.
+      await trolley.refreshPrices(retailer, { force: true }).catch((error) => console.warn(`Could not reprice the trolley: ${error.message}`));
+      return settings;
+    },
 
     async setNightly(on) {
       settings.nightly = Boolean(on);
@@ -193,9 +216,8 @@ export async function createService(
     // ---- price history and watching
 
     async priceHistory(retailer, product) {
-      const storeId = () => settings.stores[retailer];
-      if (!history.summary(retailer, storeId(), product.id)) await adapter(retailer).lookup([product.id]).catch(() => {});
-      const summary = history.summary(retailer, storeId(), product.id);
+      if (!history.summary(retailer, bookOf(retailer), product.id)) await adapter(retailer).lookup([product.id]).catch(() => {});
+      const summary = history.summary(retailer, bookOf(retailer), product.id);
       return { summary, verdict: priceVerdict(summary, { special: Boolean(product.special) }), watch: saved.watch(retailer, product.id) };
     },
 

@@ -11,7 +11,7 @@ const LOOKUPS = 24; // saved products repriced per visit
 const FEED_BATCH = 4; // sections handed over at a time
 const FEED_FEWEST = 4; // a thinner shelf is not worth a section
 
-export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], random = Math.random }) {
+export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], cardOf = () => true, random = Math.random }) {
   const cache = new Map();
   const feeds = new Map(); // the order of each feed, kept for as long as the app runs
 
@@ -28,12 +28,17 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
   const inTrolley = async (retailer) => (await trolley.view(retailer)).lines.map((line) => line.product);
 
   const specials = (retailer) =>
-    remember(`specials:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`, async () => {
+    remember(`specials:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}:${cardOf(retailer)}`, async () => {
       const diet = dietOf(retailer);
-      const results = await Promise.allSettled(SPECIAL_PAGES[retailer].map((options) => adapters[retailer].list({ ...options, specials: true, diet })));
+      // Without a card each page is thinner (and made of several of the store's own), so fewer are needed.
+      const wanted = cardOf(retailer) ? SPECIAL_PAGES[retailer] : SPECIAL_PAGES[retailer].slice(0, 2);
+      const results = await Promise.allSettled(wanted.map((options) => adapters[retailer].list({ ...options, specials: true, diet })));
       const pages = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
       if (!pages.length) throw results[0].reason;
-      return { total: pages[0].total, capped: Boolean(pages[0].capped), products: pages.flatMap((page) => page.products) };
+      const products = pages.flatMap((page) => page.products);
+      // A count of what was read is all there is when the store cannot be asked for card-free specials.
+      if (pages[0].partial) return { total: products.length, capped: pages.some((page) => page.hasMore), products };
+      return { total: pages[0].total, capped: Boolean(pages[0].capped), products };
     });
 
   async function feedFor(retailer) {
@@ -57,7 +62,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     }
     const diet = dietOf(retailer);
     const { department, aisle, shelf } = entry;
-    const result = await remember(`shelf:${retailer}:${storeOf(retailer)}:${diet}:${department}>${aisle}>${shelf}`, () => adapters[retailer].list({ department, aisle, shelf, diet }));
+    const result = await remember(`shelf:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}:${diet}:${department}>${aisle}>${shelf}`, () => adapters[retailer].list({ department, aisle, shelf, diet }));
     return result.products;
   }
 
@@ -99,7 +104,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       let history = { buyAgain: [], purchases: [] };
       if (signedIn) {
         try {
-          history = await remember(`history:${retailer}:${storeOf(retailer)}`, () => accounts[retailer].history({ lookup: (ids) => adapters[retailer].lookup(ids) }));
+          history = await remember(`history:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}`, () => accounts[retailer].history({ card: cardOf(retailer), lookup: (ids) => adapters[retailer].lookup(ids) }));
           errors.push(...(history.errors ?? []));
         } catch (error) {
           errors.push(error.message);
@@ -114,7 +119,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
         .slice(0, LOOKUPS);
       if (wanted.length) {
         try {
-          const found = await remember(`prices:${retailer}:${storeOf(retailer)}:${wanted.join()}`, () => adapters[retailer].lookup(wanted));
+          const found = await remember(`prices:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}:${wanted.join()}`, () => adapters[retailer].lookup(wanted));
           for (const product of found) priced.set(product.id, product);
         } catch (error) {
           errors.push(`Today’s prices: ${error.message}`);

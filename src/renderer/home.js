@@ -4,11 +4,13 @@
 // Sections fill in as their data arrives and are only redrawn if it changed, and
 // the feed only ever adds to the end, so the page stays still while you use it.
 
+import { departmentsOf } from '../core/bays.js';
+import { CARDS, hasCard } from '../core/cards.js';
 import { dealText, percentOff as off, savingCents as saving, totalCents } from '../core/pricing.js';
-import { flagFor, metaFor } from './dialogs.js';
+import { metaFor } from './dialogs.js';
+import { createTiles } from './tiles.js';
 import { $, NAMES, aisleIcon, amount, call, dollars, el, icon, keepIn, picture, price, setText, toast } from './ui.js';
 
-const badgeFor = (product) => (product.multibuy ? dealText(product.multibuy) : off(product) ? `−${off(product)}%` : '');
 const cardName = (product) => (product.retailer === 'newworld' ? 'Clubcard' : 'your Rewards card');
 const signature = (value) => JSON.stringify(value, (key, entry) => (['url', 'image', 'raw'].includes(key) ? undefined : entry));
 
@@ -31,7 +33,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
   const nearEnd = new IntersectionObserver(([entry]) => entry.isIntersecting && loadFeed(), { root: $('#main'), rootMargin: '0px 0px 900px 0px' });
 
   const diet = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
-  const key = () => `${state.retailer}:${state.settings.stores[state.retailer]}:${diet()}`;
+  const card = () => hasCard(state.settings, state.retailer);
+  const key = () => `${state.retailer}:${state.settings.stores[state.retailer]}:${diet()}:${card()}`;
   const visible = () => !root.hidden;
   const memo = () => {
     if (!memory.has(key())) memory.set(key(), {});
@@ -40,7 +43,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
 
   // ---------------------------------------------------------------- pieces
 
-  const open = (product, ...children) => el('button', { class: 'peek', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}`, title: product.name }, ...children);
+  const { tile, open } = createTiles({ trolley, openDetail });
 
   /** A titled section with arrows when its contents scroll sideways. */
   function band(id, title, note) {
@@ -97,9 +100,16 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       return el(
         'div',
         { class: 'usual empty' },
-        el('b', {}, 'Your usual shop builds itself'),
-        el('p', {}, personal.signedIn ? 'No past purchases were found yet. Add a few things and they will gather here.' : `Add things as you shop, or sign in to ${NAMES[state.retailer]} to bring your past purchases.`),
-        !personal.signedIn && el('button', { class: 'light', onclick: () => trolley.signIn(state.retailer) }, 'Sign in'),
+        el('small', { class: 'kicker' }, 'Your usual shop'),
+        el('b', {}, 'Your regular items will appear here'),
+        el(
+          'p',
+          {},
+          personal.signedIn
+            ? 'Nothing from your past orders yet. Whatever you add to your trolley is remembered, so next time it is one click.'
+            : `Whatever you add to your trolley is remembered, so next time it is one click. Sign in to ${NAMES[state.retailer]} to start from what you have bought before.`,
+        ),
+        !personal.signedIn && el('button', { class: 'light', onclick: () => trolley.signIn(state.retailer) }, `Sign in to ${NAMES[state.retailer]}`),
       );
     }
     const title = el('b', {}, 'Your usual shop');
@@ -181,19 +191,6 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
         el('p', { class: 'keep' }, `You keep ${dollars(saving(product))}${deal ? ` on ${deal.qty}` : ''}${card}`),
         trolley.control(product),
       ),
-    );
-  }
-
-  function tile(product, badge = badgeFor(product)) {
-    // A multibuy badge already says the deal, so only the card is left to say.
-    const flag = product.multibuy ? (product.memberOnly ? flagFor({ ...product, multibuy: null }) : '') : product.memberOnly || product.promo ? flagFor(product) : '';
-    return el(
-      'article',
-      { class: 'tile' },
-      el('div', { class: 'shot' }, open(product, picture(product.image)), badge && el('em', {}, badge), trolley.control(product)),
-      el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : ''), product.wasCents && el('s', {}, dollars(product.wasCents))),
-      el('button', { class: 'title', onclick: () => openDetail(product), title: product.name }, product.name),
-      flag && el('span', { class: 'flag' }, flag),
     );
   }
 
@@ -281,8 +278,10 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
   function build() {
     const hello = el('h1');
     const sub = el('p', { class: 'lead' });
+    const cardNote = el('p', { class: 'note cardNote', hidden: true });
     const perks = el('button', { class: 'perk', hidden: true, onclick: () => rewards.open() });
     const slot = el('div', { class: 'usualSlot' }, el('div', { class: 'usual skeleton' }));
+    const aisles = el('nav', { class: 'shopAisles', 'aria-label': 'Shop by aisle', hidden: true });
     const shortcuts = el(
       'div',
       { class: 'shortcuts' },
@@ -304,7 +303,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     const tail = el('div', { class: 'feedTail' });
     nearEnd.disconnect();
     root.replaceChildren(
-      el('section', { class: 'welcomeBand' }, el('div', { class: 'greet' }, hello, sub, perks, shortcuts), slot),
+      el('section', { class: 'welcomeBand' }, el('div', { class: 'greet' }, hello, sub, cardNote, perks, shortcuts), slot),
+      aisles,
       bands.watched.node,
       bands.low.node,
       bands.deals.node,
@@ -316,7 +316,22 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       feed,
       tail,
     );
-    return { hello, sub, perks, slot, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
+    return { hello, sub, cardNote, perks, slot, aisles, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
+  }
+
+  /** One button per department, so the way into the shelves is on the first page. */
+  function showAisles() {
+    const tree = departmentsOf(state.categories[state.retailer]);
+    const { aisles } = page;
+    aisles.hidden = !tree.length;
+    if (!tree.length) return;
+    const shown = tree.map((department) => department.value).join();
+    if (aisles.dataset.shown === shown) return;
+    aisles.dataset.shown = shown;
+    aisles.replaceChildren(
+      el('h2', {}, 'Shop by aisle'),
+      el('div', { class: 'pills' }, tree.map((department) => el('button', { onclick: () => go({ kind: 'aisle', department: department.value }) }, aisleIcon(department.name), department.name))),
+    );
   }
 
   function greet() {
@@ -324,7 +339,11 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     setText(page.hello, name ? `${greeting()}, ${name.split(' ')[0]}` : greeting());
     const total = memo().deals?.total;
     const only = diet().length ? ` · ${diet().join(', ')} only` : '';
-    setText(page.sub, `${total ? `${total.toLocaleString()}${memo().deals.capped ? '+' : ''} specials at ${NAMES[state.retailer]} this week` : `Shopping at ${NAMES[state.retailer]}`}${only}`);
+    // Without a card the count is only what turned up, so there is no honest number to give.
+    const noCard = card() ? '' : ` · no ${CARDS[state.retailer].name} needed`;
+    const capped = Boolean(memo().deals?.capped);
+    const specials = total && card() ? `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'special' : 'specials'} at ${NAMES[state.retailer]} this week` : `Shopping at ${NAMES[state.retailer]}`;
+    setText(page.sub, `${specials}${only}${noCard}`);
     const summary = rewards.summary(state.retailer);
     page.perks.hidden = !summary;
     if (summary && page.perks.dataset.shown !== summary) {
@@ -335,6 +354,10 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
 
   function showDeals(deals) {
     const { bands } = page;
+    // Most specials need the card, so someone without one can see very few.
+    const few = !card() && deals.top.length < 5;
+    page.cardNote.hidden = !few;
+    if (few) setText(page.cardNote, deals.top.length ? `Only a few specials at ${NAMES[state.retailer]} are open to everyone this week.` : `No specials open to everyone turned up at ${NAMES[state.retailer]} this week. Ones that need ${CARDS[state.retailer].a} are left out.`);
     if (deals.top.length) bands.deals.fill(deals.top, () => spread(deals.top));
     else bands.deals.hide();
     if (deals.aisles.length) bands.aisles.fill(deals.aisles, () => el('div', { class: 'aisleGrid' }, deals.aisles.map(aisleTile)));
@@ -437,6 +460,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     signedIn = Boolean(trolley.account(state.retailer)?.signedIn);
     basket = trolley.contents(state.retailer);
     const seen = memo();
+    showAisles();
     greet();
     if (seen.deals) showDeals(seen.deals);
     else page.bands.deals.loading('spreadShape');
@@ -472,5 +496,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
 
   const measure = () => page && [...Object.values(page.bands), ...page.fed].forEach((section) => section.measure());
 
-  return { show, onTrolley, measure };
+  /** The aisles of this store have arrived, or changed. */
+  const refreshAisles = () => page && visible() && showAisles();
+
+  return { show, onTrolley, measure, refreshAisles };
 }

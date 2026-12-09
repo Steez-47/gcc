@@ -1,10 +1,11 @@
-// Settings: store locations, side panels, data export, updates and Nightly.
+// Settings: stores, membership cards, side panels, data export, updates and Nightly.
 
+import { CARDS, hasCard } from '../core/cards.js';
 import { closeButton } from './dialogs.js';
 import { openDialog } from './modal.js';
 import { $, NAMES, RETAILERS, call, el, toast } from './ui.js';
 
-export function createSettings({ state, storeLabel, loadStores, chooseStore, toggleFold, openData }) {
+export function createSettings({ state, storeLabel, loadStores, chooseStore, changeCard, toggleFold, openData }) {
   const dialog = $('#settings');
 
   // The update row outlives the dialog, so a check still running when it is
@@ -53,7 +54,7 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, tog
     el(
       'label',
       { class: 'setting' },
-      el('span', {}, 'Nightly builds', el('small', {}, 'Get new changes early, before they are released. They may be broken.')),
+      el('span', {}, 'Try new versions early (Nightly)', el('small', {}, 'Get changes before they are released. They may be broken.')),
       el('input', {
         type: 'checkbox',
         role: 'switch',
@@ -87,11 +88,40 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, tog
     );
   }
 
-  const panelRow = (key, label) =>
+  const cardNote = (retailer, on) =>
+    on
+      ? `Showing ${CARDS[retailer].name} prices and deals${retailer === 'woolworths' ? ', Boosts and your Rewards balance' : ''}.`
+      : 'Showing only the prices anyone pays. Deals that need the card are left out.';
+
+  /** Whether the shopper has this store's card. Off hides every price that needs one. */
+  function cardRow(retailer) {
+    const note = el('small', {}, cardNote(retailer, hasCard(state.settings, retailer)));
+    const toggle = el('input', {
+      type: 'checkbox',
+      role: 'switch',
+      'aria-label': `I have ${CARDS[retailer].name}`,
+      checked: hasCard(state.settings, retailer),
+      onchange: async () => {
+        toggle.disabled = true;
+        try {
+          await changeCard(retailer, toggle.checked);
+        } catch (error) {
+          toast(error.message);
+        }
+        toggle.checked = hasCard(state.settings, retailer);
+        note.textContent = cardNote(retailer, toggle.checked);
+        toggle.disabled = false;
+      },
+    });
+    return el('label', { class: 'setting' }, el('span', {}, `${NAMES[retailer]}: ${CARDS[retailer].name}`, note), toggle);
+  }
+
+  const panelRow = (key, label, note, shortcut) =>
     el(
       'label',
       { class: 'setting' },
-      el('span', {}, label),
+      el('span', {}, label, el('small', {}, note)),
+      shortcut && el('kbd', { 'aria-hidden': 'true', title: `Press ${shortcut}` }, shortcut),
       el('input', { type: 'checkbox', role: 'switch', checked: !state[key], onchange: () => toggleFold(key) }),
     );
 
@@ -103,9 +133,12 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, tog
         { class: 'db' },
         el('h3', {}, 'Your stores'),
         RETAILERS.map(storeRow),
-        el('h3', {}, 'Side panels'),
-        panelRow('foldLeft', 'Show aisle names'),
-        panelRow('foldRight', 'Show full trolley'),
+        el('h3', {}, 'Membership cards'),
+        el('p', { class: 'note' }, 'Some prices only apply with a store’s card. Switch a card off if you do not have one, and GCC shows what anyone pays.'),
+        RETAILERS.map(cardRow),
+        el('h3', {}, 'Layout'),
+        panelRow('foldLeft', 'Aisle names', 'The list of aisles beside the shelves', '['),
+        panelRow('foldRight', 'Full trolley', 'Items and total, instead of a thin strip', ']'),
         el('h3', {}, 'Your data'),
         el('div', { class: 'setting' }, el('span', {}, 'Data & export', el('small', {}, 'Save a store’s product list as CSV or JSON')), el('button', { class: 'plain', onclick: openData }, 'Open')),
         el('h3', {}, 'Updates'),

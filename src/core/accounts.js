@@ -217,13 +217,13 @@ export function createWoolworthsAccount({ client }) {
       return normalizeWoolworthsCart(data.setCartLineItemQuantity);
     },
     // ---- Purchase history: Woolworths' own "buy again" list and past orders
-    async history() {
+    async history({ card = true } = {}) {
       const errors = [];
       let buyAgain = [];
       const purchases = [];
       try {
         const data = await graphql('ProductSearch', BUY_AGAIN_QUERY, { searchInput: { byBuyAgain: { sortBy: 'FREQUENCY', pageIndex: 0, pageSize: 36 } } });
-        buyAgain = (data.My?.products?.results ?? []).map(normalizeSummary).filter(Boolean);
+        buyAgain = (data.My?.products?.results ?? []).map((item) => normalizeSummary(item, { card })).filter(Boolean);
       } catch (error) {
         errors.push(`Buy again: ${error.message}`);
       }

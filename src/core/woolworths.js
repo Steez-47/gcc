@@ -15,11 +15,18 @@ const titleCase = (text) => String(text ?? '').trim().replace(/(^|[\s(\-/&])([a-
 
 export const slugify = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-export function normalizeProduct(item) {
-  const price = item.price ?? {};
+/**
+ * With `card: false` the shopper has no Everyday Rewards card, so a card price is
+ * not theirs: the regular price stands, and it is not a special.
+ */
+const cardPrice = (price, { card = true } = {}) => (!card && price.isClubPrice ? { ...price, isClubPrice: false, isSpecial: false } : price);
+
+export function normalizeProduct(item, options) {
+  const price = cardPrice(item.price ?? {}, options);
   const size = item.size ?? {};
-  const priceCents = toCents(price.salePrice);
-  const originalCents = toCents(price.originalPrice);
+  const noCard = options?.card === false && item.price?.isClubPrice;
+  const originalCents = toCents(item.price?.originalPrice);
+  const priceCents = noCard && originalCents > 0 ? originalCents : toCents(price.salePrice);
   const multiBuy = item.productTag?.multiBuy;
   const perKg = String(item.unit ?? '').toLowerCase() === 'kg';
   const brand = titleCase(item.brand);
@@ -34,7 +41,7 @@ export function normalizeProduct(item) {
     brand,
     size: perKg ? 'per kg' : (size.volumeSize ?? '').replace('bottLe', 'bottle'),
     priceCents,
-    wasCents: originalCents > priceCents ? originalCents : null,
+    wasCents: !noCard && originalCents > priceCents ? originalCents : null,
     perKg,
     qtyMin: perKg ? (item.quantity?.min || 0.5) : 1,
     qtyStep: perKg ? (item.quantity?.increment || 0.1) : 1,
@@ -51,12 +58,14 @@ export function normalizeProduct(item) {
 }
 
 /** A product as Woolworths' newer (GraphQL) service describes it. */
-export function normalizeSummary(item) {
+export function normalizeSummary(item, options) {
   if (!item?.sku || !item.variants?.length) return null;
   const variant = item.variants.find((entry) => entry.unitOfMeasure === 'KG') ?? item.variants[0];
-  const price = variant.variantPrice ?? {};
-  const priceCents = toCents(price.sellingPrice);
-  const wasCents = toCents(price.wasPrice);
+  const raw = variant.variantPrice ?? {};
+  const price = cardPrice(raw, options);
+  const noCard = options?.card === false && raw.isClubPrice;
+  const wasCents = toCents(raw.wasPrice);
+  const priceCents = noCard && wasCents > 0 ? wasCents : toCents(price.sellingPrice);
   const perKg = variant.unitOfMeasure === 'KG';
   const image = item.imageUrl?.replace(':443/', '/') ?? null;
   return {
@@ -68,7 +77,7 @@ export function normalizeSummary(item) {
     brand: item.brand ?? '',
     size: perKg ? 'per kg' : '',
     priceCents,
-    wasCents: wasCents > priceCents ? wasCents : null,
+    wasCents: !noCard && wasCents > priceCents ? wasCents : null,
     perKg,
     qtyMin: perKg ? (variant.purchaseUnit?.minimumQty || 0.5) : 1,
     qtyStep: perKg ? (variant.purchaseUnit?.incrementQty || 0.1) : 1,
@@ -138,6 +147,7 @@ export function normalizeDetail(data) {
 export function createWoolworths({ client = createClient({ cookies: true }) } = {}) {
   let wantedStore = null;
   let applying = null;
+  let card = true; // whether the shopper has an Everyday Rewards card
 
   const call = (path, options = {}) =>
     client.request(`${API}${path}`, {
@@ -207,7 +217,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
     const items = (data.products?.items ?? []).filter((item) => item.type === 'Product');
     const total = Math.max(data.products?.totalItems ?? 0, 0);
     return {
-      products: items.map(normalizeProduct),
+      products: items.map((item) => normalizeProduct(item, { card })),
       total,
       page,
       hasMore: items.length > 0 && page * size < total,
@@ -217,6 +227,10 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
 
   return {
     list,
+
+    setCard(on) {
+      card = on !== false;
+    },
 
     setStore(id) {
       wantedStore = id || null;
@@ -261,7 +275,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
       for (const sku of skus) {
         try {
           const data = await call(`/products/${encodeURIComponent(sku)}`);
-          if (data.sku) found.push(normalizeProduct({ ...data, barcode: normalizeDetail(data).barcode, images: data.images?.[0], departments: [] }));
+          if (data.sku) found.push(normalizeProduct({ ...data, barcode: normalizeDetail(data).barcode, images: data.images?.[0], departments: [] }, { card }));
         } catch (error) {
           // One delisted product must not hide the prices of the rest.
           if (!(error instanceof HttpError && error.status === 404)) failure = error;

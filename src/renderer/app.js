@@ -1,5 +1,8 @@
 // Shopping screen: header, aisles and shelves. One store at a time.
 
+import { baysFor, countOf } from '../core/bays.js';
+import { CARDS, hasCard } from '../core/cards.js';
+import { createAisle } from './aisle.js';
 import { createDataDialog, createDetail, flagFor, metaFor, openPicker, showWelcome } from './dialogs.js';
 import { createHome } from './home.js';
 import { createRewards } from './rewards.js';
@@ -20,12 +23,17 @@ const remembered = (key) => {
 
 const emptyListing = () => ({ products: [], total: 0, page: 0, hasMore: false, loading: false, error: null, capped: false });
 
+// Only New World can be asked for one department's specials.
+const SPECIALS_BY_DEPARTMENT = { newworld: true };
+
 const state = {
   retailer: 'woolworths',
   settings: null,
   stores: { woolworths: [], newworld: [] },
   categories: {},
-  section: null, // { kind: 'home' | 'usuals' | 'specials' | 'aisle' | 'search', department, aisle, query }
+  section: null, // { kind: 'home' | 'usuals' | 'specials' | 'aisle' | 'search', department, aisle, shelf, query }
+  plan: null, // the bays an aisle page is made of, or null when the page is one list
+  waitingForAisles: false, // the page is an aisle that cannot be laid out until the aisles arrive
   listing: emptyListing(),
   ticket: 0,
   sort: '',
@@ -51,7 +59,8 @@ const trolley = createTrolleyPanel({
     if (retailer === state.retailer) await enter(retailer, state.section?.kind === 'aisle' ? null : state.section);
   },
 });
-const rewards = createRewards({ trolley });
+// Rewards belong to the Everyday Rewards card, so they go when the shopper has none.
+const rewards = createRewards({ trolley, enabled: () => hasCard(state.settings, 'woolworths') });
 state.onTrolley = () => {
   renderAccount();
   rewards.sync(state.retailer);
@@ -70,6 +79,7 @@ const openSettings = createSettings({
   storeLabel: (retailer) => storeLabel(retailer),
   loadStores: (retailer) => loadStores(retailer),
   chooseStore: (retailer, after) => chooseStore(retailer, after),
+  changeCard: (retailer, on) => changeCard(retailer, on),
   toggleFold,
   openData: createDataDialog(),
 });
@@ -91,12 +101,27 @@ const home = createHome({
   openWatches: () => tools.watches(),
 });
 
+const bayView = createAisle({
+  state,
+  trolley,
+  openDetail: (product) => openDetail(product),
+  go: (section) => go(section),
+  order: (products) => sorted(products),
+  serverSort: () => serverSort(),
+  diet: () => dietNow(),
+  showEverything: () => setAnyDiet(true),
+  emptySpecials: () => (cardFreeSpecials() ? noCardSpecials() : null),
+});
+
 const dietNow = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
 // New World sorts the whole result itself; otherwise only what has loaded is sorted.
 const serverSort = () => state.retailer === 'newworld' && state.section?.kind !== 'usuals' && (state.sort === 'price' || state.sort === 'unit');
+// New World's own price order counts card prices, which are not the ones shown to someone without a card.
+const storeOrderFits = () => serverSort() && hasCard(state.settings, state.retailer);
 // Whether more products simply go on the end of what is showing.
-const inStoreOrder = () => !state.sort || serverSort();
-const proteinKey = (product) => `${product.retailer}:${state.settings.stores[product.retailer]}:${product.id}`;
+const inStoreOrder = () => !state.sort || storeOrderFits();
+// Protein per dollar follows the price, which depends on the card.
+const proteinKey = (product) => `${product.retailer}:${state.settings.stores[product.retailer]}:${hasCard(state.settings, product.retailer)}:${product.id}`;
 
 function toggleFold(key) {
   state[key] = !state[key];
@@ -128,18 +153,25 @@ async function loadStores(retailer) {
   }
 }
 
+const loadingAisles = new Set();
+
 async function loadCategories(retailer) {
   if (state.categories[retailer]) return;
   state.categories[retailer] = [];
+  loadingAisles.add(retailer);
   try {
     state.categories[retailer] = await call('categories', retailer);
   } catch (error) {
     delete state.categories[retailer];
     toast(`${NAMES[retailer]} aisles: ${error.message}`);
   }
+  loadingAisles.delete(retailer);
   if (retailer === state.retailer) {
     renderRail();
-    renderTitle();
+    // A page that was waiting to be laid out can be now, or has to be a list.
+    if (state.waitingForAisles) go(state.section);
+    else renderTitle();
+    home.refreshAisles();
   }
 }
 
@@ -153,6 +185,7 @@ async function load({ more = false } = {}) {
   listing.error = null;
   if (!more) renderShelves();
   renderFoot();
+  let again = false;
   try {
     let result;
     if (section.kind === 'usuals') {
@@ -162,7 +195,7 @@ async function load({ more = false } = {}) {
       const options = { page: more ? listing.page + 1 : 1, anyDiet: state.anyDiet };
       if (serverSort()) options.sort = state.sort;
       if (section.kind === 'search') options.query = section.query;
-      if (section.kind === 'specials') options.specials = true;
+      if (section.kind === 'specials') Object.assign(options, { specials: true, department: section.department });
       if (section.kind === 'aisle') Object.assign(options, { department: section.department, aisle: section.aisle, shelf: section.shelf });
       result = await call('list', retailer, options);
     }
@@ -170,7 +203,11 @@ async function load({ more = false } = {}) {
     const known = new Set(listing.products.map((product) => product.id));
     const fresh = result.products.filter((product) => !known.has(product.id));
     listing.products.push(...fresh);
-    Object.assign(listing, { total: result.total, page: result.page, hasMore: result.hasMore, capped: Boolean(result.capped), loading: false });
+    // Without a card the specials are thinned out of bigger pages, so all that is known is what has turned up.
+    const total = result.partial ? listing.products.length : result.total;
+    Object.assign(listing, { total, page: result.page, hasMore: result.hasMore, capped: Boolean(result.capped), loading: false });
+    // A stretch that was mostly card-only deals can come back thin: carry on until there is a page's worth.
+    again = Boolean(result.partial && result.hasMore && listing.products.length < 24 && (listing.fills = (listing.fills ?? 0) + 1) <= 2);
     // Adding to the end keeps the reader's place; a view sorted here must redraw.
     if (more && inStoreOrder()) $('#shelves').append(...fresh.map(shelfItem));
     else renderShelves();
@@ -183,6 +220,7 @@ async function load({ more = false } = {}) {
   }
   renderTitle();
   renderFoot();
+  if (again && ticket === state.ticket) load({ more: true });
 }
 
 let ranking = null;
@@ -212,21 +250,47 @@ async function rankProtein() {
   }
 }
 
+const planFor = (section) => baysFor(state.categories[state.retailer], section, { specialsByDepartment: SPECIALS_BY_DEPARTMENT[state.retailer] });
+
+/** Whether `section` would be laid out as bays, if only the aisles had arrived. */
+const couldBeBays = (section) => (section.kind === 'aisle' && !section.shelf) || (section.kind === 'specials' && !section.department && SPECIALS_BY_DEPARTMENT[state.retailer]);
+
 function go(section) {
   state.section = section;
   state.anyDiet = false;
+  state.plan = null;
+  state.waitingForAisles = false;
   if (section.aisle) state.openAisles.add(aisleKey(section.department));
   $('#main').scrollTop = 0;
   $('#query').value = section.kind === 'search' ? section.query : '';
   const atHome = section.kind === 'home';
   for (const id of ['#title', '#shelves', '#listFoot']) $(id).hidden = atHome;
   $('#home').hidden = !atHome;
+  bayView.hide();
   renderRail();
   if (atHome) {
     state.ticket++;
     state.listing = emptyListing();
     $('#shelves').replaceChildren();
     home.show();
+    return;
+  }
+  state.plan = planFor(section);
+  if (state.plan || (couldBeBays(section) && loadingAisles.has(state.retailer))) {
+    // One list at a time: this page is bays, or will be as soon as the aisles are known.
+    state.ticket++;
+    state.listing = emptyListing();
+    $('#shelves').replaceChildren();
+    $('#shelves').hidden = true;
+    $('#listFoot').hidden = true;
+    // Each shelf is sorted on its own, and protein is only worked out for a list.
+    if (state.sort === 'protein') state.sort = '';
+    if (state.plan) bayView.show(state.plan);
+    else {
+      state.waitingForAisles = true;
+      bayView.waiting();
+    }
+    renderTitle();
     return;
   }
   load(); // clears the old list before its title is redrawn
@@ -260,8 +324,9 @@ async function switchRetailer(retailer) {
   if (retailer === state.retailer) return;
   const previous = state.section;
   state.settings = await call('setRetailer', retailer);
-  // A search follows you to the other store; aisles differ between stores.
-  await enter(retailer, previous?.kind === 'aisle' ? null : previous);
+  // A search follows you to the other store; aisles differ between stores, and so
+  // does what can be asked of the specials.
+  await enter(retailer, previous?.kind === 'aisle' ? null : previous?.kind === 'specials' ? { kind: 'specials' } : previous);
 }
 
 function chooseStore(retailer, after) {
@@ -285,6 +350,16 @@ function chooseStore(retailer, after) {
       },
     }),
   );
+}
+
+/** Has, or has not, the store's card: everything priced the other way is out of date. */
+async function changeCard(retailer, on) {
+  state.settings = await call('setCard', retailer, on);
+  state.protein.clear();
+  // The service has already repriced the saved trolley; this fetches it.
+  await trolley.load(retailer).catch((error) => console.warn(error.message));
+  rewards.refresh();
+  if (retailer === state.retailer) go(state.section);
 }
 
 // ---------------------------------------------------------------- header
@@ -342,8 +417,8 @@ function renderAccount() {
 
 const aisleKey = (department) => `${state.retailer}:${department}`;
 
-function railButton({ label, glyph, onclick, ...rest }) {
-  return el('button', { class: 'nav', onclick, title: label, ...rest }, glyph, el('span', { class: 'ell' }, label));
+function railButton({ label, glyph, onclick, hint, ...rest }) {
+  return el('button', { class: 'nav', onclick, title: hint ? `${label}: ${hint}` : label, ...rest }, glyph, el('span', { class: 'ell' }, label));
 }
 
 /** One department: its own page, plus a drop-down of the aisles inside it. */
@@ -411,13 +486,13 @@ function buildRail() {
       'div',
       { class: 'aisles' },
       railButton({ label: 'Home', glyph: icon('home'), 'data-kind': 'home', onclick: () => go({ kind: 'home' }) }),
-      railButton({ label: 'Your usuals', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
-      railButton({ label: 'Specials', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
-      el('hr'),
-      railButton({ label: 'Shopping list', glyph: icon('list'), onclick: () => tools.shoppingList() }),
-      railButton({ label: 'Bundles', glyph: icon('bundle'), onclick: () => tools.bundles() }),
-      railButton({ label: 'Price watch', glyph: icon('bell'), onclick: () => tools.watches() }),
-      el('hr'),
+      railButton({ label: 'Your usuals', hint: 'things you have added to your trolley before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
+      railButton({ label: 'Specials', hint: 'everything marked down this week', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
+      el('p', { class: 'railLabel' }, 'Plan & save'),
+      railButton({ label: 'Shopping list', hint: 'paste a list or a recipe link and GCC finds the items', glyph: icon('list'), onclick: () => tools.shoppingList() }),
+      railButton({ label: 'Bundles', hint: 'save your trolley, then add it all again in one click', glyph: icon('bundle'), onclick: () => tools.bundles() }),
+      railButton({ label: 'Price watch', hint: 'get a notification when something drops to your price', glyph: icon('bell'), onclick: () => tools.watches() }),
+      el('p', { class: 'railLabel' }, 'Aisles'),
       (departments ?? []).map(departmentBlock),
       !departments?.length && el('p', { class: 'note' }, departments ? 'Loading aisles…' : 'Aisles unavailable'),
     ),
@@ -468,17 +543,25 @@ function renderTitle() {
   const { products, total, capped, loading } = state.listing;
   const department = currentDepartment();
   const aisle = department?.children.find((entry) => entry.value === section.aisle);
-  const name = { usuals: 'Your usuals', specials: 'Specials', search: `“${section.query}”` }[section.kind] ?? section.shelf ?? aisle?.name ?? department?.name ?? 'Aisle';
+  const name = { usuals: 'Your usuals', specials: section.department ? `Specials in ${department?.name ?? section.department}` : 'Specials', search: `“${section.query}”` }[section.kind] ?? section.shelf ?? aisle?.name ?? department?.name ?? 'Aisle';
   // One step back up: from a shelf to its aisle, from an aisle to its department.
-  const above = section.shelf ? { label: aisle?.name, to: { aisle: section.aisle } } : aisle ? { label: department.name, to: {} } : null;
-  const count = loading && !products.length ? '' : `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 ? 'item' : 'items'}`;
+  const above = section.kind === 'specials' && section.department ? { label: 'Specials', to: null } : section.shelf ? { label: aisle?.name, to: { aisle: section.aisle } } : aisle ? { label: department.name, to: {} } : null;
+  const bays = state.plan;
+  // Without a card most departments turn out to have nothing, so their number would mislead.
+  const count = bays ? (cardFreeSpecials() ? '' : countOf(bays.bays.length, bays.noun)) : loading && !products.length ? '' : `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'item' : 'items'}`;
   const sort = el(
     'select',
     {
-      'aria-label': 'Sort',
+      'aria-label': 'Sort by',
       onchange: (event) => {
         const wasServer = serverSort();
         state.sort = event.target.value;
+        // Every shelf on an aisle page is sorted, and asked for again if the store sorts it.
+        if (state.plan) {
+          bayView.reload();
+          renderTitle();
+          return;
+        }
         // The store has to be asked again to change the order it sends.
         if (wasServer || serverSort()) load();
         else renderShelves();
@@ -487,17 +570,21 @@ function renderTitle() {
         if (state.sort === 'protein') rankProtein();
       },
     },
-    el('option', { value: '' }, 'Popular'),
+    el('option', { value: '' }, 'Most popular'),
     el('option', { value: 'price' }, 'Lowest price'),
-    el('option', { value: 'unit' }, 'Lowest unit price'),
-    el('option', { value: 'protein' }, 'Most protein per $'),
+    el('option', { value: 'unit' }, 'Best value per kg or litre'),
+    // Reading nutrition is done a list at a time.
+    !bays && el('option', { value: 'protein' }, 'Most protein per $'),
   );
   sort.value = state.sort;
   const diet = section.kind === 'usuals' ? [] : dietNow();
   $('#title').replaceChildren(
-    above?.label ? el('button', { class: 'crumb', onclick: () => go({ kind: 'aisle', department: section.department, ...above.to }) }, above.label, icon('right')) : '',
+    above?.label
+      ? el('button', { class: 'crumb', onclick: () => go(above.to ? { kind: 'aisle', department: section.department, ...above.to } : { kind: section.kind }) }, above.label, icon('right'))
+      : '',
     el('h1', { class: 'ell' }, name),
     el('span', { class: 'count' }, count),
+    cardFreeSpecials() && el('span', { class: 'cardChip' }, `No ${CARDS[state.retailer].name} needed`),
     diet.length
       ? el(
           'button',
@@ -507,13 +594,17 @@ function renderTitle() {
           state.anyDiet ? '' : icon('close'),
         )
       : '',
-    el('label', { title: serverSort() || !state.sort ? 'Sorts everything in this list' : 'Sorts the items loaded so far' }, 'Sort', sort),
+    el('label', { title: bays ? 'Sorts the products on each shelf' : inStoreOrder() ? 'Sorts everything in this list' : 'Sorts the items loaded so far' }, 'Sort by', sort),
   );
+  // Each shelf's label sticks just under the title, so it needs to know how tall it is.
+  const height = $('#title').offsetHeight;
+  if (height) $('#main').style.setProperty('--titleH', `${height}px`);
 }
 
 function setAnyDiet(on) {
   state.anyDiet = on;
-  load();
+  if (state.plan) bayView.reload();
+  else load();
   renderTitle();
 }
 
@@ -568,7 +659,7 @@ function shelfItem(product) {
 }
 
 function sorted(products) {
-  if (!state.sort || serverSort()) return products;
+  if (!state.sort || storeOrderFits()) return products;
   if (state.sort === 'protein') {
     const grams = (product) => state.protein.get(proteinKey(product)) ?? -1;
     return [...products].sort((a, b) => grams(b) - grams(a));
@@ -602,15 +693,32 @@ function renderFoot() {
       el('p', { class: 'note' }, 'That does not mean nothing is suitable: much fresh food has no tags at all.'),
       el('button', { class: 'solid', onclick: () => setAnyDiet(true) }, 'Show everything'),
     );
-  } else if (!products.length) {
+  } else if (!products.length && !hasMore && cardFreeSpecials()) {
+    foot.replaceChildren(...noCardSpecials());
+  } else if (!products.length && !hasMore) {
     foot.replaceChildren(
       el('h2', {}, section.kind === 'usuals' ? 'Nothing here yet' : 'No products found'),
       el('p', { class: 'note' }, section.kind === 'usuals' ? 'Things you add to your trolley are kept here for next time.' : 'Try a different word or aisle.'),
       section.kind === 'usuals' ? el('button', { class: 'solid', onclick: () => go({ kind: 'specials' }) }, 'See this week’s specials') : '',
     );
   } else {
-    foot.replaceChildren(hasMore ? el('button', { class: 'solid', onclick: () => load({ more: true }) }, 'Show more') : '');
+    foot.replaceChildren(
+      cardFreeSpecials() && el('p', { class: 'note' }, `Showing only specials open to everyone. Ones that need ${CARDS[state.retailer].a} are left out.`),
+      hasMore ? el('button', { class: 'solid', onclick: () => load({ more: true }) }, 'Show more') : '',
+    );
   }
+}
+
+/** Specials, for someone with no card: most of what is on special needs one. */
+const cardFreeSpecials = () => state.section?.kind === 'specials' && !hasCard(state.settings, state.retailer);
+
+function noCardSpecials() {
+  const { a } = CARDS[state.retailer];
+  return [
+    el('h2', {}, `No specials without ${a}`),
+    el('p', { class: 'note' }, `Every special we found at ${NAMES[state.retailer]} needs the card. If you have one, switch it on in Settings.`),
+    el('button', { class: 'solid', onclick: () => openSettings() }, 'Open Settings'),
+  ];
 }
 
 // ---------------------------------------------------------------- start
@@ -627,6 +735,7 @@ new IntersectionObserver(
 window.addEventListener('resize', () => {
   fitColumns();
   home.measure();
+  bayView.measure();
 });
 // Coming back after a while, saved prices may have moved on.
 window.addEventListener('focus', () => {

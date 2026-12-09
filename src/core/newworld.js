@@ -21,10 +21,11 @@ const imageUrl = (productId) => `https://a.fsimg.co.nz/product/retail/fan/image/
 const productUrl = (productId, name) =>
   `${SITE}/shop/product/${productId.toLowerCase().replaceAll('-', '_')}nw?name=${encodeURIComponent(String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-'))}`;
 
-export function normalizeProduct(item) {
+/** With `card: false` there is no Clubcard, so a promotion that needs one is not on offer. */
+export function normalizeProduct(item, { card = true } = {}) {
   const base = item.singlePrice ?? {};
   const regular = base.price ?? item.price ?? null;
-  const promos = item.promotions ?? [];
+  const promos = (item.promotions ?? []).filter((entry) => card || !entry.cardDependencyFlag);
   const promo = promos.find((entry) => entry.bestPromotion) ?? promos[0];
   const perKg = item.saleType === 'WEIGHT' || (item.saleType === 'BOTH' && item.displayName === 'kg');
 
@@ -163,6 +164,8 @@ export function createNewWorld({ client = createClient() } = {}) {
   const { call } = createNewWorldApi(client);
   let storeId = DEFAULT_STORE;
   let storeCache = null;
+  let card = true; // whether the shopper has a Clubcard
+  const normalize = (item) => normalizeProduct(item, { card });
 
   async function allStores() {
     if (!storeCache) {
@@ -221,7 +224,7 @@ export function createNewWorld({ client = createClient() } = {}) {
     const data = await search({ query, filters, page: page - 1, store, sort: SORTS[sort] });
     const items = data.products ?? [];
     return {
-      products: items.map(normalizeProduct),
+      products: items.map(normalize),
       total: data.totalHits ?? 0,
       capped: (data.totalHits ?? 0) >= RESULT_CAP,
       page,
@@ -233,6 +236,10 @@ export function createNewWorld({ client = createClient() } = {}) {
 
   return {
     list,
+
+    setCard(on) {
+      card = on !== false;
+    },
 
     setStore(id) {
       storeId = id || DEFAULT_STORE;
@@ -265,7 +272,7 @@ export function createNewWorld({ client = createClient() } = {}) {
       const found = [];
       for (let start = 0; start < productIds.length; start += LOOKUP_SIZE) {
         const data = await call(`/store/${store.id}/decorateProducts`, { method: 'POST', body: { productIds: productIds.slice(start, start + LOOKUP_SIZE) } });
-        found.push(...(data.products ?? []).map(normalizeProduct));
+        found.push(...(data.products ?? []).map(normalize));
       }
       return found;
     },
@@ -280,7 +287,7 @@ export function createNewWorld({ client = createClient() } = {}) {
       const found = [];
       for (let page = 0; page < SIMILAR_PAGES; page++) {
         const data = await search({ filters, page, store, sort: SORTS.unit });
-        found.push(...(data.products ?? []).map(normalizeProduct));
+        found.push(...(data.products ?? []).map(normalize));
         if (page + 1 >= (data.totalPages ?? 0)) break;
       }
       return found;
@@ -305,7 +312,7 @@ export function createNewWorld({ client = createClient() } = {}) {
       const progress = { done: 0, steps: 1, label: '' };
 
       const keep = (data) => {
-        for (const item of data.products ?? []) found.set(item.productId, normalizeProduct(item));
+        for (const item of data.products ?? []) found.set(item.productId, normalize(item));
         onProgress({ ...progress, count: found.size });
       };
 
