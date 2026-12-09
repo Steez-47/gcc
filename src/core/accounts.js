@@ -306,18 +306,23 @@ export function orderDate(order) {
   return Number.isFinite(date) ? date : null;
 }
 
-export function createNewWorldAccount({ client }) {
-  const api = createNewWorldApi(client);
+/** `signIn` is the sign-in kept from before; see createNewWorldSignIn. */
+export function createNewWorldAccount({ client, signIn }) {
+  const api = createNewWorldApi(client, { signIn });
   const cart = async () => normalizeNewWorldCart(await api.call('/cart'));
-  async function status() {
-    const claims = readToken(await api.getToken());
+  const whoIs = (token) => {
+    const claims = readToken(token);
     const signedIn = Array.isArray(claims.roles) && claims.roles.length > 0 && !claims.roles.includes('ANONYMOUS');
     return { signedIn, name: signedIn && claims.firstName !== 'anonymous' ? personName(claims.firstName) : null };
-  }
+  };
+  const status = async () => whoIs(await api.getToken());
   return {
     status,
+    /** Asked while the sign-in page is open, so it only looks: renewing then would cut across it. */
     async isSignedIn() {
-      return (await status()).signedIn;
+      if (!signIn) return (await status()).signedIn;
+      const held = await signIn.held();
+      return Boolean(held) && whoIs(held.value).signedIn;
     },
     cart,
     /** Previous purchases, plus dates from past orders where they can be read. */

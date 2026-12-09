@@ -5,7 +5,12 @@
 import { BrowserWindow, session } from 'electron';
 import { createNewWorldAccount, createWoolworthsAccount, PAGES } from '../core/accounts.js';
 import { createClient } from '../core/http.js';
+import { createNewWorldSignIn, keepSessionCookies } from '../core/session.js';
 import { watchSignIn } from './signin.js';
+
+const RENEW_TIMEOUT_MS = 20000;
+const RENEW_SETTLE_MS = 5000; // after the page has loaded, in case no new token is coming
+const COOKIE_SETTLE_MS = 500; // for the cookies that arrive along with the token
 
 const sessions = new Map();
 
@@ -13,6 +18,7 @@ function storeSession(retailer) {
   if (!sessions.has(retailer)) {
     const own = session.fromPartition(`persist:store-${retailer}`);
     own.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    keepSessionCookies(own.cookies);
     sessions.set(retailer, own);
   }
   return sessions.get(retailer);
@@ -21,10 +27,46 @@ function storeSession(retailer) {
 export function createAccounts() {
   const client = (retailer) =>
     createClient({ userAgent: null, fetchImpl: (url, options) => storeSession(retailer).fetch(url, { ...options, credentials: 'include' }) });
+  const newWorldSignIn = createNewWorldSignIn({ cookies: storeSession('newworld').cookies, renew: renewNewWorld });
   return {
     woolworths: createWoolworthsAccount({ client: client('woolworths') }),
-    newworld: createNewWorldAccount({ client: client('newworld') }),
+    newworld: createNewWorldAccount({ client: client('newworld'), signIn: newWorldSignIn }),
   };
+}
+
+/** Loads New World's home page out of sight, so that the site renews its own sign-in. */
+function renewNewWorld() {
+  const { cookies } = storeSession('newworld');
+  const window = new BrowserWindow({ show: false, webPreferences: { ...webPreferences('newworld'), images: false, backgroundThrottling: false } });
+  const contents = window.webContents;
+  contents.setAudioMuted(true);
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  return new Promise((resolve) => {
+    let settle = null;
+    const done = () => {
+      clearTimeout(limit);
+      clearTimeout(settle);
+      cookies.off('changed', onCookie);
+      if (!window.isDestroyed()) window.destroy();
+      resolve();
+    };
+    const doneIn = (ms) => {
+      clearTimeout(settle);
+      settle = setTimeout(done, ms);
+    };
+    const onCookie = (_event, cookie, _cause, removed) => {
+      if (!removed && cookie.name === 'fs-user-token') doneIn(COOKIE_SETTLE_MS);
+    };
+    const limit = setTimeout(done, RENEW_TIMEOUT_MS);
+    cookies.on('changed', onCookie);
+    contents.once('did-finish-load', () => settle ?? doneIn(RENEW_SETTLE_MS));
+    contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
+      // -3 is a load cut short by another, as when the page moves on by itself.
+      if (isMainFrame && code !== -3) done();
+    });
+    // Failures are heard above.
+    contents.loadURL(PAGES.newworld.home).catch(() => {});
+  });
 }
 
 const webPreferences = (retailer) => ({ session: storeSession(retailer), sandbox: true, contextIsolation: true, nodeIntegration: false });
@@ -70,6 +112,8 @@ export function openStoreWindow(retailer, page, { parent, closeWhen } = {}) {
     window.on('closed', () => {
       stop?.();
       open.delete(retailer);
+      // A new sign-in should be on disk even if the app is killed soon after.
+      storeSession(retailer).cookies.flushStore().catch((error) => console.warn(`Could not save the sign-in: ${error.message}`));
       resolve();
     });
   });

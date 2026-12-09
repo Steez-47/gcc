@@ -1,6 +1,5 @@
 // Everything the UI can ask for. No Electron imports, so it runs under plain Node.
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { standardSpecials } from './cards.js';
 import { createCatalogueStore } from './catalogue.js';
@@ -82,22 +81,19 @@ export async function createService(
     readRecipe = fetchRecipe,
   } = {},
 ) {
-  const settingsFile = path.join(dataDirectory, 'settings.json');
   const catalogues = createCatalogueStore(dataDirectory);
   const downloads = new Map();
   const listCache = createLruCache(LIST_CACHE_MAX, LIST_CACHE_TTL_MS);
   const detailCache = createLruCache(DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS);
   // `retailer` stays null until the shopper has picked where to shop.
-  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, cards: { woolworths: true, newworld: true }, budgetCents: null, diet: [], nightly: false };
+  // `storePicked` marks a location chosen in the app, which a store account does not override.
+  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, storePicked: {}, cards: { woolworths: true, newworld: true }, budgetCents: null, diet: [], nightly: false };
 
   let saved;
   let trolley = null;
   // Read independent persisted JSON files in parallel to minimize startup latency.
-  const [rawSettings, loadedSaved, history, nutritionFile] = await Promise.all([
-    readFile(settingsFile, 'utf8').catch((error) => {
-      if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable settings: ${error.message}`);
-      return null;
-    }),
+  const [settingsFile, loadedSaved, history, nutritionFile] = await Promise.all([
+    jsonFile(path.join(dataDirectory, 'settings.json')),
     createSaved(path.join(dataDirectory, 'saved.json')),
     createPriceHistory(path.join(dataDirectory, 'prices.json'), {
       delayMs: 5000,
@@ -106,13 +102,11 @@ export async function createService(
     jsonFile(path.join(dataDirectory, 'nutrition.json'), { delayMs: 5000 }),
   ]);
   saved = loadedSaved;
-  if (rawSettings) {
-    try {
-      const parsed = JSON.parse(rawSettings);
-      settings = { ...settings, ...parsed, stores: { ...settings.stores, ...parsed.stores }, cards: { ...settings.cards, ...parsed.cards } };
-    } catch (error) {
-      console.warn(`Ignoring unreadable settings: ${error.message}`);
-    }
+  if (settingsFile.data) {
+    const parsed = settingsFile.data;
+    settings = { ...settings, ...parsed, stores: { ...settings.stores, ...parsed.stores }, cards: { ...settings.cards, ...parsed.cards } };
+    // Settings saved by earlier versions: a New World other than the starting one was chosen.
+    settings.storePicked = parsed.storePicked ?? { newworld: settings.stores.newworld !== DEFAULT_STORE };
   }
   const nutrition = { woolworths: {}, newworld: {}, ...nutritionFile.data };
 
@@ -180,14 +174,7 @@ export async function createService(
     detailCache.clearPrefix(`${retailer}:`);
   };
 
-  let settingsDirReady = false;
-  async function saveSettings() {
-    if (!settingsDirReady) {
-      await mkdir(dataDirectory, { recursive: true });
-      settingsDirReady = true;
-    }
-    await writeFile(settingsFile, JSON.stringify(settings, null, 2));
-  }
+  const saveSettings = () => settingsFile.save(settings);
 
   async function useStore(retailer, id) {
     adapter(retailer).setStore(id);
@@ -232,6 +219,8 @@ export async function createService(
     },
 
     async setStore(retailer, id) {
+      adapter(retailer);
+      settings.storePicked[retailer] = true;
       await useStore(retailer, id);
       // A deliberate choice in the app also moves the account trolley.
       if (trolley.status(retailer).signedIn && id) {
@@ -241,13 +230,24 @@ export async function createService(
       return settings;
     },
 
-    async refreshTrolley(retailer) {
+    /** `followAccount` is for after a visit to the store's own pages, where the location may have been changed. */
+    async refreshTrolley(retailer, { followAccount = false } = {}) {
       adapter(retailer);
       let view = await trolley.refresh(retailer);
-      // If the account is already set to another New World, follow the account
-      // so the prices on screen match the trolley.
+      // The account may be set to another New World. A location picked here wins
+      // and the account is moved to it; otherwise follow the account, so the
+      // prices on screen match the trolley.
       const accountStore = trolley.accountStore(retailer);
       if (retailer === 'newworld' && accountStore && accountStore.id !== settings.stores[retailer]) {
+        if (settings.storePicked[retailer] && !followAccount) {
+          try {
+            await accounts[retailer].setStore(settings.stores[retailer]);
+            return { ...(await trolley.refresh(retailer)), notice: view.notice };
+          } catch (error) {
+            return { ...view, notice: view.notice ?? `Could not move your New World trolley to the store you picked: ${error.message}` };
+          }
+        }
+        if (followAccount) settings.storePicked[retailer] = true;
         await useStore(retailer, accountStore.id);
         view = { ...(await trolley.view(retailer)), notice: view.notice ?? `Now showing ${accountStore.name}, the store on your account.`, storeChanged: true };
       }
@@ -580,6 +580,6 @@ export async function createService(
     },
 
     catalogueProducts: () => catalogues.products(RETAILERS),
-    flush: () => Promise.all([trolley.flush(), history.flush(), saved.flush(), nutritionFile.flush()]),
+    flush: () => Promise.all([settingsFile.flush(), trolley.flush(), history.flush(), saved.flush(), nutritionFile.flush()]),
   };
 }
