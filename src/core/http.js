@@ -18,11 +18,22 @@ export const USER_AGENT = 'GCC/1.0 (desktop app)';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createClient({ minIntervalMs = 250, burst = 1, timeoutMs = 20000, retries = 2, cookies = false, userAgent = USER_AGENT, fetchImpl = fetch } = {}) {
+export function createClient({
+  minIntervalMs = 250,
+  burst = 1,
+  timeoutMs = 15000,
+  retries = 2,
+  retryDelayMs = 400,
+  cookies = false,
+  userAgent = USER_AGENT,
+  fetchImpl = fetch,
+} = {}) {
   const jar = new Map();
+  const hostHealth = new Map(); // host -> { failures, degradedUntil }
   let nextSlot = 0;
 
   async function waitForSlot() {
+    if (minIntervalMs <= 0) return;
     const now = Date.now();
     // The schedule may run up to `burst - 1` intervals behind the clock; that slack is the burst.
     const slot = Math.max(now - (burst - 1) * minIntervalMs, nextSlot);
@@ -38,37 +49,55 @@ export function createClient({ minIntervalMs = 250, burst = 1, timeoutMs = 20000
     }
   }
 
+  function noteSuccess(host) {
+    if (hostHealth.has(host)) hostHealth.delete(host);
+  }
+
+  function noteFailure(host) {
+    const state = hostHealth.get(host) ?? { failures: 0, degradedUntil: 0 };
+    state.failures++;
+    // After 2 consecutive full failures, skip retries briefly so an outage fails fast.
+    if (state.failures >= 2) state.degradedUntil = Date.now() + 15000;
+    hostHealth.set(host, state);
+  }
+
   async function request(url, { method = 'GET', headers = {}, body, idempotent = true } = {}) {
+    const host = new URL(url).host;
+    const health = hostHealth.get(host);
+    const degraded = Boolean(health && Date.now() < health.degradedUntil);
     let lastError;
-    const attempts = idempotent ? retries : 0;
+    const attempts = idempotent && !degraded ? retries : 0;
     for (let attempt = 0; attempt <= attempts; attempt++) {
       await waitForSlot();
       try {
         const allHeaders = { ...(userAgent && { 'user-agent': userAgent }), accept: 'application/json', ...headers };
         if (cookies && jar.size) allHeaders.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
-        const response = await fetchImpl(url, { method, headers: allHeaders, body, signal: AbortSignal.timeout(timeoutMs) });
+        const response = await fetchImpl(url, { method, headers: allHeaders, body, signal: AbortSignal.timeout(degraded ? Math.min(timeoutMs, 6000) : timeoutMs) });
         if (cookies) storeCookies(response);
         const text = await response.text();
         if (!response.ok) {
-          const error = new HttpError(`${new URL(url).host} answered HTTP ${response.status}`, response.status, text.slice(0, 500));
+          const error = new HttpError(`${host} answered HTTP ${response.status}`, response.status, text.slice(0, 500));
           if (response.status === 429 || response.status >= 500) {
             lastError = error;
-            await sleep(800 * (attempt + 1));
+            if (attempt < attempts) await sleep(retryDelayMs * (attempt + 1));
             continue;
           }
+          noteSuccess(host);
           throw error;
         }
+        noteSuccess(host);
         try {
           return JSON.parse(text);
         } catch {
-          throw new HttpError(`${new URL(url).host} sent something that is not JSON (the site may be blocking the app)`, response.status, text.slice(0, 500));
+          throw new HttpError(`${host} sent something that is not JSON (the site may be blocking the app)`, response.status, text.slice(0, 500));
         }
       } catch (error) {
         if (error instanceof HttpError) throw error;
-        lastError = new Error(`Could not reach ${new URL(url).host}: ${error.cause?.code ?? error.message}`);
-        await sleep(800 * (attempt + 1));
+        lastError = new Error(`Could not reach ${host}: ${error.cause?.code ?? error.message}`);
+        if (attempt < attempts) await sleep(retryDelayMs * (attempt + 1));
       }
     }
+    noteFailure(host);
     throw lastError;
   }
 

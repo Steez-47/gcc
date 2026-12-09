@@ -12,7 +12,27 @@ import { createTiles } from './tiles.js';
 import { $, NAMES, aisleIcon, amount, call, dollars, el, icon, keepIn, picture, price, setText, toast } from './ui.js';
 
 const cardName = (product) => (product.retailer === 'newworld' ? 'Clubcard' : 'your Rewards card');
-const signature = (value) => JSON.stringify(value, (key, entry) => (['url', 'image', 'raw'].includes(key) ? undefined : entry));
+/** Fast structural fingerprint without JSON.stringify replacer overhead. */
+function signature(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value !== 'object') return String(value);
+  if (Array.isArray(value)) {
+    let out = '[';
+    for (let i = 0; i < value.length; i++) {
+      if (i) out += ',';
+      out += signature(value[i]);
+    }
+    return out + ']';
+  }
+  if ('id' in value && 'priceCents' in value) {
+    return `${value.id}:${value.priceCents}:${value.wasCents ?? ''}:${value.inStock ?? ''}:${value.memberOnly ? 1 : 0}:${value.multibuy ? `${value.multibuy.qty}/${value.multibuy.cents}` : ''}`;
+  }
+  if ('product' in value) {
+    return `${signature(value.product)}|${value.quantity ?? ''}|${value.due ?? ''}|${value.targetCents ?? ''}|${value.hit ?? ''}`;
+  }
+  if ('upTo' in value && 'name' in value) return `${value.name}:${value.upTo}:${value.deals ?? ''}`;
+  return JSON.stringify(value);
+}
 
 const greeting = (hour = new Date().getHours()) => (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening');
 const days = (count) => (count === 0 ? 'today' : count === 1 ? 'yesterday' : `${count} days ago`);
@@ -37,8 +57,30 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
   const key = () => `${state.retailer}:${state.settings.stores[state.retailer]}:${diet()}:${card()}`;
   const visible = () => !root.hidden;
   const memo = () => {
-    if (!memory.has(key())) memory.set(key(), {});
-    return memory.get(key());
+    const k = key();
+    if (!memory.has(k)) {
+      if (memory.size >= 4) memory.delete(memory.keys().next().value);
+      memory.set(k, {});
+    }
+    return memory.get(k);
+  };
+
+  // Batch all strip overflow checks into one rAF (all reads before any writes).
+  const pendingMeasures = new Set();
+  let measureFrame = 0;
+  function flushMeasures() {
+    measureFrame = 0;
+    const list = [...pendingMeasures];
+    pendingMeasures.clear();
+    const hidden = list.map((item) => {
+      const strip = item.body.querySelector('.strip');
+      return !strip || strip.scrollWidth <= strip.clientWidth + 4;
+    });
+    for (let i = 0; i < list.length; i++) list[i].arrows.hidden = hidden[i];
+  }
+  const scheduleMeasure = (item) => {
+    pendingMeasures.add(item);
+    if (!measureFrame) measureFrame = requestAnimationFrame(flushMeasures);
   };
 
   // ---------------------------------------------------------------- pieces
@@ -61,12 +103,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       el('button', { onclick: () => scroll(1), 'aria-label': 'Scroll on' }, icon('right')),
     );
     const node = el('section', { class: `band ${id}`, hidden: true }, el('header', {}, heading, aside, arrows), body);
+    const measurer = { body, arrows };
     /** Shows the arrows only when there is somewhere to scroll. */
-    const measure = () =>
-      requestAnimationFrame(() => {
-        const strip = body.querySelector('.strip');
-        arrows.hidden = !strip || strip.scrollWidth <= strip.clientWidth + 4;
-      });
+    const measure = () => scheduleMeasure(measurer);
     return {
       node,
       measure,
@@ -398,7 +437,6 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     keepIn(page.pairRow, page.pairs, [...all.values()], (pair) => pair.product.id, (pair) => ({ pair, node: pairCard(pair), update() {} }));
     page.bands.pairs.fill('pairs', () => page.pairRow);
     page.bands.pairs.measure();
-    trolley.render();
   }
 
   const asked = {};
@@ -415,7 +453,6 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       if (!current()) return;
       store[name === 'homeDeals' ? 'deals' : name === 'homePersonal' ? 'personal' : 'pairs'] = data;
       apply(data);
-      trolley.render();
     } catch (error) {
       if (current()) fail(error);
     }
@@ -444,7 +481,6 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
           el('button', { class: 'plain manage', onclick: openWatches }, 'Manage'),
         ),
       );
-      trolley.render();
     } catch (error) {
       console.warn(error.message);
     }
@@ -466,7 +502,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     else page.bands.deals.loading('spreadShape');
     if (seen.personal) showPersonal(seen.personal);
     if (seen.pairs) showPairs(seen.pairs);
-    trolley.render();
+    trolley.prune?.();
     fetchPart('homeDeals', showDeals, (error) => {
       page.bands.deals.fill(error.message, () => el('p', { class: 'warn' }, `Specials could not be loaded: ${error.message}`));
     });
@@ -499,5 +535,21 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
   /** The aisles of this store have arrived, or changed. */
   const refreshAisles = () => page && visible() && showAisles();
 
-  return { show, onTrolley, measure, refreshAisles };
+  /** Releases home feed DOM & decoded images when navigating away; cached data stays in memory for instant return. */
+  function hide() {
+    if (!page) return;
+    ticket++;
+    clearTimeout(timer);
+    nearEnd.disconnect();
+    pendingMeasures.clear();
+    if (measureFrame) {
+      cancelAnimationFrame(measureFrame);
+      measureFrame = 0;
+    }
+    page = null;
+    root.replaceChildren();
+    trolley.prune?.();
+  }
+
+  return { show, hide, onTrolley, measure, refreshAisles };
 }

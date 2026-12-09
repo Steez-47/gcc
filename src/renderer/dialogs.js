@@ -148,28 +148,41 @@ export function createDetail({ trolley, shopAt }) {
 export function openPicker({ retailer, stores, selected, onPick }) {
   const dialog = $('#picker');
   const all = [...(retailer === 'woolworths' ? [{ id: '', name: 'No particular store', address: 'Prices for the website’s default area' }] : []), ...stores];
-  const list = el('div', { class: 'storeList' });
+  const emptyNote = el('p', { class: 'note', hidden: true }, stores.length ? 'No store matches that.' : 'The store list could not be loaded. Check your connection and try again.');
+  // Build store buttons once and toggle `hidden` on keystroke instead of rebuilding 200 DOM nodes per key.
+  const entries = all.map((store) => ({
+    haystack: `${store.name} ${store.address}`.toLowerCase(),
+    node: el(
+      'button',
+      {
+        class: store.id === selected ? 'on' : '',
+        onclick: () => {
+          dialog.close();
+          onPick(store.id);
+        },
+      },
+      el('b', {}, store.name),
+      el('span', {}, store.address),
+    ),
+  }));
+  const list = el('div', { class: 'storeList' }, entries.map((entry) => entry.node), emptyNote);
   const filter = el('input', { type: 'search', placeholder: 'Type a suburb, town or street', autofocus: true });
   const draw = () => {
-    const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = all.filter((store) => words.every((word) => `${store.name} ${store.address}`.toLowerCase().includes(word)));
-    list.replaceChildren(
-      ...hits.map((store) =>
-        el(
-          'button',
-          {
-            class: store.id === selected ? 'on' : '',
-            onclick: () => {
-              dialog.close();
-              onPick(store.id);
-            },
-          },
-          el('b', {}, store.name),
-          el('span', {}, store.address),
-        ),
-      ),
-      ...(hits.length ? [] : [el('p', { class: 'note' }, stores.length ? 'No store matches that.' : 'The store list could not be loaded. Check your connection and try again.')]),
-    );
+    const words = filter.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      let match = true;
+      for (let w = 0; w < words.length; w++) {
+        if (!entry.haystack.includes(words[w])) {
+          match = false;
+          break;
+        }
+      }
+      entry.node.hidden = !match;
+      if (match) shown++;
+    }
+    emptyNote.hidden = shown > 0;
   };
   filter.addEventListener('input', draw);
   dialog.dataset.retailer = retailer;

@@ -28,11 +28,15 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
   const queues = {};
   const priced = {}; // when saved prices were last checked
   let saving = Promise.resolve();
+  let dirReady = false;
 
   function save() {
     saving = saving
       .then(async () => {
-        await mkdir(path.dirname(file), { recursive: true });
+        if (!dirReady) {
+          await mkdir(path.dirname(file), { recursive: true });
+          dirReady = true;
+        }
         await writeFile(`${file}.tmp`, JSON.stringify(data));
         await rename(`${file}.tmp`, file);
       })

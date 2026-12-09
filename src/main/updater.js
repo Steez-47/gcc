@@ -4,7 +4,6 @@
 // on, the early builds published as pre-releases count too.
 
 import { app, net, shell } from 'electron';
-import electronUpdater from 'electron-updater';
 import { isNightly, newerRelease, releasePage, updateMode } from '../core/updates.js';
 
 const FIRST_CHECK = 10_000;
@@ -26,15 +25,36 @@ export function createUpdater({ onChange, beforeRestart, nightly = false }) {
     onChange(state);
   }
 
-  // Only touched when it will be used: reading it sets the library up.
-  const autoUpdater = mode === 'install' ? electronUpdater.autoUpdater : null;
+  // Lazy-loaded only when the app can self-update and a check actually runs:
+  // avoids pulling electron-updater (~14MB RSS, ~30ms) into startup.
+  let autoUpdater = null;
+  let loadingUpdater = null;
+
+  async function getAutoUpdater() {
+    if (mode !== 'install') return null;
+    if (autoUpdater) return autoUpdater;
+    loadingUpdater ??= import('electron-updater').then((mod) => {
+      const updater = (mod.default ?? mod).autoUpdater;
+      updater.on('update-downloaded', ({ version }) => {
+        // Nightly may have been turned off while this was downloading.
+        updater.autoInstallOnAppQuit = wantsNightly || !isNightly(version);
+        if (updater.autoInstallOnAppQuit) found('ready', version);
+      });
+      // Failures also reject the calls above; unheard, this event would throw.
+      updater.on('error', () => {});
+      autoUpdater = updater;
+      return updater;
+    });
+    return loadingUpdater;
+  }
 
   /** One look at GitHub. Resolves once any update it found has been downloaded. */
   async function look() {
-    if (autoUpdater) {
+    const updater = await getAutoUpdater();
+    if (updater) {
       // Left alone, the library decides this from the version that is running.
-      autoUpdater.allowPrerelease = wantsNightly;
-      await (await autoUpdater.checkForUpdates())?.downloadPromise;
+      updater.allowPrerelease = wantsNightly;
+      await (await updater.checkForUpdates())?.downloadPromise;
     } else {
       const version = await newerRelease(app.getVersion(), (url, options) => net.fetch(url, options), { nightly: wantsNightly });
       if (version) found('available', version);
@@ -80,13 +100,6 @@ export function createUpdater({ onChange, beforeRestart, nightly = false }) {
     },
     start() {
       if (mode === 'off') return;
-      autoUpdater?.on('update-downloaded', ({ version }) => {
-        // Nightly may have been turned off while this was downloading.
-        autoUpdater.autoInstallOnAppQuit = wantsNightly || !isNightly(version);
-        if (autoUpdater.autoInstallOnAppQuit) found('ready', version);
-      });
-      // Failures also reject the calls above; unheard, this event would throw.
-      autoUpdater?.on('error', () => {});
       setTimeout(check, FIRST_CHECK);
       schedule();
     },
@@ -95,14 +108,15 @@ export function createUpdater({ onChange, beforeRestart, nightly = false }) {
       if (state?.kind === 'available') return shell.openExternal(releasePage(state.version));
       if (state?.kind !== 'ready') throw new Error('No update is ready yet');
       await beforeRestart();
+      const updater = await getAutoUpdater();
       // The new copy starts while this one is still closing, and would quit at
       // once if this one still held the lock.
       app.releaseSingleInstanceLock();
       let failure = null;
       const failed = (error) => (failure = error);
-      autoUpdater.once('error', failed);
-      autoUpdater.quitAndInstall(true, true);
-      autoUpdater.off('error', failed);
+      updater.once('error', failed);
+      updater.quitAndInstall(true, true);
+      updater.off('error', failed);
       if (failure) {
         app.requestSingleInstanceLock();
         throw new Error(`The update could not be installed: ${failure.message}`);

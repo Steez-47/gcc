@@ -59,15 +59,28 @@ export function planFeed(tree, { familiar = new Set(), random = Math.random } = 
     if (!departments.has(shelf.from)) departments.set(shelf.from, []);
     departments.get(shelf.from).push(shelf);
   }
-  // Deal one from each department in turn.
+  // Deal one from each department in turn without reallocating on every step.
   const mixed = [];
-  while ([...departments.values()].some((list) => list.length)) {
-    for (const list of shuffled([...departments.values()], random)) if (list.length) mixed.push(list.pop());
+  const buckets = [...departments.values()];
+  while (buckets.length) {
+    for (let index = buckets.length - 1; index > 0; index--) {
+      const other = Math.floor(random() * (index + 1));
+      [buckets[index], buckets[other]] = [buckets[other], buckets[index]];
+    }
+    let write = 0;
+    for (let read = 0; read < buckets.length; read++) {
+      const list = buckets[read];
+      mixed.push(list.pop());
+      if (list.length) buckets[write++] = list;
+    }
+    buckets.length = write;
   }
   const plan = [];
-  while (mixed.length || known.length) {
-    const familiarTurn = known.length && (plan.length % FAMILIAR_AT === 0 || !mixed.length);
-    plan.push(familiarTurn ? known.shift() : mixed.shift());
+  let mixedIdx = 0;
+  let knownIdx = 0;
+  while (mixedIdx < mixed.length || knownIdx < known.length) {
+    const familiarTurn = knownIdx < known.length && (plan.length % FAMILIAR_AT === 0 || mixedIdx >= mixed.length);
+    plan.push(familiarTurn ? known[knownIdx++] : mixed[mixedIdx++]);
   }
   COLLECTION_AT.forEach((at, index) => {
     const { id, title, note } = COLLECTIONS[index];

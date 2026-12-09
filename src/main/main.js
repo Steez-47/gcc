@@ -6,6 +6,9 @@ import { toCsv } from '../core/catalogue.js';
 import { bestRateCents } from '../core/pricing.js';
 import { createService, RETAILERS } from '../core/service.js';
 import { clearStoreSession, createAccounts, openStoreWindow } from './stores.js';
+import { applyAppTuning } from './tuning.js';
+
+applyAppTuning(app);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, '../renderer/index.html');
@@ -121,6 +124,36 @@ function windowControl(action) {
   return action === 'close' ? null : windowState();
 }
 
+function throttleProgress(send, intervalMs = 150) {
+  let last = 0;
+  let timer = null;
+  let latest = null;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = null;
+    if (latest) {
+      last = Date.now();
+      send(latest);
+      latest = null;
+    }
+  };
+  const emit = (progress) => {
+    const now = Date.now();
+    if (now - last >= intervalMs) {
+      clearTimeout(timer);
+      timer = null;
+      latest = null;
+      last = now;
+      send(progress);
+      return;
+    }
+    latest = progress;
+    if (!timer) timer = setTimeout(flush, intervalMs - (now - last));
+  };
+  emit.flush = flush;
+  return emit;
+}
+
 /** `updater` is a promise: the library behind it is heavy, so it loads once the window is up. */
 function buildCalls(service, accounts, updater) {
   const handlers = {
@@ -136,8 +169,14 @@ function buildCalls(service, accounts, updater) {
     applyUpdate: async () => (await updater).apply(),
     ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
     ...accountCalls(service, accounts),
-    downloadCatalogue: (retailer) =>
-      service.downloadCatalogue(retailer, (progress) => window?.webContents.send('gcc:progress', progress)),
+    downloadCatalogue: async (retailer) => {
+      const emit = throttleProgress((progress) => window?.webContents.send('gcc:progress', progress));
+      try {
+        return await service.downloadCatalogue(retailer, emit);
+      } finally {
+        emit.flush();
+      }
+    },
     exportCatalogue: (format) => exportCatalogue(service, format),
     openShopPage,
   };
@@ -151,6 +190,15 @@ function registerCalls(ready) {
     // and this window is never allowed to navigate away from its page. (Comparing
     // file addresses as text would be fragile with Windows paths.)
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Unexpected caller');
+    // Window controls and version need not wait for disk reads to finish.
+    if (name === 'windowControl') {
+      try {
+        return { value: windowControl(...args) };
+      } catch (error) {
+        return { error: error.message };
+      }
+    }
+    if (name === 'appVersion') return { value: app.getVersion() };
     const handlers = await ready;
     if (!Object.hasOwn(handlers, name)) throw new Error(`Unknown call: ${name}`);
     // Errors are returned as data so the message reaches the UI unwrapped.
@@ -176,7 +224,14 @@ function createWindow() {
     icon: path.join(here, '../../assets/icon.png'),
     autoHideMenuBar: true,
     // Nothing in the window needs spell checking, and its dictionaries cost memory.
-    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: {
+      preload: path.join(here, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      enableWebSQL: false,
+    },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());

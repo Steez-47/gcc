@@ -13,24 +13,32 @@ export const canSuggest = (product) => !RESTRICTED.test(`${product.category ?? '
 
 /** The deals worth shouting about: deep and worth real money, without repeats. */
 export function rankDeals(products, { count = 13 } = {}) {
-  // A multibuy only pays off if you want several, so it counts for a bit less.
-  const score = (product) => (percentOff(product) / 100) * (product.multibuy ? 0.8 : 1) + Math.min(savingCents(product) / 2000, 0.3);
+  // Precompute deal score once per product instead of recomputing during O(N log N) sort.
   const seen = new Set();
-  const ranked = products
-    .filter((product) => percentOff(product) >= 10 && canSuggest(product) && !seen.has(product.id) && seen.add(product.id))
-    .sort((a, b) => score(b) - score(a));
+  const scored = [];
+  for (const product of products) {
+    if (seen.has(product.id)) continue;
+    const pct = percentOff(product);
+    if (pct < 10 || !canSuggest(product)) continue;
+    seen.add(product.id);
+    const score = (pct / 100) * (product.multibuy ? 0.8 : 1) + Math.min(savingCents(product) / 2000, 0.3);
+    scored.push({ product, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
   const picked = [];
+  const pickedSet = new Set();
   const brands = new Map();
   const aisles = new Map();
   // First pass keeps the line-up varied; the second fills any gaps.
   for (const strict of [true, false]) {
-    for (const product of ranked) {
+    for (const { product } of scored) {
       if (picked.length >= count) break;
-      if (picked.includes(product)) continue;
+      if (pickedSet.has(product)) continue;
       const brand = product.brand?.toLowerCase() || product.id;
       const aisle = product.category || product.id;
       if (strict && (brands.get(brand) >= 1 || aisles.get(aisle) >= 3)) continue;
       picked.push(product);
+      pickedSet.add(product);
       brands.set(brand, (brands.get(brand) ?? 0) + 1);
       aisles.set(aisle, (aisles.get(aisle) ?? 0) + 1);
     }

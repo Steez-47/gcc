@@ -14,6 +14,7 @@ export async function jsonFile(file, { delayMs = 0 } = {}) {
   let saving = Promise.resolve();
   let timer = null;
   let pending = null;
+  let dirReady = false;
 
   function write() {
     clearTimeout(timer);
@@ -23,7 +24,10 @@ export async function jsonFile(file, { delayMs = 0 } = {}) {
     if (value === null) return saving;
     saving = saving
       .then(async () => {
-        await mkdir(path.dirname(file), { recursive: true });
+        if (!dirReady) {
+          await mkdir(path.dirname(file), { recursive: true });
+          dirReady = true;
+        }
         await writeFile(`${file}.tmp`, JSON.stringify(value));
         await rename(`${file}.tmp`, file);
       })

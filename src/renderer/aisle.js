@@ -47,10 +47,20 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
 
   // ---------------------------------------------------------------- one bay
 
-  const measure = (bay) =>
-    requestAnimationFrame(() => {
-      bay.arrows.hidden = !bay.strip || bay.strip.scrollWidth <= bay.strip.clientWidth + 4;
-    });
+  // Batch all arrow measurements into a single rAF (read all, then write all) to avoid layout thrash.
+  const pendingMeasure = new Set();
+  let measureFrame = 0;
+  function flushMeasures() {
+    measureFrame = 0;
+    const list = [...pendingMeasure];
+    pendingMeasure.clear();
+    const results = list.map((bay) => !bay.strip || bay.strip.scrollWidth <= bay.strip.clientWidth + 4);
+    for (let i = 0; i < list.length; i++) list[i].arrows.hidden = results[i];
+  }
+  const measure = (bay) => {
+    pendingMeasure.add(bay);
+    if (!measureFrame) measureFrame = requestAnimationFrame(flushMeasures);
+  };
 
   function makeBay(spec) {
     const open = () => go(spec.open);
@@ -104,7 +114,6 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     bay.strip = el('div', { class: 'strip' }, shown.map((product) => tile(product, badgeFor(product), { meta: true })), more);
     bay.body.replaceChildren(bay.strip);
     measure(bay);
-    trolley.render();
   }
 
   function fail(bay, error) {
@@ -237,10 +246,16 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     },
     hide() {
       stop();
+      pendingMeasure.clear();
+      if (measureFrame) {
+        cancelAnimationFrame(measureFrame);
+        measureFrame = 0;
+      }
       plan = null;
       bays = [];
       root.hidden = true;
       root.replaceChildren();
+      trolley.prune?.();
     },
     measure() {
       fitSign();

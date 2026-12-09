@@ -149,6 +149,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
   let wantedStore = null;
   let applying = null;
   let card = true; // whether the shopper has an Everyday Rewards card
+  let shellCache = null;
 
   const call = (path, options = {}) =>
     client.request(`${API}${path}`, {
@@ -160,7 +161,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
   // a cookie session and re-applied if that session is replaced.
   async function applyStore() {
     if (!wantedStore) return;
-    if (!client.cookie('XSRF-TOKEN')) await call('/shell');
+    if (!client.cookie('XSRF-TOKEN')) shellCache = await call('/shell');
     const token = client.cookie('XSRF-TOKEN');
     await call('/fulfilment/my/pickup-addresses', {
       method: 'PUT',
@@ -174,10 +175,27 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
     throw error;
   }));
 
+  const storeList = createMemo(async () => {
+    const data = await call('/addresses/pickup-addresses');
+    const byId = new Map();
+    for (const area of data.storeAreas ?? []) {
+      for (const store of area.storeAddresses ?? []) {
+        const name = store.name.trim();
+        byId.set(String(store.id), {
+          id: String(store.id),
+          name: /^woolworths/i.test(name) ? name : `Woolworths ${name}`,
+          address: store.address.split(',')[0].trim(),
+        });
+      }
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, { ttlMs: Infinity });
+
   // Each store has its own aisles, so the store is part of the key.
   const aisles = createMemo(async () => {
     await ensureStore();
-    const shell = await call('/shell');
+    const shell = shellCache ?? (await call('/shell'));
+    shellCache = null;
     const nav = (shell.mainNavs ?? []).find((entry) => entry.label === 'Browse');
     const departments = nav?.navigationItems?.find((entry) => entry.label === 'Department')?.items ?? [];
     return departments.map((department) => ({
@@ -249,43 +267,38 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
     setStore(id) {
       wantedStore = id || null;
       applying = null;
+      shellCache = null;
       client.clearCookies();
     },
 
-    async stores() {
-      const data = await call('/addresses/pickup-addresses');
-      const byId = new Map();
-      for (const area of data.storeAreas ?? []) {
-        for (const store of area.storeAddresses ?? []) {
-          const name = store.name.trim();
-          byId.set(String(store.id), {
-            id: String(store.id),
-            name: /^woolworths/i.test(name) ? name : `Woolworths ${name}`,
-            address: store.address.split(',')[0].trim(),
-          });
-        }
-      }
-      return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-    },
+    stores: () => storeList.get(),
 
     /** [{ name, value, children: [{ name, value }] }]. The window and the home feed both ask on opening. */
     categories: () => aisles.get(wantedStore ?? ''),
 
     /** Current price and details for known products, in the selected store. */
     async lookup(skus) {
+      if (!skus.length) return [];
       await ensureStore();
       const found = [];
       let failure = null;
-      for (const sku of skus) {
-        try {
-          const data = await call(`/products/${encodeURIComponent(sku)}`);
-          if (data.sku) found.push(normalizeProduct({ ...data, barcode: normalizeDetail(data).barcode, images: data.images?.[0], departments: [] }, { card }));
-        } catch (error) {
-          // One delisted product must not hide the prices of the rest.
-          if (!(error instanceof HttpError && error.status === 404)) failure = error;
-          if (failure && !found.length) break;
+      let aborted = false;
+      const concurrency = 4;
+      let cursor = 0;
+      const worker = async () => {
+        while (!aborted && cursor < skus.length) {
+          const sku = skus[cursor++];
+          try {
+            const data = await call(`/products/${encodeURIComponent(sku)}`);
+            if (data.sku) found.push(normalizeProduct({ ...data, barcode: normalizeDetail(data).barcode, images: data.images?.[0], departments: [] }, { card }));
+          } catch (error) {
+            // One delisted product must not hide the prices of the rest.
+            if (!(error instanceof HttpError && error.status === 404)) failure = error;
+            if (failure && !found.length) aborted = true;
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, skus.length) }, worker));
       if (failure && !found.length) throw failure;
       return found;
     },

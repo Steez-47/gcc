@@ -175,6 +175,11 @@ export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
     return (data.stores ?? data).filter((store) => store.banner === 'MNW');
   }, { ttlMs: Infinity });
   const allStores = () => storeList.get();
+  const sortedStores = createMemo(async () =>
+    (await allStores())
+      .map((store) => ({ id: store.id, name: store.name, address: store.address }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  { ttlMs: Infinity });
   // The aisles of one store, which the window and the home feed both want on opening.
   const aisles = createMemo(async (id) => {
     const tree = await call(`/store/${id}/categories`);
@@ -259,11 +264,7 @@ export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
       storeId = id || DEFAULT_STORE;
     },
 
-    async stores() {
-      return (await allStores())
-        .map((store) => ({ id: store.id, name: store.name, address: store.address }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-    },
+    stores: () => sortedStores.get(),
 
     async categories() {
       return aisles.get((await currentStore()).id);

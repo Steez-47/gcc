@@ -28,6 +28,7 @@ export function toCsv(products) {
 export function createCatalogueStore(directory) {
   const notes = new Map();
   const file = (retailer) => path.join(directory, `catalogue-${retailer}.json`);
+  const metaFile = (retailer) => path.join(directory, `catalogue-${retailer}.meta.json`);
 
   async function read(retailer) {
     try {
@@ -44,18 +45,37 @@ export function createCatalogueStore(directory) {
     return { ...rest, count: products.length };
   };
 
+  async function writeMeta(retailer, note) {
+    const temp = `${metaFile(retailer)}.tmp`;
+    await writeFile(temp, JSON.stringify(note));
+    await rename(temp, metaFile(retailer));
+  }
+
   return {
     /** The saved catalogue without its products, or null if there is none. */
     async status(retailer) {
-      if (!notes.has(retailer)) notes.set(retailer, summary(await read(retailer)));
-      return notes.get(retailer);
+      if (notes.has(retailer)) return notes.get(retailer);
+      try {
+        const meta = JSON.parse(await readFile(metaFile(retailer), 'utf8'));
+        notes.set(retailer, meta);
+        return meta;
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable catalogue meta for ${retailer}: ${error.message}`);
+      }
+      const note = summary(await read(retailer));
+      notes.set(retailer, note);
+      // Backfill tiny sidecar so future runs do not have to parse the full catalogue JSON.
+      if (note) writeMeta(retailer, note).catch(() => {});
+      return note;
     },
     async save(retailer, catalogue) {
       await mkdir(directory, { recursive: true });
       const temp = `${file(retailer)}.tmp`;
       await writeFile(temp, JSON.stringify(catalogue));
       await rename(temp, file(retailer));
-      notes.set(retailer, summary(catalogue));
+      const note = summary(catalogue);
+      await writeMeta(retailer, note);
+      notes.set(retailer, note);
     },
     async products(retailers) {
       const all = await Promise.all(retailers.map(read));
