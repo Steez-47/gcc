@@ -440,10 +440,10 @@ export async function createService(
     async catalogueStatus() {
       const status = {};
       for (const retailer of RETAILERS) {
-        const saved = await catalogues.load(retailer);
+        const saved = await catalogues.status(retailer);
         status[retailer] = {
           running: downloads.has(retailer),
-          count: saved?.products.length ?? 0,
+          count: saved?.count ?? 0,
           downloadedAt: saved?.downloadedAt ?? null,
           storeId: saved?.storeId ?? null,
           store: saved?.store ?? null,

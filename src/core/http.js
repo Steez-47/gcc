@@ -1,5 +1,9 @@
 // Small polite HTTP client: spaces requests out, times out, retries transient
 // failures once or twice, and keeps cookies when asked to.
+//
+// `burst` lets that many requests go out together after a quiet spell, so a page
+// that needs a handful of answers does not wait for them one at a time. The pace
+// over a longer time is still one request every `minIntervalMs`.
 
 export class HttpError extends Error {
   constructor(message, status, body) {
@@ -14,13 +18,14 @@ export const USER_AGENT = 'GCC/1.0 (desktop app)';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createClient({ minIntervalMs = 250, timeoutMs = 20000, retries = 2, cookies = false, userAgent = USER_AGENT, fetchImpl = fetch } = {}) {
+export function createClient({ minIntervalMs = 250, burst = 1, timeoutMs = 20000, retries = 2, cookies = false, userAgent = USER_AGENT, fetchImpl = fetch } = {}) {
   const jar = new Map();
   let nextSlot = 0;
 
   async function waitForSlot() {
     const now = Date.now();
-    const slot = Math.max(now, nextSlot);
+    // The schedule may run up to `burst - 1` intervals behind the clock; that slack is the burst.
+    const slot = Math.max(now - (burst - 1) * minIntervalMs, nextSlot);
     nextSlot = slot + minIntervalMs;
     if (slot > now) await sleep(slot - now);
   }

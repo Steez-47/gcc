@@ -180,11 +180,24 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 }
 #shelves:empty { display: none; }
 #shelves { overflow: hidden; } /* trims the divider after the last product in a row */
-.item { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; animation: arrive 0.32s var(--ease) both; }
+.item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  /* Long lists are mostly off screen. The browser skips laying out and painting what is
+     far away, and every row is the same height, so nothing shifts when it comes near. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 338px;
+  /* The divider sits in the item's own box (painting is clipped to it), half a gap over;
+     the grid trims the one past the last column. */
+  margin-right: calc(var(--gap) / -2);
+  padding-right: calc(var(--gap) / 2);
+}
 /* A faint divider between neighbours, broken where the shelf runs across. */
-.item:not(.ghost)::after { content: ''; position: absolute; top: 10px; bottom: 4px; right: calc(var(--gap) / -2 - 0.5px); width: 1px; background: linear-gradient(var(--divider) 0 166px, transparent 166px 198px, var(--divider) 198px); }
+.item:not(.ghost)::after { content: ''; position: absolute; top: 10px; bottom: 4px; right: 0; width: 1px; background: linear-gradient(var(--divider) 0 166px, transparent 166px 198px, var(--divider) 198px); }
 .item > * { width: min(100%, 290px); }
-@keyframes arrive { from { opacity: 0; translate: 0 6px; } }
 .ph { height: 184px; display: flex; justify-content: center; align-items: flex-end; padding: 6px 10px 0; border-radius: 16px 16px 0 0; }
 .ph:active:not(:disabled) { transform: none; }
 .ph img { width: 172px; height: 172px; max-width: 100%; object-position: bottom; transition: transform 0.25s var(--ease), opacity 0.3s; }
@@ -269,7 +282,7 @@ input[role='switch']:checked::after { translate: 16px 0; }
 /* Dialogs and their backdrop stop below the title bar, which stays usable. */
 dialog { position: fixed; inset: 68px 0 0 0; z-index: 12; margin: auto; height: fit-content; max-height: calc(100vh - 92px); border: 0; background: #fff; color: var(--ink); overflow: hidden; border-radius: 22px; box-shadow: 0 30px 80px -20px #000a; }
 dialog[open] { display: flex; flex-direction: column; animation: rise 0.26s var(--ease); }
-#scrim { position: fixed; inset: 68px 0 0 0; z-index: 11; background: rgb(16 16 20 / 52%); backdrop-filter: blur(3px); animation: fade 0.2s; }
+#scrim { position: fixed; inset: 68px 0 0 0; z-index: 11; background: rgb(16 16 20 / 58%); animation: fade 0.2s; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; translate: 0 14px; } }
 @keyframes slide { from { opacity: 0.3; translate: 60px 0; } }
@@ -403,7 +416,7 @@ label.setting { cursor: pointer; }
 
 button.brand { text-align: left; border-radius: 12px; }
 button.brand:active:not(:disabled) { transform: none; }
-#home { display: flex; flex-direction: column; gap: 34px; padding-top: 18px; animation: arrive 0.3s var(--ease); }
+#home { display: flex; flex-direction: column; gap: 34px; padding-top: 18px; }
 #home h1 { font-size: 40px; font-stretch: 80%; }
 #home h2 { font-size: 22px; font-weight: 800; font-stretch: 88%; letter-spacing: -0.01em; }
 .band { min-width: 0; }
@@ -541,7 +554,9 @@ button.brand:active:not(:disabled) { transform: none; }
 .problems:empty { display: none; }
 
 /* the feed */
+/* The feed only ever grows, so what has scrolled far away is not laid out or painted. */
 .feed { display: flex; flex-direction: column; gap: 34px; }
+.feed > .band { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .feed:empty { display: none; }
 .seeAll { flex: none; align-self: center; display: flex; align-items: center; gap: 4px; padding: 5px 9px 5px 13px; background: var(--soft); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
 .seeAll:hover { background: var(--ink); color: #fff; }
@@ -701,7 +716,7 @@ textarea { font: inherit; color: inherit; border: 0; }
 .chip:hover { background: var(--lime); color: var(--ink); }
 
 /* A bay: a label on the shelf edge, then what stands on the shelf. */
-.bay { margin-bottom: 14px; scroll-margin-top: calc(var(--titleH, 64px) + 4px); }
+.bay { margin-bottom: 14px; scroll-margin-top: calc(var(--titleH, 64px) + 4px); content-visibility: auto; contain-intrinsic-size: auto 340px; }
 .bayHead { position: sticky; top: var(--titleH, 64px); z-index: 2; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0 8px; background: #fff; }
 .bayHead h2 { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 20px; line-height: 1.2; font-weight: 800; font-stretch: 88%; letter-spacing: -0.01em; }
 .bayHead h2::before { content: ''; flex: none; width: 6px; height: 18px; border-radius: 3px; background: var(--store, var(--ink)); }

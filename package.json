@@ -16,6 +16,7 @@
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
     "smoke": "node test/live-smoke.js",
+    "bench": "node scripts/bench/bench.mjs",
     "dist": "electron-builder --linux --x64 --publish never",
     "dist:win": "electron-builder --win --x64 --publish never",
     "install:local": "sh scripts/install-local.sh"

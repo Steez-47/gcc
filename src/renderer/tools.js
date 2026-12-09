@@ -26,7 +26,7 @@ export function createTools({ state, trolley, openDetail, onDiet }) {
 
   const note = (text) => el('p', { class: 'note' }, text);
   const warn = (text) => el('p', { class: 'warn' }, text);
-  const peek = (product) => el('button', { class: 'thumb', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image));
+  const peek = (product) => el('button', { class: 'thumb', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 48));
 
   /** Adds to the trolley without ever lowering what is already there. */
   const addAtLeast = (product, quantity) => trolley.set(product, Math.max(trolley.quantity(product), quantity));
@@ -179,7 +179,7 @@ export function createTools({ state, trolley, openDetail, onDiet }) {
         'li',
         {},
         el('div', {}, el('b', {}, bundle.name), el('small', {}, `${bundle.items.length} ${bundle.items.length === 1 ? 'item' : 'items'} · ${dollars(bundle.totalCents)} today`)),
-        el('div', { class: 'faces' }, bundle.items.slice(0, 8).map(({ product, quantity }) => el('button', { class: 'face', title: `${product.name} (${amount(product, quantity)})`, 'aria-label': product.name, onclick: () => openDetail(product) }, picture(product.image)))),
+        el('div', { class: 'faces' }, bundle.items.slice(0, 8).map(({ product, quantity }) => el('button', { class: 'face', title: `${product.name} (${amount(product, quantity)})`, 'aria-label': product.name, onclick: () => openDetail(product) }, picture(product.image, '', 38)))),
         el(
           'div',
           { class: 'row' },

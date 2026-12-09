@@ -21,7 +21,7 @@ export function createTiles({ trolley, openDetail }) {
     return el(
       'article',
       { class: `tile ${product.inStock === false ? 'gone' : ''}` },
-      el('div', { class: 'shot' }, open(product, picture(product.image)), badge && el('em', {}, badge), trolley.control(product)),
+      el('div', { class: 'shot' }, open(product, picture(product.image, '', 140)), badge && el('em', {}, badge), trolley.control(product)),
       el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : ''), product.wasCents && el('s', {}, dollars(product.wasCents))),
       el('button', { class: 'title', onclick: () => openDetail(product), title: product.name }, product.name),
       meta && el('div', { class: 'meta ell', title: metaFor(product) }, metaFor(product)),

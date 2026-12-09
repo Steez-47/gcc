@@ -20,33 +20,45 @@ export function toCsv(products) {
   return `${[CSV_COLUMNS.join(','), ...rows].join('\n')}\n`;
 }
 
+/**
+ * A catalogue is tens of thousands of products and is only wanted for an export, so
+ * it is read from disk when asked for and let go again. What the app shows all the
+ * time (when it was made, how many) is kept apart and stays small.
+ */
 export function createCatalogueStore(directory) {
-  const cache = new Map();
+  const notes = new Map();
   const file = (retailer) => path.join(directory, `catalogue-${retailer}.json`);
 
-  async function load(retailer) {
-    if (!cache.has(retailer)) {
-      try {
-        cache.set(retailer, JSON.parse(await readFile(file(retailer), 'utf8')));
-      } catch (error) {
-        if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable catalogue for ${retailer}: ${error.message}`);
-        cache.set(retailer, null);
-      }
+  async function read(retailer) {
+    try {
+      return JSON.parse(await readFile(file(retailer), 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable catalogue for ${retailer}: ${error.message}`);
+      return null;
     }
-    return cache.get(retailer);
   }
 
+  const summary = (catalogue) => {
+    if (!catalogue) return null;
+    const { products, ...rest } = catalogue;
+    return { ...rest, count: products.length };
+  };
+
   return {
-    load,
+    /** The saved catalogue without its products, or null if there is none. */
+    async status(retailer) {
+      if (!notes.has(retailer)) notes.set(retailer, summary(await read(retailer)));
+      return notes.get(retailer);
+    },
     async save(retailer, catalogue) {
       await mkdir(directory, { recursive: true });
       const temp = `${file(retailer)}.tmp`;
       await writeFile(temp, JSON.stringify(catalogue));
       await rename(temp, file(retailer));
-      cache.set(retailer, catalogue);
+      notes.set(retailer, summary(catalogue));
     },
     async products(retailers) {
-      const all = await Promise.all(retailers.map(load));
+      const all = await Promise.all(retailers.map(read));
       return all.flatMap((catalogue) => catalogue?.products ?? []);
     },
   };

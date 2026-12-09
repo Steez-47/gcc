@@ -2,6 +2,7 @@
 // accepted by the Foodstuffs product API. Undocumented; can change any time.
 
 import { createClient, HttpError } from './http.js';
+import { createMemo } from './memo.js';
 import { dealText } from './pricing.js';
 import { newWorldProtein } from './protein.js';
 import { standardUnitPrice } from './units.js';
@@ -160,20 +161,33 @@ export function createNewWorldApi(client) {
   return { call, getToken, forget: () => (token = null) };
 }
 
-export function createNewWorld({ client = createClient() } = {}) {
+// New World answers a handful of requests at once without complaint (its own site sends
+// several for one page), so a short burst is allowed; the longer-run pace is unchanged.
+export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
   const { call } = createNewWorldApi(client);
   let storeId = DEFAULT_STORE;
-  let storeCache = null;
   let card = true; // whether the shopper has a Clubcard
   const normalize = (item) => normalizeProduct(item, { card });
 
-  async function allStores() {
-    if (!storeCache) {
-      const data = await call('/store');
-      storeCache = (data.stores ?? data).filter((store) => store.banner === 'MNW');
-    }
-    return storeCache;
-  }
+  // Several things ask for the stores at once when the app opens; they share one answer.
+  const storeList = createMemo(async () => {
+    const data = await call('/store');
+    return (data.stores ?? data).filter((store) => store.banner === 'MNW');
+  }, { ttlMs: Infinity });
+  const allStores = () => storeList.get();
+  // The aisles of one store, which the window and the home feed both want on opening.
+  const aisles = createMemo(async (id) => {
+    const tree = await call(`/store/${id}/categories`);
+    return tree.map((department) => ({
+      name: department.name,
+      value: department.name,
+      children: (department.children ?? []).map((aisle) => ({
+        name: aisle.name,
+        value: aisle.name,
+        shelves: (aisle.children ?? []).map((shelf) => shelf.name),
+      })),
+    }));
+  });
 
   async function currentStore() {
     const stores = await allStores();
@@ -252,17 +266,7 @@ export function createNewWorld({ client = createClient() } = {}) {
     },
 
     async categories() {
-      const store = await currentStore();
-      const tree = await call(`/store/${store.id}/categories`);
-      return tree.map((department) => ({
-        name: department.name,
-        value: department.name,
-        children: (department.children ?? []).map((aisle) => ({
-          name: aisle.name,
-          value: aisle.name,
-          shelves: (aisle.children ?? []).map((shelf) => shelf.name),
-        })),
-      }));
+      return aisles.get((await currentStore()).id);
     },
 
     /** Current price and details for known products, in the selected store. */

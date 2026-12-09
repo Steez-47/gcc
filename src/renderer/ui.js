@@ -1,5 +1,7 @@
 // Small pieces shared by the views: DOM building, icons, money.
 
+import { photoFor } from '../core/images.js';
+
 export const RETAILERS = ['woolworths', 'newworld'];
 export const NAMES = { woolworths: 'Woolworths', newworld: 'New World' };
 export const call = (name, ...args) => window.gcc.call(name, ...args);
@@ -137,8 +139,16 @@ export function keepIn(container, cache, items, keyOf, make) {
 
 export const amount = (product, quantity) => (product.perKg ? `${Number(quantity.toFixed(2))} kg` : String(quantity));
 
-export function picture(src, alt = '') {
-  const image = el('img', { src: src ?? '', alt, loading: 'lazy', draggable: false, class: 'pending' });
+/** The photo `src`, as small as can be while still sharp when shown `shownAt` CSS pixels wide. */
+export const photoAt = (src, shownAt) => photoFor(src, shownAt, window.devicePixelRatio);
+
+/**
+ * A photo that loads when it nears the screen and decodes off the main thread.
+ * Say how wide it is shown (`shownAt`) to fetch a smaller picture, which takes far
+ * less memory; leave it out for the full size.
+ */
+export function picture(src, alt = '', shownAt = 0) {
+  const image = el('img', { src: (shownAt ? photoAt(src, shownAt) : src) ?? '', alt, loading: 'lazy', decoding: 'async', draggable: false, class: 'pending' });
   image.addEventListener('load', () => image.classList.remove('pending'));
   if (!src) image.className = 'missing';
   image.addEventListener('error', () => image.classList.add('missing'));

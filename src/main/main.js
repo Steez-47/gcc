@@ -6,7 +6,6 @@ import { toCsv } from '../core/catalogue.js';
 import { bestRateCents } from '../core/pricing.js';
 import { createService, RETAILERS } from '../core/service.js';
 import { clearStoreSession, createAccounts, openStoreWindow } from './stores.js';
-import { createUpdater } from './updater.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, '../renderer/index.html');
@@ -122,18 +121,19 @@ function windowControl(action) {
   return action === 'close' ? null : windowState();
 }
 
-function registerCalls(service, accounts, updater) {
+/** `updater` is a promise: the library behind it is heavy, so it loads once the window is up. */
+function buildCalls(service, accounts, updater) {
   const handlers = {
     windowControl,
     appVersion: () => app.getVersion(),
-    updateState: () => updater.state(),
-    checkForUpdate: () => updater.checkNow(),
+    updateState: async () => (await updater).state(),
+    checkForUpdate: async () => (await updater).checkNow(),
     async setNightly(on) {
       const settings = await service.setNightly(on);
-      updater.setNightly(settings.nightly);
+      (await updater).setNightly(settings.nightly);
       return settings;
     },
-    applyUpdate: () => updater.apply(),
+    applyUpdate: async () => (await updater).apply(),
     ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
     ...accountCalls(service, accounts),
     downloadCatalogue: (retailer) =>
@@ -141,11 +141,17 @@ function registerCalls(service, accounts, updater) {
     exportCatalogue: (format) => exportCatalogue(service, format),
     openShopPage,
   };
+  return handlers;
+}
+
+/** The window opens while the saved data is still being read, so a call waits for `ready`. */
+function registerCalls(ready) {
   ipcMain.handle('gcc:call', async (event, name, args) => {
     // Only the app's own window may call in; store windows have no bridge at all,
     // and this window is never allowed to navigate away from its page. (Comparing
     // file addresses as text would be fragile with Windows paths.)
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Unexpected caller');
+    const handlers = await ready;
     if (!Object.hasOwn(handlers, name)) throw new Error(`Unknown call: ${name}`);
     // Errors are returned as data so the message reaches the UI unwrapped.
     try {
@@ -169,7 +175,8 @@ function createWindow() {
     backgroundColor: '#101014',
     icon: path.join(here, '../../assets/icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    // Nothing in the window needs spell checking, and its dictionaries cost memory.
+    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -179,6 +186,7 @@ function createWindow() {
     app.quit();
   });
   window.loadFile(page);
+  return new Promise((resolve) => window.webContents.once('did-finish-load', resolve));
 }
 
 /** Says when a watched price is reached. Each price is only mentioned once. */
@@ -228,20 +236,34 @@ if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
     .whenReady()
     .then(async () => {
       const accounts = createAccounts();
-      const service = await createService(app.getPath('userData'), { accounts });
-      const updater = createUpdater({
-        nightly: Boolean(service.getSettings().nightly),
-        onChange: (state) => window?.webContents.send('gcc:update', state),
-        beforeRestart: () => service.flush(),
+      // The window comes first. What it needs from the saved data is waited for.
+      const servicing = createService(app.getPath('userData'), { accounts });
+      const loaded = createWindow();
+      let updating;
+      const ready = servicing.then((service) => {
+        // Only once the window has shown its first page is the update library read in.
+        updating = loaded.then(async () => {
+          const { createUpdater } = await import('./updater.js');
+          const updater = createUpdater({
+            nightly: Boolean(service.getSettings().nightly),
+            onChange: (state) => window?.webContents.send('gcc:update', state),
+            beforeRestart: () => service.flush(),
+          });
+          updater.start();
+          return updater;
+        });
+        updating.catch((error) => console.warn(`Updates are off: ${error.message}`));
+        return buildCalls(service, accounts, updating);
       });
-      registerCalls(service, accounts, updater);
+      // A failure to start is reported below; calls made meanwhile just fail with it.
+      ready.catch(() => {});
+      registerCalls(ready);
+      const service = await servicing;
       // Let any trolley write finish before the process goes away.
       app.once('will-quit', (event) => {
         event.preventDefault();
         service.flush().finally(() => app.exit(0));
       });
-      createWindow();
-      updater.start();
       watchPrices(service);
     })
     .catch((error) => {

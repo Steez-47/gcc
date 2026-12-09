@@ -134,3 +134,5 @@ Installed copies only see a published (not draft or pre-release) release in a
 | `src/main/` | Windows, store sign-in sessions and the bridge to the interface. |
 | `src/renderer/` | Interface in plain HTML, CSS and JavaScript. Typeface: Archivo (SIL OFL). |
 | `docs/research.md` | How the two sites work, what has been verified, and the legal status. |
+| `docs/performance.md` | Memory, start-up and smoothness figures, what was done about them, and how to measure again (`npm run bench`). |
+| `scripts/bench/` | The benchmark: the real app in headless Electron against a stand-in New World. |

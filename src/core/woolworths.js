@@ -2,6 +2,7 @@
 // undocumented and can change without notice.
 
 import { createClient, HttpError } from './http.js';
+import { createMemo } from './memo.js';
 import { dealText } from './pricing.js';
 import { woolworthsProtein } from './protein.js';
 import { standardUnitPrice, toCents } from './units.js';
@@ -173,6 +174,19 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
     throw error;
   }));
 
+  // Each store has its own aisles, so the store is part of the key.
+  const aisles = createMemo(async () => {
+    await ensureStore();
+    const shell = await call('/shell');
+    const nav = (shell.mainNavs ?? []).find((entry) => entry.label === 'Browse');
+    const departments = nav?.navigationItems?.find((entry) => entry.label === 'Department')?.items ?? [];
+    return departments.map((department) => ({
+      name: department.label,
+      value: department.url.split('/').pop(),
+      children: (department.dasFacets ?? []).map((aisle) => ({ name: aisle.name, value: slugify(aisle.name) })),
+    }));
+  });
+
   async function products(params) {
     await ensureStore();
     const query = `/products?${params}`;
@@ -254,18 +268,8 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
       return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
     },
 
-    /** [{ name, value, children: [{ name, value }] }] */
-    async categories() {
-      await ensureStore();
-      const shell = await call('/shell');
-      const nav = (shell.mainNavs ?? []).find((entry) => entry.label === 'Browse');
-      const departments = nav?.navigationItems?.find((entry) => entry.label === 'Department')?.items ?? [];
-      return departments.map((department) => ({
-        name: department.label,
-        value: department.url.split('/').pop(),
-        children: (department.dasFacets ?? []).map((aisle) => ({ name: aisle.name, value: slugify(aisle.name) })),
-      }));
-    },
+    /** [{ name, value, children: [{ name, value }] }]. The window and the home feed both ask on opening. */
+    categories: () => aisles.get(wantedStore ?? ''),
 
     /** Current price and details for known products, in the selected store. */
     async lookup(skus) {
