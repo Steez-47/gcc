@@ -4,7 +4,7 @@
 // and only the text that differs is rewritten, so photos and buttons stay still.
 
 import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
-import { $, NAMES, amount, call, centsFrom, dollars, el, icon, keepIn, picture, price, setText, toast } from './ui.js';
+import { $, NAMES, amount, call, centsFrom, dollars, el, icon, keepIn, photoAt, picture, price, setText, toast } from './ui.js';
 
 /** What completing a multibuy would do, in a few words. */
 const nudgeText = ({ need, extraCents, deal }) => {
@@ -245,7 +245,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
   function makeRow(line) {
     const row = { product: line.product };
-    const image = picture(line.product.image);
+    const image = picture(line.product.image, '', 48);
     const name = el('div', { class: 'lnName' });
     const total = el('b');
     const steps = stepper(() => row.product);
@@ -263,7 +263,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       setText(name, next.product.name);
       name.title = next.product.name;
       thumb.setAttribute('aria-label', next.product.name);
-      if (next.product.image && image.getAttribute('src') !== next.product.image) image.src = next.product.image;
+      const photo = photoAt(next.product.image, 48);
+      if (photo && image.getAttribute('src') !== photo) image.src = photo;
       setText(total, dollars(next.totalCents));
       steps.refresh();
     };
@@ -271,7 +272,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   }
 
   function makeThumb(line) {
-    const node = picture(line.product.image, line.product.name);
+    const node = picture(line.product.image, line.product.name, 48);
     return { node, update() {} };
   }
 

@@ -22,6 +22,13 @@ export const closeButton = (dialog) => el('button', { class: 'close', onclick: (
 
 // ---------------------------------------------------------------- product page
 
+/** The store's own record of a product. Long, and rarely read, so it is only written out when opened. */
+function rawData(raw) {
+  const text = el('pre');
+  const section = el('details', { ontoggle: () => section.open && !text.firstChild && (text.textContent = JSON.stringify(raw, null, 2)) }, el('summary', {}, 'Raw data from the store'), text);
+  return section;
+}
+
 export function createDetail({ trolley, shopAt }) {
   let ticket = 0;
 
@@ -94,7 +101,7 @@ export function createDetail({ trolley, shopAt }) {
               ),
             ]
           : []),
-        el('details', {}, el('summary', {}, 'Raw data from the store'), el('pre', {}, JSON.stringify(detail.raw, null, 2))),
+        rawData(detail.raw),
       );
     } catch (error) {
       if (mine !== ticket) return;
@@ -114,7 +121,7 @@ export function createDetail({ trolley, shopAt }) {
               el(
                 'button',
                 { class: 'match', 'data-retailer': other, onclick: () => shopAt(other, entry.product) },
-                picture(entry.product.image),
+                picture(entry.product.image, '', 52),
                 el(
                   'span',
                   {},

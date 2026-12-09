@@ -127,7 +127,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
             update();
           },
         },
-        picture(product.image),
+        picture(product.image, '', 38),
       );
       return { face, product };
     });
@@ -158,7 +158,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
 
   function dial(entry) {
     const { product } = entry;
-    const ring = el('div', { class: `ring ${entry.due >= 1 ? 'late' : ''}` }, open(product, picture(product.image)));
+    const ring = el('div', { class: `ring ${entry.due >= 1 ? 'late' : ''}` }, open(product, picture(product.image, '', 84)));
     ring.style.setProperty('--turn', `${Math.min(entry.due, 1)}turn`);
     return el(
       'article',
@@ -215,7 +215,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
         onclick: () => (department ? go({ kind: 'aisle', department: department.value }) : go({ kind: 'search', query: entry.name })),
       },
       el('span', { class: 'words' }, aisleIcon(entry.name), el('b', {}, entry.name), el('small', {}, `Up to ${entry.upTo}% off`)),
-      picture(entry.image),
+      picture(entry.image, '', 82),
     );
   }
 

@@ -584,7 +584,7 @@ function renderTitle() {
       : '',
     el('h1', { class: 'ell' }, name),
     el('span', { class: 'count' }, count),
-    cardFreeSpecials() && el('span', { class: 'cardChip' }, `No ${CARDS[state.retailer].name} needed`),
+    cardFreeSpecials() ? el('span', { class: 'cardChip' }, `No ${CARDS[state.retailer].name} needed`) : '',
     diet.length
       ? el(
           'button',
@@ -645,7 +645,7 @@ function shelfItem(product) {
   return el(
     'article',
     { class: `item ${product.inStock === false ? 'gone' : ''}` },
-    el('button', { class: 'ph', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image)),
+    el('button', { class: 'ph', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 172)),
     el(
       'div',
       { class: 'ticket' },
@@ -702,9 +702,12 @@ function renderFoot() {
       section.kind === 'usuals' ? el('button', { class: 'solid', onclick: () => go({ kind: 'specials' }) }, 'See this week’s specials') : '',
     );
   } else {
+    // replaceChildren writes a plain `false` as the word "false", so only real nodes go in.
     foot.replaceChildren(
-      cardFreeSpecials() && el('p', { class: 'note' }, `Showing only specials open to everyone. Ones that need ${CARDS[state.retailer].a} are left out.`),
-      hasMore ? el('button', { class: 'solid', onclick: () => load({ more: true }) }, 'Show more') : '',
+      ...[
+        cardFreeSpecials() && el('p', { class: 'note' }, `Showing only specials open to everyone. Ones that need ${CARDS[state.retailer].a} are left out.`),
+        hasMore && el('button', { class: 'solid', onclick: () => load({ more: true }) }, 'Show more'),
+      ].filter(Boolean),
     );
   }
 }
