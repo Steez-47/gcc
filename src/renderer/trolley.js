@@ -246,7 +246,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   function makeRow(line) {
     const row = { product: line.product };
     const image = picture(line.product.image);
-    const name = el('div', { class: 'ell' });
+    const name = el('div', { class: 'lnName' });
     const total = el('b');
     const steps = stepper(() => row.product);
     let nudge = null;
@@ -303,7 +303,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     setText(open.title, `Trolley (${count})`);
     setText(
       open.status,
-      busy[retailer] ?? (signedIn ? `In your ${NAMES[retailer]} account${view.account.name ? `, ${view.account.name}` : ''}` : 'Not signed in. Your trolley is saved on this computer.'),
+      busy[retailer] ?? (signedIn ? `In your ${NAMES[retailer]} account${view.account.name ? `, ${view.account.name}` : ''}` : 'Saved on this computer. Sign in when you are ready to check out.'),
     );
     open.status.className = `status ${busy[retailer] ? 'busy' : signedIn ? 'in' : ''}`;
 
@@ -312,7 +312,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
     const elsewhere = signedIn && view.store && state.settings.stores[retailer] && view.store.id !== state.settings.stores[retailer];
     const notes = [
-      !lines.length && ['empty', 'Your trolley is empty. Use + on any shelf.'],
+      !lines.length && ['empty', 'Nothing here yet. Press + on any item to add it.'],
       view?.unavailable.length && ['warn', `Not available here: ${view.unavailable.join(', ')}`],
       ...(view?.problems ?? []).map((problem) => ['warn', problem]),
       elsewhere && ['warn', `Your account trolley is priced for ${view.store.name}. Change that at checkout.`],
@@ -323,9 +323,10 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       open.notes.replaceChildren(...notes.map(([kind, text]) => el('p', { class: kind }, text)));
     }
 
-    // A signed-out estimate counts card prices, so say which card.
+    // A signed-out estimate counts card prices (when there is a card), so say which card.
     const card = lines.some((line) => line.product.memberOnly) ? (retailer === 'newworld' ? ' with Clubcard' : ' with Rewards card') : '';
     setText(open.label, signedIn ? 'Subtotal' : `Estimate${card}`);
+    open.label.title = signedIn ? '' : 'Worked out from the prices shown here. The store confirms the final total at checkout.';
     setPrice(open.total, total);
     setText(open.save, view?.savingsCents > 0 ? `You save ${dollars(view.savingsCents)}` : '');
     open.budget.update(total);
@@ -341,6 +342,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     // Saving does not dim the button: checkout waits its turn behind the save.
     open.go.disabled = Boolean(busy[retailer]) || (signedIn && !lines.length);
     setText(open.go, signedIn ? 'Check out' : lines.length ? 'Sign in & check out' : 'Sign in');
+    // With nothing to buy yet, signing in is not the thing to push.
+    open.go.classList.toggle('quiet', !lines.length);
 
     setText(folded.badge, String(count));
     folded.badge.hidden = !count;

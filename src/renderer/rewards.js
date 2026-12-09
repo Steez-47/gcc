@@ -5,7 +5,8 @@ import { $, call, dollars, el, icon, toast } from './ui.js';
 
 const money = (value) => (value == null ? '—' : `$${value % 1 ? value.toFixed(2) : value}`);
 
-export function createRewards({ trolley }) {
+/** `enabled` says whether the shopper has an Everyday Rewards card at all. */
+export function createRewards({ trolley, enabled = () => true }) {
   const dialog = $('#rewards');
   let data = null;
   let loading = false;
@@ -49,6 +50,7 @@ export function createRewards({ trolley }) {
   /** Called whenever the trolley changes; refreshes once things settle. */
   function sync(retailer) {
     current = retailer;
+    if (!enabled()) return;
     if (!signedIn()) {
       if (data) {
         data = null;
@@ -95,7 +97,7 @@ export function createRewards({ trolley }) {
   function renderButton(retailer) {
     current = retailer;
     const slot = $('#rewardsSlot');
-    if (retailer !== 'woolworths') {
+    if (retailer !== 'woolworths' || !enabled()) {
       slot.replaceChildren();
       return;
     }
@@ -180,7 +182,7 @@ export function createRewards({ trolley }) {
   /** The rewards lines shown under the trolley total. */
   function strip(retailer) {
     const cart = data?.cart;
-    if (retailer !== 'woolworths' || !signedIn() || !cart) return null;
+    if (retailer !== 'woolworths' || !enabled() || !signedIn() || !cart) return null;
     const earns = cart.points > 0 ? `Earns about ${cart.points.toLocaleString()} points` : cart.credits > 0 ? 'Earns Rewards credits' : '';
     const canSpend = cart.spendingCents > 0 || (cart.eligible && cart.maxCents > 0);
     if (!earns && !canSpend) return null;
@@ -202,12 +204,20 @@ export function createRewards({ trolley }) {
 
   /** A short line for the home page, or null when there is nothing to say. */
   function summary(retailer) {
-    if (retailer !== 'woolworths' || !signedIn() || !data) return null;
+    if (retailer !== 'woolworths' || !enabled() || !signedIn() || !data) return null;
     const held = data.balance?.dollars > 0 ? `${money(data.balance.dollars)} Rewards to spend` : null;
     const count = waiting().length;
     const boosts = count ? `${count} ${count === 1 ? 'Boost' : 'Boosts'} to switch on` : null;
     return [held, boosts].filter(Boolean).join(' · ') || null;
   }
 
-  return { sync, strip, renderButton, summary, open };
+  /** The card setting changed: show or hide everything that needs the card. */
+  function refresh() {
+    seen = '';
+    renderButton(current);
+    sync(current);
+    trolley.render();
+  }
+
+  return { sync, strip, renderButton, summary, open, refresh };
 }

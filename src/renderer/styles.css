@@ -129,7 +129,6 @@ img.missing { visibility: hidden; }
 
 #rail { grid-area: rail; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: #fff; border-radius: 20px 0 0 20px; border-right: 1px solid var(--line); }
 .aisles { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 8px; scrollbar-width: thin; }
-.aisles hr { border: 0; border-top: 1px solid var(--line); margin: 8px 10px; }
 .aisles > .note { padding: 8px 12px; }
 .nav { flex: none; display: flex; align-items: center; gap: 12px; width: 100%; height: 40px; overflow: hidden; padding: 0 16px; text-align: left; white-space: nowrap; font-weight: 600; font-size: 13.5px; border-radius: 12px; }
 .nav span { transition: opacity 0.2s; }
@@ -171,7 +170,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 
 /* Every row is the same height, so one soft shelf is drawn behind them all. */
 #shelves {
-  --min-cell: 210px;
+  --min-cell: 184px;
   --gap: 14px;
   display: grid;
   grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
@@ -234,6 +233,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .ln .step button:hover { background: #ffffff22; }
 .ln .step b { font-size: 12.5px; }
 .ln > b { font-size: 14px; }
+.lnName { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; }
 #cart .empty { padding: 20px 8px; color: #a6a6b0; font-size: 13px; }
 #cart .warn { color: var(--special); padding: 10px 8px; font-size: 12px; }
 .sum { margin: 8px 10px 0; padding: 14px; border-radius: 20px; background: #ffffff10; }
@@ -252,6 +252,8 @@ input[role='switch']:checked { background: var(--store, var(--woolworths)); }
 input[role='switch']:checked::after { translate: 16px 0; }
 .go { width: 100%; height: 50px; margin-top: 8px; background: var(--store); font-weight: 750; font-size: 15px; }
 .go:hover:not(:disabled) { filter: brightness(1.15); }
+.go.quiet { background: #ffffff14; color: #ffffffd9; font-weight: 650; }
+.go.quiet:hover:not(:disabled) { background: #ffffff24; filter: none; }
 .go:active:not(:disabled) { transform: scale(0.98); }
 .mini { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 84px; padding: 8px 0 0; opacity: 0; visibility: hidden; transition: opacity 0.12s, visibility 0s 0.12s; }
 #app.foldRight .mini { opacity: 1; visibility: visible; transition: opacity 0.2s 0.1s, visibility 0s; }
@@ -355,6 +357,9 @@ progress { width: 100%; accent-color: var(--store); }
 label.setting { cursor: pointer; }
 #settings input[role='switch']:not(:checked) { background: #c4c4cb; }
 #settings input[role='switch']:checked { background: var(--ink); }
+#settings .note { margin: 2px 0 6px; }
+#settings .setting > span { flex: 1; }
+#settings kbd { flex: none; min-width: 26px; padding: 3px 8px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 7px; background: var(--soft); color: var(--muted); font: 600 12px/1.2 inherit; text-align: center; }
 .updateNews:empty { display: none; }
 .updateNews { padding: 14px 16px; border-radius: 16px; background: var(--soft); }
 .updateNews .row { margin-top: 10px; }
@@ -388,7 +393,7 @@ label.setting { cursor: pointer; }
   #shelves { --min-cell: 168px; --gap: 10px; }
   #title label { font-size: 0; }
   #title select { font-size: 13px; }
-  .count { display: none; }
+  #title .count { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -414,11 +419,11 @@ button.brand:active:not(:disabled) { transform: none; }
 .peek { --px: 0px; --py: 0px; position: relative; display: block; width: 100%; height: 100%; border-radius: 16px; }
 .peek img { position: absolute; left: var(--px); top: var(--py); width: calc(100% - 2 * var(--px)); height: calc(100% - 2 * var(--py)); transition: transform 0.25s var(--ease), opacity 0.3s; }
 .peek:hover img { transform: scale(1.06); }
-#home .title { text-align: left; font-weight: 600; border-radius: 4px; }
-#home .title:hover { text-decoration: underline; }
-#home .title:active:not(:disabled), .peek:active:not(:disabled) { transform: none; }
-#home .cost { display: flex; align-items: baseline; gap: 8px; margin: 0; overflow: visible; }
-#home s { color: var(--muted); font-size: 12.5px; }
+#home .title, .bay .title { text-align: left; font-weight: 600; border-radius: 4px; }
+#home .title:hover, .bay .title:hover { text-decoration: underline; }
+#home .title:active:not(:disabled), .bay .title:active:not(:disabled), .peek:active:not(:disabled) { transform: none; }
+#home .cost, .bay .cost { display: flex; align-items: baseline; gap: 8px; margin: 0; overflow: visible; }
+#home s, .bay s { color: var(--muted); font-size: 12.5px; }
 
 /* greeting and the one-tap usual shop */
 .welcomeBand { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; align-items: stretch; }
@@ -430,6 +435,12 @@ button.brand:active:not(:disabled) { transform: none; }
 .shortcuts button { display: flex; align-items: center; gap: 8px; padding: 9px 15px; background: var(--soft); font-weight: 650; font-size: 13px; }
 .shortcuts button:hover { background: var(--ink); color: #fff; }
 .shortcuts .ic { width: 16px; height: 16px; }
+/* a way into every department from the first page */
+.shopAisles { display: flex; flex-direction: column; gap: 12px; margin-top: -8px; }
+.shopAisles .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.shopAisles .pills button { display: flex; align-items: center; gap: 8px; padding: 9px 15px; background: var(--soft); font-weight: 650; font-size: 13px; }
+.shopAisles .pills button:hover { background: var(--ink); color: #fff; }
+.shopAisles .ic { width: 16px; height: 16px; }
 .usualSlot { min-width: 0; display: flex; }
 .usual { flex: 1; min-width: 0; min-height: 218px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 20px 22px; border-radius: 24px; background: var(--store); color: #fff; }
 .usual > b { font-size: 24px; font-weight: 800; font-stretch: 85%; }
@@ -444,6 +455,7 @@ button.brand:active:not(:disabled) { transform: none; }
 .light:hover:not(:disabled) { background: var(--lime); }
 .light:disabled { opacity: 0.7; }
 .usual.empty { justify-content: center; }
+.usual .kicker { font-size: 12px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.8; }
 .usual.empty .light { margin-top: 10px; }
 .usual.skeleton { background: var(--soft); }
 
@@ -575,6 +587,7 @@ textarea { font: inherit; color: inherit; border: 0; }
 .dietChip { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 40%; padding: 6px 12px; background: #e3f4e8; font-size: 12.5px; font-weight: 700; }
 .dietChip .ic { width: 15px; height: 15px; }
 .dietChip.off { background: var(--soft); color: var(--muted); }
+.cardChip { flex: none; padding: 6px 12px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 700; }
 .headline strong.deal { font-size: clamp(40px, 4vw, 64px); white-space: nowrap; }
 .strip > .manage { align-self: center; }
 
@@ -672,3 +685,54 @@ textarea { font: inherit; color: inherit; border: 0; }
   .go { height: 40px; margin-top: 6px; }
   .budget { margin-top: 2px; }
 }
+
+/* ------------------------------------------------------------ aisles: one bay for each shelf */
+
+/* The sign hung over an aisle: what is down it, and a way to walk straight there. */
+#bays { display: flex; flex-direction: column; padding-bottom: 20px; }
+.sign { margin: 4px 0 6px; padding: 12px 14px 14px; border-radius: 20px; background: var(--ink); color: #fff; }
+.signHead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 9px; }
+.signHead b { font-size: 12.5px; font-weight: 700; color: #b2b2bb; }
+.signToggle { padding: 3px 11px; background: #ffffff1c; color: #fff; font-size: 12px; font-weight: 700; }
+.signToggle:hover { background: #ffffff33; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips.tight { max-height: 62px; overflow: hidden; }
+.chip { height: 28px; padding: 0 13px; background: #ffffff1c; color: #fff; font-size: 12.5px; font-weight: 650; }
+.chip:hover { background: var(--lime); color: var(--ink); }
+
+/* A bay: a label on the shelf edge, then what stands on the shelf. */
+.bay { margin-bottom: 14px; scroll-margin-top: calc(var(--titleH, 64px) + 4px); }
+.bayHead { position: sticky; top: var(--titleH, 64px); z-index: 2; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0 8px; background: #fff; }
+.bayHead h2 { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 20px; line-height: 1.2; font-weight: 800; font-stretch: 88%; letter-spacing: -0.01em; }
+.bayHead h2::before { content: ''; flex: none; width: 6px; height: 18px; border-radius: 3px; background: var(--store, var(--ink)); }
+.bayName { display: block; max-width: 100%; overflow: hidden; text-align: left; white-space: nowrap; text-overflow: ellipsis; border-radius: 6px; }
+.bayName:hover { text-decoration: underline; text-underline-offset: 4px; }
+.bayName:active:not(:disabled) { transform: none; }
+.bayHead .count { flex: none; }
+.bayHead .seeAll { margin-left: auto; }
+.bayHead .arrows { margin-left: 0; }
+.bayBody { min-height: 280px; }
+.bay .strip { background: linear-gradient(to bottom, transparent 0 148px, #1d1d23 148px 151px, rgb(16 16 20 / 9%) 151px, transparent 165px); }
+.bay .tile { min-height: 270px; }
+.bay .tile .shot .peek { --py: 0px; }
+.bay .peek img { object-position: bottom; }
+.bay .tile .meta { margin: 0; }
+.tile.gone .peek img { opacity: 0.35; filter: grayscale(1); }
+/* The last thing on a shelf row: the way into the rest of it. */
+.moreCard { flex: none; width: 138px; height: 148px; align-self: flex-start; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; padding: 12px; border-radius: 18px; background: var(--soft); text-align: center; }
+.moreCard b { font-size: 16px; font-weight: 800; }
+.moreCard span { max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; color: var(--muted); }
+.moreCard .ic { width: 18px; height: 18px; stroke-width: 2.2; }
+.moreCard:hover { background: var(--ink); color: #fff; }
+.moreCard:hover span { color: #ffffffb3; }
+.bayWaiting { display: flex; gap: 18px; overflow: hidden; }
+.bayWaiting div { flex: none; width: 166px; height: 262px; border-radius: 18px; background: var(--soft); }
+.bayTitleShape { display: block; width: 190px; height: 24px; margin: 6px 0; border-radius: 999px; background: var(--soft); }
+.bayFail { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px 0; }
+.bayFoot { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 0; text-align: center; }
+.bayFoot:empty { display: none; }
+.bayFoot h2 { font-size: 22px; font-weight: 800; font-stretch: 90%; }
+
+/* The aisle list on the left says what each part is. */
+.railLabel { padding: 14px 16px 4px; margin-top: 8px; border-top: 1px solid var(--line); font-size: 11px; font-weight: 750; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.foldLeft .railLabel { height: 1px; margin: 8px 10px; padding: 0; overflow: hidden; font-size: 0; }

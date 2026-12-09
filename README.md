@@ -42,7 +42,7 @@ Version 1.0.0 has no updater, so move from it to a later version by hand.
 
 ### Nightly builds
 
-Turn on **Settings → Nightly builds** (1.2.1 or later) to get changes before they
+Turn on **Settings → Try new versions early (Nightly)** (1.2.1 or later) to get changes before they
 are released. Every change pushed to `main` is built by the
 [Nightly workflow](.github/workflows/nightly.yml) and published as a GitHub
 *pre-release*, which GCC ignores unless Nightly is on. The last five are kept.
@@ -50,13 +50,15 @@ Turning it off again keeps the build you have until a newer release is out.
 
 ## What it does
 
-- **Home:** your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley and deals by aisle, then a feed that carries on as you scroll: one shelf of the store after another, with collections of specials in between.
-- **Browse** aisles, specials and search results at the store you choose, sorted by price, unit price or protein per dollar.
+- **Home:** a button for every aisle, your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley and deals by aisle, then a feed that carries on as you scroll: one shelf of the store after another, with collections of specials in between.
+- **Browse** the store the way you would walk it. A department opens as its aisles and an aisle as its shelves, each one a labelled row of like products with the size and price per kg or litre, so *Dried Pasta* is all pasta. A sign at the top lists what is down the aisle. Sorting applies within each shelf, not across the whole department. At New World, Specials are grouped by department too.
+- **Lists:** a single shelf, search results and your usuals are lists, sorted by price, price per kg or litre, or protein per dollar.
 - **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley.
 - **Check out** on the store's own page. GCC never places an order itself.
 - **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
-- **Settings** (bottom left): store locations, side panels, data export and updates.
+- **Membership cards:** some prices only apply with Clubcard (New World) or an Everyday Rewards card (Woolworths). If you have no card, switch it off in **Settings → Membership cards** and GCC shows only the prices anyone pays, everywhere: shelves, specials, the trolley estimate and price history. Rewards are hidden too.
+- **Settings** (bottom left): store locations, membership cards, layout, data export and updates.
 - **Data & export** (in Settings): download a store's product list as CSV or JSON.
 
 ### Saving money
@@ -90,7 +92,11 @@ Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to sear
 - Dietary filters rely on New World's own tags, which many suitable products (especially fresh food) lack. **For allergies, read the label.**
 - Not every product has a protein figure; fresh meat usually has none.
 - The Woolworths side of multibuys, swaps and protein sorting has not been tried against the live site.
+- **Without a card, Specials is short.** Neither store can leave member-only specials out, so GCC reads several pages and drops them, and at New World nearly every discount needs a Clubcard. The count there is "at least", not a total. GCC's reading of Woolworths prices without a card (the regular price is taken to be the one shown struck through) has only been tried against a stand-in, as the site was down.
+- Without a card, "Lowest price" at New World sorts the items loaded so far, because the store sorts by its card prices.
+- The card setting changes what GCC shows. Signed in, the store still prices your account trolley itself.
 - A Woolworths account trolley is priced for the pickup or delivery choice on the account, which you change on Woolworths' pages.
+- Woolworths' aisles are not split into shelves (GCC only reads its departments and aisles), so a Woolworths department opens as aisles but an aisle is one list, and its Specials are one list.
 - Finding a product at the other store is a guess unless the barcode matches.
 - New World Club+ points are not shown.
 

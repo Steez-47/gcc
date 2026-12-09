@@ -19,6 +19,7 @@ const CALLS = [
   'homeFeed',
   'setRetailer',
   'setStore',
+  'setCard',
   'stores',
   'categories',
   'list',

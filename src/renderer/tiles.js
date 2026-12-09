@@ -1,0 +1,33 @@
+// The product tile used wherever products sit in a row: photo, price, name.
+// No box around it, so rows of them read as things standing on a shelf.
+
+import { dealText, percentOff as off } from '../core/pricing.js';
+import { flagFor, metaFor } from './dialogs.js';
+import { dollars, el, picture, price } from './ui.js';
+
+export const badgeFor = (product) => (product.multibuy ? dealText(product.multibuy) : off(product) ? `−${off(product)}%` : '');
+
+export function createTiles({ trolley, openDetail }) {
+  /** The photo as a button that opens the product. */
+  const open = (product, ...children) => el('button', { class: 'peek', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}`, title: product.name }, ...children);
+
+  /**
+   * `badge` is the corner label. `meta` adds the size and price per kg or litre,
+   * which is what tells two similar products apart.
+   */
+  function tile(product, badge = badgeFor(product), { meta = false } = {}) {
+    // A multibuy badge already says the deal, so only the card is left to say.
+    const flag = product.multibuy ? (product.memberOnly ? flagFor({ ...product, multibuy: null }) : '') : product.memberOnly || product.promo ? flagFor(product) : '';
+    return el(
+      'article',
+      { class: `tile ${product.inStock === false ? 'gone' : ''}` },
+      el('div', { class: 'shot' }, open(product, picture(product.image)), badge && el('em', {}, badge), trolley.control(product)),
+      el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : ''), product.wasCents && el('s', {}, dollars(product.wasCents))),
+      el('button', { class: 'title', onclick: () => openDetail(product), title: product.name }, product.name),
+      meta && el('div', { class: 'meta ell', title: metaFor(product) }, metaFor(product)),
+      flag && el('span', { class: 'flag' }, flag),
+    );
+  }
+
+  return { tile, open };
+}
