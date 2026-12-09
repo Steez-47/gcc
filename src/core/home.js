@@ -3,7 +3,7 @@
 
 import { COLLECTIONS, pickForFeed, planFeed } from './feed.js';
 import { savingCents } from './pricing.js';
-import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickPair, rankDeals, runningLow } from './recommend.js';
+import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickEssentials, pickPair, rankDeals, runningLow } from './recommend.js';
 
 const FRESH_FOR = 15 * 60000;
 const CACHE_LIMIT = 64;
@@ -51,12 +51,21 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       return { total: pages[0].total, capped: Boolean(pages[0].capped), products };
     });
 
+  /** The first page of everything the store sells, which it puts best sellers at the top of. */
+  const popular = (retailer) =>
+    remember(`popular:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}:${cardOf(retailer)}`, async () => (await adapters[retailer].list({ diet: dietOf(retailer) })).products);
+
   async function feedFor(retailer) {
     const key = `${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`;
     if (!feeds.has(key)) {
-      const tree = await remember(`tree:${retailer}:${storeOf(retailer)}`, () => adapters[retailer].categories());
+      const [tree, best] = await Promise.all([
+        remember(`tree:${retailer}:${storeOf(retailer)}`, () => adapters[retailer].categories()),
+        // Only the order depends on this, so the feed carries on without it.
+        popular(retailer).catch((error) => (console.warn(`No best sellers to order the feed by: ${error.message}`), [])),
+      ]);
       const bought = [...trolley.history(retailer).map((entry) => entry.product), ...(await inTrolley(retailer))];
-      const plan = planFeed(tree, { familiar: new Set(bought.map((product) => product.subcategory).filter(Boolean)), random });
+      const shelves = (products) => new Set(products.map((product) => product.subcategory).filter(Boolean));
+      const plan = planFeed(tree, { familiar: shelves(bought), popular: shelves(pickEssentials(best, { count: 40 })), random });
       // Two requests can get here together; both must see the same order.
       if (!feeds.has(key)) feeds.set(key, { plan, claimed: new Map() });
     }
@@ -84,6 +93,16 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     async deals(retailer) {
       const { total, capped, products } = await specials(retailer);
       return { total, capped, top: rankDeals(products), aisles: aisleDeals(products) };
+    },
+
+    /** Basics to start a shop with, leaving out what the shopper already buys. */
+    async essentials(retailer) {
+      // The specials are asked for at the same time, and are on screen above these.
+      const [best, shown] = await Promise.all([
+        popular(retailer),
+        specials(retailer).then(({ products }) => rankDeals(products), () => []),
+      ]);
+      return pickEssentials(best, { have: trolley.history(retailer).map((entry) => entry.product), shown });
     },
 
     /** The next few sections from `cursor`. `next` is null at the very end. */

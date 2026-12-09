@@ -522,20 +522,25 @@ button.brand:active:not(:disabled) { transform: none; }
 .band { scroll-margin-top: 14px; }
 
 /* a way into every department from the first page */
-.shopAisles { display: flex; flex-direction: column; gap: 12px; margin-top: -8px; }
+.shopAisles { display: flex; flex-direction: column; gap: 12px; }
 .shopAisles .pills { display: flex; flex-wrap: wrap; gap: 8px; }
 .shopAisles .pills button { display: flex; align-items: center; gap: 8px; padding: 9px 15px; background: var(--soft); font-weight: 650; font-size: 13px; }
 .shopAisles .pills button:hover { background: var(--ink); color: #fff; }
 .shopAisles .ic { width: 16px; height: 16px; }
 .usualSlot { min-width: 0; display: flex; }
-.usual { flex: 1; min-width: 0; min-height: 218px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 20px 22px; border-radius: 24px; background: var(--store); color: #fff; }
+.usual { flex: 1; min-width: 0; min-height: 190px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 18px 22px; border-radius: 24px; background: var(--store); color: #fff; }
 .usual > b { font-size: 24px; font-weight: 800; font-stretch: 85%; }
 .usual p { font-size: 13px; opacity: 0.88; }
-.faces { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 12px; padding: 0 3px 3px 0; }
+.faces { display: flex; flex-wrap: wrap; gap: 7px; max-width: 100%; margin: 8px 0 12px; padding: 0 3px 3px 0; }
 .face { position: relative; width: 56px; height: 56px; padding: 9px; border-radius: 50%; background: #fff; }
 .face img { width: 100%; height: 100%; }
 .face:hover { transform: translateY(-3px); }
 .face.out { opacity: 0.35; filter: grayscale(1); }
+.face.named { display: flex; align-items: center; gap: 10px; width: auto; max-width: min(100%, 320px); padding: 6px 18px 6px 10px; border-radius: 999px; color: var(--ink); text-align: left; }
+.face.named img { flex: none; width: 42px; height: 42px; }
+.face.named .words { display: flex; flex-direction: column; min-width: 0; }
+.face.named b { font-size: 13px; font-weight: 700; }
+.face.named small { font-size: 12px; color: var(--muted); }
 .face.in::after { content: '✓'; position: absolute; right: -2px; bottom: -2px; width: 19px; height: 19px; border-radius: 50%; background: var(--lime); color: var(--ink); font-size: 12px; font-weight: 800; line-height: 19px; }
 .light { min-height: 42px; padding: 0 22px; margin-top: auto; background: #fff; color: var(--ink); font-weight: 750; }
 .light:hover:not(:disabled) { background: var(--lime); }
@@ -597,6 +602,24 @@ button.brand:active:not(:disabled) { transform: none; }
 .quad .tile:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
 .quad .tile .shot { height: 112px; margin-bottom: 6px; }
 
+/* only a few specials: side by side, each holding its own */
+.dealCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.dealCard:only-child { max-width: 720px; }
+.dealCard { position: relative; display: grid; grid-template-columns: minmax(120px, 38%) minmax(0, 1fr); overflow: hidden; border: 2px solid var(--ink); border-radius: 22px; background: var(--ink); color: #fff; }
+.dealCard .shot { min-width: 0; padding: 14px; border-radius: 20px 0 0 20px; background: #fff; }
+.dealCard .peek { --px: 0px; --py: 0px; min-height: 160px; }
+.dealCard .words { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 14px 18px; }
+.dealCard strong { font-size: 40px; line-height: 0.95; font-weight: 900; font-stretch: 65%; color: var(--lime); white-space: nowrap; }
+.dealCard .title { max-width: 100%; margin-top: 4px; font-size: 15px; }
+.dealCard p { max-width: 100%; font-size: 12px; color: #b9b9c2; }
+#home .dealCard .cost { margin-top: 8px; }
+.dealCard .price { font-size: 30px; }
+#home .dealCard s { color: #b9b9c2; }
+.dealCard .keep { color: var(--lime); font-weight: 700; }
+.dealCard .act { top: auto; right: 14px; bottom: 14px; }
+.dealCard .act .plus { background: #fff; color: var(--ink); }
+.dealCard .act .plus:hover:not(:disabled) { background: var(--lime); }
+
 /* goes with your trolley */
 .pairing { width: 190px; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 22px; background: linear-gradient(var(--soft) 0 58px, #fff 58px); box-shadow: inset 0 0 0 1px var(--line); }
 .because { height: 34px; font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -607,6 +630,10 @@ button.brand:active:not(:disabled) { transform: none; }
 .pantry .tile { width: auto; }
 .pantry .tile .shot { height: 116px; }
 .pantry .tile .price { font-size: 23px; }
+
+/* everyday essentials: the same two shelves, with a little more room each */
+.pantry.staples { grid-auto-columns: 158px; }
+.staples .tile .shot { height: 128px; }
 
 /* deals by aisle */
 .aisleGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -624,6 +651,8 @@ button.brand:active:not(:disabled) { transform: none; }
 
 .skeleton { animation: pulse 1s ease-in-out infinite alternate; }
 .spreadShape { height: 460px; border-radius: 26px; background: var(--soft); }
+.dealsShape { height: 192px; border-radius: 22px; background: var(--soft); }
+.staplesShape { height: 430px; border-radius: 22px; background: var(--soft); }
 .problems:empty { display: none; }
 
 /* the feed */

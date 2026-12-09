@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { normalizeOrderLines, orderDate } from '../src/core/accounts.js';
-import { aisleDeals, pairIdeas, pickPair, rankDeals, runningLow } from '../src/core/recommend.js';
+import { aisleDeals, pairIdeas, pickEssentials, pickPair, rankDeals, runningLow } from '../src/core/recommend.js';
 import { createService } from '../src/core/service.js';
 import { normalizeSummary } from '../src/core/woolworths.js';
 
@@ -38,6 +38,30 @@ test('trolley pairings skip what is already there', () => {
   assert.deepEqual(pairIdeas(trolley).map((idea) => idea.term), ['jam', 'pasta sauce']);
   const results = [deal('Tomato Pasta Sauce', 300, null), deal('Basil Pasta Sauce', 200, 400), deal('Pesto', 100, 500)];
   assert.equal(pickPair(results, 'pasta sauce', new Set()).id, 'Basil Pasta Sauce');
+});
+
+test('essentials are one of each kind, without what is already bought or on screen', () => {
+  const on = (id, subcategory, extra = {}) => deal(id, 300, null, { subcategory, ...extra });
+  const best = [on('bananas', 'Bananas'), on('blue milk', 'Milk'), on('lite milk', 'Milk'), on('New World Shopping Bag', 'Bags'), on('tea bags', 'Tea'), on('lager', 'Lager', { category: 'Beer' }), on('bread', 'Bread'), on('corn', 'Corn'), on('eggs', 'Eggs')];
+  assert.deepEqual(pickEssentials(best).map((p) => p.id), ['bananas', 'blue milk', 'tea bags', 'bread', 'corn', 'eggs']);
+  // Buying one milk covers milk; a special on screen only rules out that product.
+  assert.deepEqual(pickEssentials(best, { have: [on('other milk', 'Milk')], shown: [on('corn', 'Corn')] }).map((p) => p.id), ['bananas', 'tea bags', 'bread', 'eggs']);
+  // Without shelves a department only gets so many.
+  const flat = Array.from({ length: 6 }, (_, i) => deal(`fruit ${i}`, 300, null, { category: 'Fruit' }));
+  assert.equal(pickEssentials(flat).length, 4);
+});
+
+test('the home page offers the store’s best sellers that the shopper has not bought', async () => {
+  const shelf = (id, extra = {}) => deal(id, 300, null, { subcategory: id, perKg: false, qtyMin: 1, ...extra });
+  const best = [shelf('milk'), shelf('bread'), shelf('eggs'), shelf('jam')];
+  const adapter = {
+    setStore() {},
+    list: async ({ specials }) => ({ total: 1, products: specials ? [{ ...best[3], priceCents: 150, wasCents: 300 }] : best }),
+  };
+  const directory = await mkdtemp(path.join(tmpdir(), 'gcc-basics-'));
+  const service = await createService(directory, { adapters: { woolworths: adapter, newworld: adapter } });
+  await service.setQuantity('newworld', best[1], 1);
+  assert.deepEqual((await service.homeEssentials('newworld')).map((p) => p.id), ['milk', 'eggs']);
 });
 
 test('purchase history shapes from both stores are read', () => {

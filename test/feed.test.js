@@ -30,6 +30,13 @@ test('the feed mixes departments, leads with a familiar shelf and holds every sh
   assert.equal(plan.filter((entry) => entry.kind === 'collection').length, 4);
 });
 
+test('the shelves a store sells most from come before the rest', () => {
+  const popular = new Set(['Aftershave', 'Popcorn']);
+  const shelves = planFeed(TREE, { popular, random: () => 0.5 }).filter((entry) => entry.kind === 'shelf');
+  assert.deepEqual(new Set(shelves.slice(0, 2).map((s) => s.title)), popular);
+  assert.equal(new Set(shelves.map((s) => s.title)).size, 8);
+});
+
 test('the feed arrives in batches without repeats, and a failure can be asked again', async () => {
   const goods = (prefix, count) => Array.from({ length: count }, (_, i) => ({ id: `${prefix}-${i}`, name: `${prefix} ${i}`, priceCents: 400, wasCents: null }));
   let broken = true;

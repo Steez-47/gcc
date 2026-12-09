@@ -98,6 +98,7 @@ const home = createHome({
   rewards,
   openDetail: (product) => openDetail(product),
   go: (section) => go(section),
+  openList: () => tools.shoppingList(),
   openWatches: () => tools.watches(),
   shopAt: (retailer) => switchRetailer(retailer),
   reload: () => enter(state.retailer),

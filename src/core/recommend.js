@@ -46,6 +46,36 @@ export function rankDeals(products, { count = 13 } = {}) {
   return picked;
 }
 
+// Sells in great numbers, but nobody thinks of it as part of the shop.
+const NOT_AN_ESSENTIAL = /\b(shopping|carry|reusable) bags?\b|\bgift ?cards?\b/i;
+
+/**
+ * The basics, from a store's best sellers: one of each kind, so it reads as milk,
+ * bread and bananas rather than six kinds of milk. `have` is what the shopper
+ * already buys, which they need no reminding of; `shown` is already on screen.
+ */
+export function pickEssentials(products, { count = 20, have = [], shown = [] } = {}) {
+  const ids = new Set([...have, ...shown].map((product) => product.id));
+  const kinds = new Set(have.map((product) => product.subcategory).filter(Boolean));
+  const departments = new Map();
+  const picked = [];
+  for (const product of products) {
+    if (picked.length >= count) break;
+    const kind = product.subcategory;
+    if (ids.has(product.id) || kinds.has(kind) || !canSuggest(product) || NOT_AN_ESSENTIAL.test(product.name)) continue;
+    if (kind) kinds.add(kind);
+    else {
+      // Woolworths does not say which shelf, so a department only gets so many.
+      const taken = departments.get(product.category) ?? 0;
+      if (taken >= 4) continue;
+      departments.set(product.category, taken + 1);
+    }
+    ids.add(product.id);
+    picked.push(product);
+  }
+  return picked;
+}
+
 /** For each aisle with deals: how deep they go, and a face for the tile. */
 export function aisleDeals(products, { count = 8 } = {}) {
   const aisles = new Map();
