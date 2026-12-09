@@ -148,6 +148,9 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
   let wantedStore = null;
   let applying = null;
   let card = true; // whether the shopper has an Everyday Rewards card
+  let storesPromise = null;
+  let shellCache = null;
+  let categoriesPromise = null;
 
   const call = (path, options = {}) =>
     client.request(`${API}${path}`, {
@@ -159,7 +162,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
   // a cookie session and re-applied if that session is replaced.
   async function applyStore() {
     if (!wantedStore) return;
-    if (!client.cookie('XSRF-TOKEN')) await call('/shell');
+    if (!client.cookie('XSRF-TOKEN')) shellCache = await call('/shell');
     const token = client.cookie('XSRF-TOKEN');
     await call('/fulfilment/my/pickup-addresses', {
       method: 'PUT',
@@ -235,53 +238,81 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
     setStore(id) {
       wantedStore = id || null;
       applying = null;
+      shellCache = null;
+      categoriesPromise = null;
       client.clearCookies();
     },
 
     async stores() {
-      const data = await call('/addresses/pickup-addresses');
-      const byId = new Map();
-      for (const area of data.storeAreas ?? []) {
-        for (const store of area.storeAddresses ?? []) {
-          const name = store.name.trim();
-          byId.set(String(store.id), {
-            id: String(store.id),
-            name: /^woolworths/i.test(name) ? name : `Woolworths ${name}`,
-            address: store.address.split(',')[0].trim(),
+      if (!storesPromise) {
+        storesPromise = call('/addresses/pickup-addresses')
+          .then((data) => {
+            const byId = new Map();
+            for (const area of data.storeAreas ?? []) {
+              for (const store of area.storeAddresses ?? []) {
+                const name = store.name.trim();
+                byId.set(String(store.id), {
+                  id: String(store.id),
+                  name: /^woolworths/i.test(name) ? name : `Woolworths ${name}`,
+                  address: store.address.split(',')[0].trim(),
+                });
+              }
+            }
+            return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+          })
+          .catch((error) => {
+            storesPromise = null;
+            throw error;
           });
-        }
       }
-      return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+      return storesPromise;
     },
 
     /** [{ name, value, children: [{ name, value }] }] */
     async categories() {
-      await ensureStore();
-      const shell = await call('/shell');
-      const nav = (shell.mainNavs ?? []).find((entry) => entry.label === 'Browse');
-      const departments = nav?.navigationItems?.find((entry) => entry.label === 'Department')?.items ?? [];
-      return departments.map((department) => ({
-        name: department.label,
-        value: department.url.split('/').pop(),
-        children: (department.dasFacets ?? []).map((aisle) => ({ name: aisle.name, value: slugify(aisle.name) })),
-      }));
+      if (!categoriesPromise) {
+        categoriesPromise = (async () => {
+          await ensureStore();
+          const shell = shellCache ?? (await call('/shell'));
+          shellCache = null;
+          const nav = (shell.mainNavs ?? []).find((entry) => entry.label === 'Browse');
+          const departments = nav?.navigationItems?.find((entry) => entry.label === 'Department')?.items ?? [];
+          return departments.map((department) => ({
+            name: department.label,
+            value: department.url.split('/').pop(),
+            children: (department.dasFacets ?? []).map((aisle) => ({ name: aisle.name, value: slugify(aisle.name) })),
+          }));
+        })().catch((error) => {
+          categoriesPromise = null;
+          throw error;
+        });
+      }
+      return categoriesPromise;
     },
 
     /** Current price and details for known products, in the selected store. */
     async lookup(skus) {
+      if (!skus.length) return [];
       await ensureStore();
       const found = [];
       let failure = null;
-      for (const sku of skus) {
-        try {
-          const data = await call(`/products/${encodeURIComponent(sku)}`);
-          if (data.sku) found.push(normalizeProduct({ ...data, barcode: normalizeDetail(data).barcode, images: data.images?.[0], departments: [] }, { card }));
-        } catch (error) {
-          // One delisted product must not hide the prices of the rest.
-          if (!(error instanceof HttpError && error.status === 404)) failure = error;
-          if (failure && !found.length) break;
+      let aborted = false;
+      const concurrency = 4;
+      let cursor = 0;
+      const worker = async () => {
+        while (!aborted && cursor < skus.length) {
+          const sku = skus[cursor++];
+          try {
+            const data = await call(`/products/${encodeURIComponent(sku)}`);
+            if (data.sku) found.push(normalizeProduct({ ...data, barcode: normalizeDetail(data).barcode, images: data.images?.[0], departments: [] }, { card }));
+          } catch (error) {
+            // One delisted product must not hide the prices of the rest.
+            if (!(error instanceof HttpError && error.status === 404)) failure = error;
+            if (failure && !found.length) aborted = true;
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, skus.length) }, worker));
       if (failure && !found.length) throw failure;
       return found;
     },

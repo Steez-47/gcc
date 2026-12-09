@@ -6,6 +6,7 @@ import { savingCents } from './pricing.js';
 import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickPair, rankDeals, runningLow } from './recommend.js';
 
 const FRESH_FOR = 15 * 60000;
+const CACHE_LIMIT = 64;
 const SPECIAL_PAGES = { woolworths: [{ page: 1, size: 120 }, { page: 2, size: 120 }], newworld: [{ page: 1 }, { page: 2 }, { page: 3 }, { page: 4 }] };
 const LOOKUPS = 24; // saved products repriced per visit
 const FEED_BATCH = 4; // sections handed over at a time
@@ -18,10 +19,19 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
   /** Remembers an answer for a while; a failure is not remembered. */
   function remember(key, work) {
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < FRESH_FOR) return hit.value;
+    if (hit && Date.now() - hit.at < FRESH_FOR) {
+      cache.delete(key);
+      cache.set(key, hit);
+      return hit.value;
+    }
     const value = work();
-    cache.set(key, { at: Date.now(), value });
-    value.catch(() => cache.delete(key));
+    const record = { at: Date.now(), value };
+    cache.delete(key);
+    cache.set(key, record);
+    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
+    value.catch(() => {
+      if (cache.get(key) === record) cache.delete(key);
+    });
     return value;
   }
 
@@ -153,20 +163,27 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
 
     async pairs(retailer) {
       const products = await inTrolley(retailer);
+      const ideas = pairIdeas(products);
+      if (!ideas.length) return [];
+      const diet = dietOf(retailer);
+      const store = storeOf(retailer);
+      // Fetch all pairing searches in parallel instead of serially.
+      const results = await Promise.allSettled(
+        ideas.map((idea) => remember(`search:${retailer}:${store}:${diet}:${idea.term}`, () => adapters[retailer].list({ query: idea.term, diet }))),
+      );
       const taken = new Set(products.map((product) => product.id));
       const found = [];
-      for (const idea of pairIdeas(products)) {
-        try {
-          const diet = dietOf(retailer);
-          const result = await remember(`search:${retailer}:${storeOf(retailer)}:${diet}:${idea.term}`, () => adapters[retailer].list({ query: idea.term, diet }));
-          const product = pickPair(result.products, idea.term, taken);
-          if (!product) continue;
-          taken.add(product.id);
-          found.push({ because: idea.because.name, product });
-        } catch (error) {
-          console.warn(`No ideas for ${idea.term}: ${error.message}`);
+      results.forEach((result, index) => {
+        const idea = ideas[index];
+        if (result.status === 'rejected') {
+          console.warn(`No ideas for ${idea.term}: ${result.reason.message}`);
+          return;
         }
-      }
+        const product = pickPair(result.value.products, idea.term, taken);
+        if (!product) return;
+        taken.add(product.id);
+        found.push({ because: idea.because.name, product });
+      });
       return found;
     },
   };

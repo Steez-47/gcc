@@ -164,15 +164,27 @@ export function createNewWorld({ client = createClient() } = {}) {
   const { call } = createNewWorldApi(client);
   let storeId = DEFAULT_STORE;
   let storeCache = null;
+  let storePromise = null;
+  let sortedStoresCache = null;
+  const categoryCache = new Map(); // storeId -> Promise<tree>
   let card = true; // whether the shopper has a Clubcard
   const normalize = (item) => normalizeProduct(item, { card });
 
   async function allStores() {
-    if (!storeCache) {
-      const data = await call('/store');
-      storeCache = (data.stores ?? data).filter((store) => store.banner === 'MNW');
+    if (storeCache) return storeCache;
+    if (!storePromise) {
+      storePromise = call('/store')
+        .then((data) => {
+          storeCache = (data.stores ?? data).filter((store) => store.banner === 'MNW');
+          sortedStoresCache = null;
+          return storeCache;
+        })
+        .catch((error) => {
+          storePromise = null;
+          throw error;
+        });
     }
-    return storeCache;
+    return storePromise;
   }
 
   async function currentStore() {
@@ -246,23 +258,37 @@ export function createNewWorld({ client = createClient() } = {}) {
     },
 
     async stores() {
-      return (await allStores())
-        .map((store) => ({ id: store.id, name: store.name, address: store.address }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+      const list = await allStores();
+      if (!sortedStoresCache) {
+        sortedStoresCache = list
+          .map((store) => ({ id: store.id, name: store.name, address: store.address }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+      }
+      return sortedStoresCache;
     },
 
     async categories() {
       const store = await currentStore();
-      const tree = await call(`/store/${store.id}/categories`);
-      return tree.map((department) => ({
-        name: department.name,
-        value: department.name,
-        children: (department.children ?? []).map((aisle) => ({
-          name: aisle.name,
-          value: aisle.name,
-          shelves: (aisle.children ?? []).map((shelf) => shelf.name),
-        })),
-      }));
+      if (!categoryCache.has(store.id)) {
+        const promise = call(`/store/${store.id}/categories`)
+          .then((tree) =>
+            tree.map((department) => ({
+              name: department.name,
+              value: department.name,
+              children: (department.children ?? []).map((aisle) => ({
+                name: aisle.name,
+                value: aisle.name,
+                shelves: (aisle.children ?? []).map((shelf) => shelf.name),
+              })),
+            })),
+          )
+          .catch((error) => {
+            categoryCache.delete(store.id);
+            throw error;
+          });
+        categoryCache.set(store.id, promise);
+      }
+      return categoryCache.get(store.id);
     },
 
     /** Current price and details for known products, in the selected store. */

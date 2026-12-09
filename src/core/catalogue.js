@@ -21,29 +21,65 @@ export function toCsv(products) {
 }
 
 export function createCatalogueStore(directory) {
-  const cache = new Map();
+  // Cache only tiny metadata in RAM; never pin 20,000+ products in memory after status checks.
+  const metaCache = new Map();
   const file = (retailer) => path.join(directory, `catalogue-${retailer}.json`);
+  const metaFile = (retailer) => path.join(directory, `catalogue-${retailer}.meta.json`);
+
+  const summarize = (catalogue) =>
+    catalogue
+      ? {
+          count: catalogue.products?.length ?? 0,
+          downloadedAt: catalogue.downloadedAt ?? null,
+          storeId: catalogue.storeId ?? null,
+          store: catalogue.store ?? null,
+          warnings: catalogue.warnings ?? [],
+        }
+      : null;
 
   async function load(retailer) {
-    if (!cache.has(retailer)) {
-      try {
-        cache.set(retailer, JSON.parse(await readFile(file(retailer), 'utf8')));
-      } catch (error) {
-        if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable catalogue for ${retailer}: ${error.message}`);
-        cache.set(retailer, null);
-      }
+    try {
+      return JSON.parse(await readFile(file(retailer), 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable catalogue for ${retailer}: ${error.message}`);
+      return null;
     }
-    return cache.get(retailer);
+  }
+
+  async function status(retailer) {
+    if (metaCache.has(retailer)) return metaCache.get(retailer);
+    try {
+      const meta = JSON.parse(await readFile(metaFile(retailer), 'utf8'));
+      metaCache.set(retailer, meta);
+      return meta;
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable catalogue meta for ${retailer}: ${error.message}`);
+    }
+    const full = await load(retailer);
+    const meta = summarize(full);
+    metaCache.set(retailer, meta);
+    if (meta) {
+      // Backfill tiny sidecar so future status checks never parse the giant catalogue JSON.
+      writeFile(`${metaFile(retailer)}.tmp`, JSON.stringify(meta))
+        .then(() => rename(`${metaFile(retailer)}.tmp`, metaFile(retailer)))
+        .catch(() => {});
+    }
+    return meta;
   }
 
   return {
     load,
+    status,
     async save(retailer, catalogue) {
       await mkdir(directory, { recursive: true });
       const temp = `${file(retailer)}.tmp`;
       await writeFile(temp, JSON.stringify(catalogue));
       await rename(temp, file(retailer));
-      cache.set(retailer, catalogue);
+      const meta = summarize(catalogue);
+      const tempMeta = `${metaFile(retailer)}.tmp`;
+      await writeFile(tempMeta, JSON.stringify(meta));
+      await rename(tempMeta, metaFile(retailer));
+      metaCache.set(retailer, meta);
     },
     async products(retailers) {
       const all = await Promise.all(retailers.map(load));

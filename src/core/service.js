@@ -27,6 +27,53 @@ const signedOutAccount = { status: async () => ({ signedIn: false, name: null })
 
 const SWAP_LINES = 30;
 const PROTEIN_BATCH = 60;
+const LIST_CACHE_MAX = 120;
+const LIST_CACHE_TTL_MS = 3 * 60000;
+const DETAIL_CACHE_MAX = 100;
+const DETAIL_CACHE_TTL_MS = 5 * 60000;
+
+/** Bounded LRU + TTL cache that deduplicates in-flight promises and evicts rejections. */
+function createLruCache(max, ttlMs) {
+  const entries = new Map();
+  return {
+    get(key, compute) {
+      const now = Date.now();
+      const hit = entries.get(key);
+      if (hit && now - hit.at < ttlMs) {
+        // Refresh recency order
+        entries.delete(key);
+        entries.set(key, hit);
+        return hit.promise;
+      }
+      const promise = Promise.resolve().then(compute);
+      const record = { at: now, promise };
+      entries.delete(key);
+      entries.set(key, record);
+      if (entries.size > max) entries.delete(entries.keys().next().value);
+      promise.catch(() => {
+        if (entries.get(key) === record) entries.delete(key);
+      });
+      return promise;
+    },
+    clearPrefix(prefix) {
+      for (const key of entries.keys()) if (key.startsWith(prefix)) entries.delete(key);
+    },
+  };
+}
+
+/** Runs `fn` over `items` with bounded concurrency, preserving item order. */
+async function mapConcurrent(items, limit, fn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const index = cursor++;
+      results[index] = await fn(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 export async function createService(
   dataDirectory,
@@ -39,22 +86,35 @@ export async function createService(
   const settingsFile = path.join(dataDirectory, 'settings.json');
   const catalogues = createCatalogueStore(dataDirectory);
   const downloads = new Map();
+  const listCache = createLruCache(LIST_CACHE_MAX, LIST_CACHE_TTL_MS);
+  const detailCache = createLruCache(DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS);
   // `retailer` stays null until the shopper has picked where to shop.
   let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, cards: { woolworths: true, newworld: true }, budgetCents: null, diet: [], nightly: false };
 
-  try {
-    const saved = JSON.parse(await readFile(settingsFile, 'utf8'));
-    settings = { ...settings, ...saved, stores: { ...settings.stores, ...saved.stores }, cards: { ...settings.cards, ...saved.cards } };
-  } catch (error) {
-    if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable settings: ${error.message}`);
-  }
-
-  const saved = await createSaved(path.join(dataDirectory, 'saved.json'));
+  let saved;
   let trolley = null;
-  const history = await createPriceHistory(path.join(dataDirectory, 'prices.json'), {
-    keep: (retailer) => new Set([...saved.ids(retailer), ...(trolley?.ids(retailer) ?? [])]),
-  });
-  const nutritionFile = await jsonFile(path.join(dataDirectory, 'nutrition.json'), { delayMs: 2000 });
+  // Read independent persisted JSON files in parallel to minimize startup latency.
+  const [rawSettings, loadedSaved, history, nutritionFile] = await Promise.all([
+    readFile(settingsFile, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable settings: ${error.message}`);
+      return null;
+    }),
+    createSaved(path.join(dataDirectory, 'saved.json')),
+    createPriceHistory(path.join(dataDirectory, 'prices.json'), {
+      delayMs: 5000,
+      keep: (retailer) => new Set([...(saved?.ids(retailer) ?? []), ...(trolley?.ids(retailer) ?? [])]),
+    }),
+    jsonFile(path.join(dataDirectory, 'nutrition.json'), { delayMs: 5000 }),
+  ]);
+  saved = loadedSaved;
+  if (rawSettings) {
+    try {
+      const parsed = JSON.parse(rawSettings);
+      settings = { ...settings, ...parsed, stores: { ...settings.stores, ...parsed.stores }, cards: { ...settings.cards, ...parsed.cards } };
+    } catch (error) {
+      console.warn(`Ignoring unreadable settings: ${error.message}`);
+    }
+  }
   const nutrition = { woolworths: {}, newworld: {}, ...nutritionFile.data };
 
   const hasCard = (retailer) => settings.cards[retailer] !== false;
@@ -116,14 +176,25 @@ export async function createService(
   const watchList = (retailer) => saved.watches(retailer).map((watch) => ({ ...watch, hit: isHit(watch) }));
   const bundleList = (retailer) => saved.bundles(retailer).map((bundle) => ({ ...bundle, totalCents: totalCents(bundle.items) }));
 
+  const forgetRetailerCache = (retailer) => {
+    listCache.clearPrefix(`${retailer}:`);
+    detailCache.clearPrefix(`${retailer}:`);
+  };
+
+  let settingsDirReady = false;
   async function saveSettings() {
-    await mkdir(dataDirectory, { recursive: true });
+    if (!settingsDirReady) {
+      await mkdir(dataDirectory, { recursive: true });
+      settingsDirReady = true;
+    }
     await writeFile(settingsFile, JSON.stringify(settings, null, 2));
   }
 
   async function useStore(retailer, id) {
     adapter(retailer).setStore(id);
     settings.stores[retailer] = id;
+    forgetRetailerCache(retailer);
+    home.forget(retailer);
     await saveSettings();
     await trolley.refreshPrices(retailer, { force: true }).catch((error) => console.warn(`Could not reprice the trolley: ${error.message}`));
   }
@@ -140,6 +211,7 @@ export async function createService(
       adapter(retailer);
       settings.cards[retailer] = Boolean(on);
       adapters[retailer].setCard?.(Boolean(on));
+      forgetRetailerCache(retailer);
       await saveSettings();
       home.forget(retailer);
       // The trolley keeps the prices it last saw, which were for the other answer.
@@ -277,14 +349,16 @@ export async function createService(
       adapter(retailer);
       await trolley.refreshPrices(retailer).catch((error) => console.warn(`Could not update prices: ${error.message}`));
       const lines = (await trolley.view(retailer)).lines.slice(0, SWAP_LINES);
-      const results = await Promise.allSettled(
-        lines.map(async ({ product, quantity }) => {
+      const results = await mapConcurrent(lines, 5, async ({ product, quantity }) => {
+        try {
           const current = product.shelf ? { ...product, ...product.shelf } : product;
-          if (!current.unitPrice) return null;
+          if (!current.unitPrice) return { status: 'fulfilled', value: null };
           const options = findSwaps({ product: current, quantity }, await adapter(retailer).similar(current, { diet: dietOf(retailer) }));
-          return options.length ? { from: { product: current, quantity }, options } : null;
-        }),
-      );
+          return { status: 'fulfilled', value: options.length ? { from: { product: current, quantity }, options } : null };
+        } catch (reason) {
+          return { status: 'rejected', reason };
+        }
+      });
       const failed = results.filter((result) => result.status === 'rejected');
       if (lines.length && failed.length === lines.length) throw failed[0].reason;
       return {
@@ -316,7 +390,13 @@ export async function createService(
 
       const usuals = trolley.usuals(retailer);
       const usualIds = new Set(usuals.map((product) => product.id));
-      const results = await Promise.allSettled(entries.map((entry) => adapter(retailer).list({ query: entry.query, diet: dietOf(retailer) })));
+      const results = await mapConcurrent(entries, 5, async (entry) => {
+        try {
+          return { status: 'fulfilled', value: await adapter(retailer).list({ query: entry.query, diet: dietOf(retailer) }) };
+        } catch (reason) {
+          return { status: 'rejected', reason };
+        }
+      });
       if (results.every((result) => result.status === 'rejected')) throw results[0].reason;
       const rows = entries.map((entry, index) => {
         const found = results[index].value?.products ?? [];
@@ -396,8 +476,17 @@ export async function createService(
 
     stores: (retailer) => adapter(retailer).stores(),
     categories: (retailer) => adapter(retailer).categories(),
-    list: (retailer, { anyDiet = false, ...options } = {}) => adapter(retailer).list({ ...options, diet: anyDiet ? [] : dietOf(retailer) }),
-    detail: (retailer, id) => adapter(retailer).detail(id),
+    list(retailer, { anyDiet = false, ...options } = {}) {
+      const store = adapter(retailer);
+      const fullOptions = { ...options, diet: anyDiet ? [] : dietOf(retailer) };
+      const key = `${retailer}:${settings.stores[retailer]}:${hasCard(retailer)}:${JSON.stringify(fullOptions)}`;
+      return listCache.get(key, () => store.list(fullOptions));
+    },
+    detail(retailer, id) {
+      const store = adapter(retailer);
+      const key = `${retailer}:${settings.stores[retailer]}:${hasCard(retailer)}:${id}`;
+      return detailCache.get(key, () => store.detail(id));
+    },
     /** Looks for `product` (with `barcode` if known) in the other store. */
     async counterpart(product, barcode) {
       const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
@@ -420,37 +509,42 @@ export async function createService(
         .filter((entry) => entry.sameBarcode || entry.score >= 0.25 || entry.similarity >= 0.4)
         .sort(byConfidence)
         .slice(0, 5);
-      // New World only reveals barcodes one product at a time.
+      // New World only reveals barcodes one product at a time; check candidates concurrently.
       if (barcode && other === 'newworld' && !ranked.some((entry) => entry.sameBarcode)) {
-        for (const entry of ranked.slice(0, 4)) {
-          try {
-            const detail = await adapter(other).detail(entry.product.id);
-            entry.product = { ...entry.product, barcode: detail.barcode };
-            entry.sameBarcode = detail.barcode === barcode;
-          } catch (error) {
-            console.warn(`Barcode check failed for ${entry.product.id}: ${error.message}`);
-          }
-          if (entry.sameBarcode) break;
-        }
+        await Promise.all(
+          ranked.slice(0, 4).map(async (entry) => {
+            try {
+              const detail = await this.detail(other, entry.product.id);
+              entry.product = { ...entry.product, barcode: detail.barcode };
+              entry.sameBarcode = detail.barcode === barcode;
+            } catch (error) {
+              console.warn(`Barcode check failed for ${entry.product.id}: ${error.message}`);
+            }
+          }),
+        );
         ranked.sort(byConfidence);
       }
       return ranked;
     },
 
     async catalogueStatus() {
-      const status = {};
-      for (const retailer of RETAILERS) {
-        const saved = await catalogues.load(retailer);
-        status[retailer] = {
-          running: downloads.has(retailer),
-          count: saved?.products.length ?? 0,
-          downloadedAt: saved?.downloadedAt ?? null,
-          storeId: saved?.storeId ?? null,
-          store: saved?.store ?? null,
-          warnings: saved?.warnings ?? [],
-        };
-      }
-      return status;
+      const entries = await Promise.all(
+        RETAILERS.map(async (retailer) => {
+          const meta = await catalogues.status(retailer);
+          return [
+            retailer,
+            {
+              running: downloads.has(retailer),
+              count: meta?.count ?? 0,
+              downloadedAt: meta?.downloadedAt ?? null,
+              storeId: meta?.storeId ?? null,
+              store: meta?.store ?? null,
+              warnings: meta?.warnings ?? [],
+            },
+          ];
+        }),
+      );
+      return Object.fromEntries(entries);
     },
 
     async downloadCatalogue(retailer, onProgress) {

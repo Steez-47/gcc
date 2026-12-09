@@ -131,8 +131,8 @@ function toggleFold(key) {
     // Remembering the layout is only a convenience.
   }
   renderFrame();
-  updateRail();
-  trolley.render();
+  if (key === 'foldLeft') updateRail();
+  else trolley.setFolded(state.foldRight);
 }
 
 // ---------------------------------------------------------------- loading
@@ -209,7 +209,7 @@ async function load({ more = false } = {}) {
     // A stretch that was mostly card-only deals can come back thin: carry on until there is a page's worth.
     again = Boolean(result.partial && result.hasMore && listing.products.length < 24 && (listing.fills = (listing.fills ?? 0) + 1) <= 2);
     // Adding to the end keeps the reader's place; a view sorted here must redraw.
-    if (more && inStoreOrder()) $('#shelves').append(...fresh.map(shelfItem));
+    if (more && inStoreOrder()) appendShelves(fresh);
     else renderShelves();
     if (state.sort === 'protein') rankProtein();
   } catch (error) {
@@ -266,13 +266,15 @@ function go(section) {
   const atHome = section.kind === 'home';
   for (const id of ['#title', '#shelves', '#listFoot']) $(id).hidden = atHome;
   $('#home').hidden = !atHome;
+  if (!atHome) home.hide();
   bayView.hide();
   renderRail();
   if (atHome) {
     state.ticket++;
     state.listing = emptyListing();
-    $('#shelves').replaceChildren();
+    clearShelves();
     home.show();
+    scheduleTrim();
     return;
   }
   state.plan = planFor(section);
@@ -280,7 +282,8 @@ function go(section) {
     // One list at a time: this page is bays, or will be as soon as the aisles are known.
     state.ticket++;
     state.listing = emptyListing();
-    $('#shelves').replaceChildren();
+    clearShelves();
+    scheduleTrim();
     $('#shelves').hidden = true;
     $('#listFoot').hidden = true;
     // Each shelf is sorted on its own, and protein is only worked out for a list.
@@ -305,8 +308,9 @@ async function enter(retailer, section) {
   renderFrame();
   renderHeader();
   renderRail();
-  $('#shelves').replaceChildren();
-  $('#home').replaceChildren();
+  home.hide();
+  clearShelves();
+  scheduleTrim();
   loadStores(retailer).then(renderHeader);
   loadCategories(retailer);
   trolley.load(retailer).then(async () => {
@@ -472,6 +476,7 @@ function departmentBlock(department) {
 
 let railBuiltFor = null;
 let railLabel = null; // the store and diet the rail was built for
+let railCache = null; // cached DOM references so updateRail avoids querySelectorAll scans
 
 const railState = () => `${state.retailer}:${dietNow()}`;
 
@@ -481,53 +486,67 @@ function buildRail() {
   const scrolled = railLabel === railState() ? ($('#rail .aisles')?.scrollTop ?? 0) : 0;
   railBuiltFor = departments ?? 'none';
   railLabel = railState();
+  const aislesBox = el(
+    'div',
+    { class: 'aisles' },
+    railButton({ label: 'Home', glyph: icon('home'), 'data-kind': 'home', onclick: () => go({ kind: 'home' }) }),
+    railButton({ label: 'Your usuals', hint: 'things you have added to your trolley before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
+    railButton({ label: 'Specials', hint: 'everything marked down this week', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
+    el('p', { class: 'railLabel' }, 'Plan & save'),
+    railButton({ label: 'Shopping list', hint: 'paste a list or a recipe link and GCC finds the items', glyph: icon('list'), onclick: () => tools.shoppingList() }),
+    railButton({ label: 'Bundles', hint: 'save your trolley, then add it all again in one click', glyph: icon('bundle'), onclick: () => tools.bundles() }),
+    railButton({ label: 'Price watch', hint: 'get a notification when something drops to your price', glyph: icon('bell'), onclick: () => tools.watches() }),
+    el('p', { class: 'railLabel' }, 'Aisles'),
+    (departments ?? []).map(departmentBlock),
+    !departments?.length && el('p', { class: 'note' }, departments ? 'Loading aisles…' : 'Aisles unavailable'),
+  );
+  const foldButton = railButton({ label: 'Fold aisles', glyph: icon('left'), 'data-kind': 'fold', onclick: () => toggleFold('foldLeft') });
   $('#rail').replaceChildren(
-    el(
-      'div',
-      { class: 'aisles' },
-      railButton({ label: 'Home', glyph: icon('home'), 'data-kind': 'home', onclick: () => go({ kind: 'home' }) }),
-      railButton({ label: 'Your usuals', hint: 'things you have added to your trolley before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
-      railButton({ label: 'Specials', hint: 'everything marked down this week', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
-      el('p', { class: 'railLabel' }, 'Plan & save'),
-      railButton({ label: 'Shopping list', hint: 'paste a list or a recipe link and GCC finds the items', glyph: icon('list'), onclick: () => tools.shoppingList() }),
-      railButton({ label: 'Bundles', hint: 'save your trolley, then add it all again in one click', glyph: icon('bundle'), onclick: () => tools.bundles() }),
-      railButton({ label: 'Price watch', hint: 'get a notification when something drops to your price', glyph: icon('bell'), onclick: () => tools.watches() }),
-      el('p', { class: 'railLabel' }, 'Aisles'),
-      (departments ?? []).map(departmentBlock),
-      !departments?.length && el('p', { class: 'note' }, departments ? 'Loading aisles…' : 'Aisles unavailable'),
-    ),
+    aislesBox,
     el(
       'div',
       { class: 'railFoot' },
       state.retailer === 'newworld' && railButton({ label: dietNow().join(', ') || 'Dietary needs', glyph: icon('leaf'), onclick: () => tools.diet() }),
       railButton({ label: 'Settings', glyph: icon('settings'), onclick: openSettings }),
-      railButton({ label: 'Fold aisles', glyph: icon('left'), 'data-kind': 'fold', onclick: () => toggleFold('foldLeft') }),
+      foldButton,
     ),
   );
-  $('#rail .aisles').scrollTop = scrolled;
+  aislesBox.scrollTop = scrolled;
+  railCache = {
+    aislesBox,
+    kindButtons: [...aislesBox.querySelectorAll('.nav[data-kind]')],
+    depts: [...aislesBox.querySelectorAll('.dept')].map((block) => ({
+      block,
+      value: block.dataset.department,
+      nav: block.querySelector('.nav'),
+      drop: block.querySelector('.drop'),
+      sub: block.querySelector('.sub'),
+      aisleButtons: [...block.querySelectorAll('.sub button')],
+    })),
+    foldButton,
+  };
 }
 
 /** Marks what is selected and open, without rebuilding, so it can animate. */
 function updateRail() {
+  if (!railCache) return;
   const section = state.section;
-  for (const button of document.querySelectorAll('#rail .nav[data-kind]')) button.classList.toggle('on', button.dataset.kind === section?.kind);
-  for (const block of document.querySelectorAll('#rail .dept')) {
-    const value = block.dataset.department;
-    const here = section?.kind === 'aisle' && section.department === value;
-    const open = state.openAisles.has(aisleKey(value));
-    block.classList.toggle('here', here);
-    block.classList.toggle('open', open);
-    block.querySelector('.nav').classList.toggle('on', here && !section.aisle);
-    block.querySelector('.drop')?.setAttribute('aria-expanded', String(open));
-    block.querySelector('.sub').inert = !open || state.foldLeft;
-    for (const button of block.querySelectorAll('.sub button')) button.classList.toggle('on', here && section.aisle === button.dataset.aisle);
+  for (const button of railCache.kindButtons) button.classList.toggle('on', button.dataset.kind === section?.kind);
+  for (const entry of railCache.depts) {
+    const here = section?.kind === 'aisle' && section.department === entry.value;
+    const open = state.openAisles.has(aisleKey(entry.value));
+    entry.block.classList.toggle('here', here);
+    entry.block.classList.toggle('open', open);
+    entry.nav.classList.toggle('on', here && !section.aisle);
+    entry.drop?.setAttribute('aria-expanded', String(open));
+    entry.sub.inert = !open || state.foldLeft;
+    for (const button of entry.aisleButtons) button.classList.toggle('on', here && section.aisle === button.dataset.aisle);
   }
-  const fold = document.querySelector("#rail [data-kind='fold']");
-  if (fold) fold.title = state.foldLeft ? 'Show aisles' : 'Fold aisles ( [ )';
+  railCache.foldButton.title = state.foldLeft ? 'Show aisles' : 'Fold aisles ( [ )';
 }
 
 function renderRail() {
-  if (railBuiltFor !== (state.categories[state.retailer] ?? 'none') || railLabel !== railState() || !$('#rail .aisles')) buildRail();
+  if (railBuiltFor !== (state.categories[state.retailer] ?? 'none') || railLabel !== railState() || !railCache?.aislesBox.isConnected) buildRail();
   updateRail();
 }
 
@@ -596,9 +615,13 @@ function renderTitle() {
       : '',
     el('label', { title: bays ? 'Sorts the products on each shelf' : inStoreOrder() ? 'Sorts everything in this list' : 'Sorts the items loaded so far' }, 'Sort by', sort),
   );
-  // Each shelf's label sticks just under the title, so it needs to know how tall it is.
-  const height = $('#title').offsetHeight;
-  if (height) $('#main').style.setProperty('--titleH', `${height}px`);
+  // Each bay's sticky label sits just under #title; measure asynchronously to avoid forced sync reflow.
+  if (bays) {
+    requestAnimationFrame(() => {
+      const height = $('#title').offsetHeight;
+      if (height) $('#main').style.setProperty('--titleH', `${height}px`);
+    });
+  }
 }
 
 function setAnyDiet(on) {
@@ -608,7 +631,168 @@ function setAnyDiet(on) {
   renderTitle();
 }
 
-// ---------------------------------------------------------------- shelf layout
+// ---------------------------------------------------------------- shelf layout & virtualization
+
+const ROW_STRIDE = 368; // 338px grid-auto-rows + 30px row-gap
+const VIRTUAL_THRESHOLD = 60;
+const OVERSCAN_ROWS = 2;
+
+let trimTimer = null;
+function scheduleTrim() {
+  if (!window.gcc?.trimMemory) return;
+  clearTimeout(trimTimer);
+  trimTimer = setTimeout(() => {
+    trimTimer = null;
+    window.gcc.trimMemory();
+  }, 120);
+}
+
+let layoutMetrics = null;
+let lastCompact = null;
+
+function readLayoutMetrics() {
+  const compact = window.innerWidth <= 1180;
+  if (layoutMetrics && compact === lastCompact) return layoutMetrics;
+  lastCompact = compact;
+  const main = $('#main');
+  const shelves = $('#shelves');
+  const appStyle = getComputedStyle($('#app'));
+  const shelfStyle = getComputedStyle(shelves);
+  const mainStyle = getComputedStyle(main);
+  layoutMetrics = {
+    gap: parseFloat(shelfStyle.getPropertyValue('--gap')) || (compact ? 10 : 14),
+    minCell: parseFloat(shelfStyle.getPropertyValue('--min-cell')) || (compact ? 168 : 184),
+    openLeft: parseFloat(appStyle.getPropertyValue('--open-left')) || (compact ? 216 : 244),
+    openRight: parseFloat(appStyle.getPropertyValue('--open-right')) || (compact ? 272 : 316),
+    padLeft: parseFloat(mainStyle.paddingLeft) || (compact ? 16 : 22),
+  };
+  return layoutMetrics;
+}
+
+const shelfWindow = {
+  items: [], // currently displayed ordered product array
+  startIdx: 0,
+  endIdx: 0,
+  startRow: -1,
+  endRow: -1,
+  columns: 0,
+  totalRows: 0,
+  prunedSince: 0,
+};
+
+function clearShelves() {
+  const shelves = $('#shelves');
+  shelfWindow.items = [];
+  shelfWindow.startIdx = 0;
+  shelfWindow.endIdx = 0;
+  shelfWindow.startRow = -1;
+  shelfWindow.endRow = -1;
+  shelfWindow.totalRows = 0;
+  shelfWindow.prunedSince = 0;
+  shelves.style.paddingTop = '';
+  shelves.style.paddingBottom = '';
+  delete shelves.dataset.count;
+  shelves.replaceChildren();
+  trolley.prune?.();
+}
+
+/**
+ * Keeps only the visible rows (plus overscan) mounted in `#shelves` when a list
+ * grows large. Incremental head/tail patching leaves already-visible cards
+ * untouched in the DOM (zero re-style/re-decode flicker) while letting Chromium
+ * release offscreen 400x400 decoded image bitmaps on 8GB RAM laptops.
+ */
+function syncShelfWindow(force = false) {
+  const shelves = $('#shelves');
+  const items = shelfWindow.items;
+  if (shelves.hidden || !items.length) return;
+  const columns = Number(shelves.dataset.columns) || 3;
+  const totalRows = Math.ceil(items.length / columns);
+
+  let startRow = 0;
+  let endRow = totalRows;
+  if (items.length > VIRTUAL_THRESHOLD) {
+    const main = $('#main');
+    const offset = shelves.offsetTop;
+    const viewTop = main.scrollTop - offset;
+    const viewHeight = main.clientHeight || window.innerHeight;
+    startRow = Math.max(0, Math.floor(viewTop / ROW_STRIDE) - OVERSCAN_ROWS);
+    endRow = Math.min(totalRows, Math.ceil((viewTop + viewHeight) / ROW_STRIDE) + OVERSCAN_ROWS);
+  }
+
+  if (!force && startRow === shelfWindow.startRow && endRow === shelfWindow.endRow && columns === shelfWindow.columns && totalRows === shelfWindow.totalRows) return;
+
+  const nextStart = startRow * columns;
+  const nextEnd = Math.min(items.length, endRow * columns);
+  const prevStart = shelfWindow.startIdx;
+  const prevEnd = shelfWindow.endIdx;
+
+  // Fast incremental patch when the new window overlaps the currently mounted range.
+  const canPatch = !force && prevEnd > prevStart && columns === shelfWindow.columns && nextStart < prevEnd && nextEnd > prevStart;
+  if (canPatch) {
+    let removed = 0;
+    // Trim leading nodes that scrolled above the window
+    for (let i = prevStart; i < nextStart; i++) {
+      shelves.firstElementChild?.remove();
+      removed++;
+    }
+    // Trim trailing nodes that scrolled below the window
+    for (let i = prevEnd; i > nextEnd; i--) {
+      shelves.lastElementChild?.remove();
+      removed++;
+    }
+    // Prepend newly visible leading nodes (scrolling up)
+    if (nextStart < prevStart) {
+      const lead = document.createDocumentFragment();
+      for (let i = nextStart; i < prevStart; i++) lead.append(shelfItem(items[i]));
+      shelves.prepend(lead);
+    }
+    // Append newly visible trailing nodes (scrolling down)
+    if (nextEnd > prevEnd) {
+      const tail = document.createDocumentFragment();
+      for (let i = prevEnd; i < nextEnd; i++) tail.append(shelfItem(items[i]));
+      shelves.append(tail);
+    }
+    shelfWindow.prunedSince += removed;
+    if (shelfWindow.prunedSince >= 48) {
+      shelfWindow.prunedSince = 0;
+      trolley.prune?.();
+    }
+  } else {
+    const fragment = document.createDocumentFragment();
+    for (let i = nextStart; i < nextEnd; i++) fragment.append(shelfItem(items[i]));
+    shelves.replaceChildren(fragment);
+    if (prevEnd > prevStart) trolley.prune?.();
+    shelfWindow.prunedSince = 0;
+  }
+
+  shelfWindow.startIdx = nextStart;
+  shelfWindow.endIdx = nextEnd;
+  shelfWindow.startRow = startRow;
+  shelfWindow.endRow = endRow;
+  shelfWindow.columns = columns;
+  shelfWindow.totalRows = totalRows;
+
+  shelves.style.paddingTop = startRow > 0 ? `${startRow * ROW_STRIDE}px` : '';
+  shelves.style.paddingBottom = endRow < totalRows ? `${(totalRows - endRow) * ROW_STRIDE}px` : '';
+}
+
+function appendShelves(fresh) {
+  if (!fresh.length) return;
+  const shelves = $('#shelves');
+  shelfWindow.items.push(...fresh);
+  shelves.dataset.count = String(shelfWindow.items.length);
+  if (shelfWindow.items.length <= VIRTUAL_THRESHOLD) {
+    const fragment = document.createDocumentFragment();
+    for (const product of fresh) fragment.append(shelfItem(product));
+    shelves.append(fragment);
+    shelfWindow.endIdx = shelfWindow.items.length;
+    shelfWindow.totalRows = Math.ceil(shelfWindow.items.length / (Number(shelves.dataset.columns) || 3));
+    shelfWindow.endRow = shelfWindow.totalRows;
+    return;
+  }
+  syncShelfWindow(false);
+}
 
 /**
  * The number of shelves across depends only on the window, worked out as if both
@@ -618,24 +802,23 @@ function setAnyDiet(on) {
 function fitColumns() {
   const main = $('#main');
   const shelves = $('#shelves');
-  const read = (node, name) => parseFloat(getComputedStyle(node).getPropertyValue(name));
-  const gap = read(shelves, '--gap');
+  const { gap, minCell, openLeft, openRight, padLeft } = readLayoutMetrics();
   const scrollbar = 10;
-  const room = window.innerWidth - 10 - read($('#app'), '--open-left') - read($('#app'), '--open-right') - 2 * read(main, 'padding-left') - scrollbar;
-  const columns = Math.max(1, Math.floor((room + gap) / (read(shelves, '--min-cell') + gap)));
+  const room = window.innerWidth - 10 - openLeft - openRight - 2 * padLeft - scrollbar;
+  const columns = Math.max(1, Math.floor((room + gap) / (minCell + gap)));
   const before = Number(shelves.dataset.columns);
   if (columns === before) return;
   // After a window resize, keep the same product at the top of the view. Only
   // for a list that is showing: elsewhere this would move the reader's place.
-  const anchored = before && !shelves.hidden && shelves.childElementCount > 0;
-  const stride = read(shelves, 'grid-auto-rows') + read(shelves, 'row-gap');
-  const into = main.scrollTop - shelves.offsetTop;
+  const anchored = before && !shelves.hidden && shelfWindow.items.length > 0;
+  const into = anchored ? main.scrollTop - shelves.offsetTop : 0;
   shelves.dataset.columns = columns;
   shelves.style.setProperty('--columns', columns);
   if (anchored && into > 0) {
-    const first = Math.floor(into / stride) * before;
-    main.scrollTop = shelves.offsetTop + Math.floor(first / columns) * stride + (into % stride);
+    const first = Math.floor(into / ROW_STRIDE) * before;
+    main.scrollTop = shelves.offsetTop + Math.floor(first / columns) * ROW_STRIDE + (into % ROW_STRIDE);
   }
+  if (shelfWindow.items.length > VIRTUAL_THRESHOLD) syncShelfWindow(true);
 }
 
 function shelfItem(product) {
@@ -674,8 +857,26 @@ function renderShelves() {
   const { products, loading } = state.listing;
   const shelves = $('#shelves');
   fitColumns();
-  shelves.replaceChildren(...(loading && !products.length ? Array.from({ length: 12 }, () => el('div', { class: 'item ghost' })) : sorted(products).map(shelfItem)));
-  trolley.render();
+  if (loading && !products.length) {
+    clearShelves();
+    shelves.replaceChildren(...Array.from({ length: 12 }, () => el('div', { class: 'item ghost' })));
+    return;
+  }
+  const ordered = sorted(products);
+  shelfWindow.items = [...ordered];
+  shelfWindow.startIdx = 0;
+  shelfWindow.endIdx = 0;
+  shelfWindow.startRow = -1;
+  shelfWindow.endRow = -1;
+  shelves.dataset.count = String(ordered.length);
+  if (!ordered.length) {
+    shelves.style.paddingTop = '';
+    shelves.style.paddingBottom = '';
+    shelves.replaceChildren();
+    trolley.prune?.();
+    return;
+  }
+  syncShelfWindow(true);
 }
 
 function renderFoot() {
@@ -732,10 +933,28 @@ new IntersectionObserver(
   { root: $('#main'), rootMargin: '0px 0px 500px 0px' },
 ).observe($('#listFoot'));
 
+let scrollFrame = 0;
+$('#main').addEventListener(
+  'scroll',
+  () => {
+    if (shelfWindow.items.length <= VIRTUAL_THRESHOLD || scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      syncShelfWindow(false);
+    });
+  },
+  { passive: true },
+);
+
+let resizeFrame = 0;
 window.addEventListener('resize', () => {
-  fitColumns();
-  home.measure();
-  bayView.measure();
+  if (resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    fitColumns();
+    home.measure();
+    bayView.measure();
+  });
 });
 // Coming back after a while, saved prices may have moved on.
 window.addEventListener('focus', () => {
@@ -749,7 +968,7 @@ $('#searchForm').addEventListener('submit', (event) => {
   if (query) go({ kind: 'search', query });
 });
 document.addEventListener('keydown', (event) => {
-  if (event.target.closest('input, select, textarea') || document.querySelector('dialog[open]') || event.ctrlKey || event.metaKey) return;
+  if (event.target?.closest?.('input, select, textarea') || document.querySelector('dialog[open]') || event.ctrlKey || event.metaKey) return;
   if (event.key === '[') toggleFold('foldLeft');
   else if (event.key === ']') toggleFold('foldRight');
   else if (event.key === '/') $('#query').focus();

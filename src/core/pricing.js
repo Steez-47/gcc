@@ -101,18 +101,27 @@ export const totalCents = (lines) => priceLines(lines).reduce((sum, line) => sum
  * would complete it, and what that does to the total (it can go down).
  */
 export function multibuyNudges(lines) {
-  const seen = new Set();
-  const nudges = [];
+  const groups = new Map();
   for (const line of lines) {
     const key = groupKey(line.product);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
+    if (!key) continue;
+    let group = groups.get(key);
+    if (!group) {
+      group = { first: line, members: [], units: 0 };
+      groups.set(key, group);
+    }
+    group.members.push(line);
+    group.units += Math.floor(line.quantity);
+  }
+  const nudges = [];
+  for (const { first: line, members, units } of groups.values()) {
     const deal = line.product.multibuy;
-    const units = lines.filter((other) => groupKey(other.product) === key).reduce((sum, other) => sum + Math.floor(other.quantity), 0);
     const need = deal.qty - (units % deal.qty);
     if (!units || need === deal.qty || units + need > (deal.limit || Infinity)) continue;
-    const more = lines.map((other) => (other === line ? { ...other, quantity: other.quantity + need } : other));
-    const extraCents = totalCents(more) - totalCents(lines);
+    // Price only the affected multibuy group rather than re-pricing the entire trolley.
+    const before = totalCents(members);
+    const more = members.map((other) => (other === line ? { ...other, quantity: other.quantity + need } : other));
+    const extraCents = totalCents(more) - before;
     const savedCents = need * shelf(line.product).priceCents - extraCents;
     if (savedCents <= 0) continue;
     nudges.push({ productId: line.product.id, need, extraCents, savedCents, deal });

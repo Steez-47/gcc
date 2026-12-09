@@ -229,11 +229,11 @@ export function createWoolworthsAccount({ client }) {
       }
       try {
         const data = await graphql('Orders', ORDERS_QUERY, { input: { pageIndex: 0, pageSize: ORDERS_READ } });
-        for (const order of data.orders?.results ?? []) {
-          if (/cancel/i.test(order.orderStatus ?? '')) continue;
-          const detail = await graphql('OrderDetails', ORDER_QUERY, { orderNumber: order.orderNumber });
-          purchases.push(...normalizeOrderLines(detail.order, Date.parse(order.createdDateTime)));
-        }
+        const orders = (data.orders?.results ?? []).filter((order) => !/cancel/i.test(order.orderStatus ?? ''));
+        const details = await Promise.all(orders.map((order) => graphql('OrderDetails', ORDER_QUERY, { orderNumber: order.orderNumber })));
+        details.forEach((detail, index) => {
+          purchases.push(...normalizeOrderLines(detail.order, Date.parse(orders[index].createdDateTime)));
+        });
       } catch (error) {
         errors.push(`Past orders: ${error.message}`);
       }
@@ -334,14 +334,16 @@ export function createNewWorldAccount({ client }) {
       }
       try {
         const data = await api.call(`/order/paged?page=1&size=${ORDERS_READ}&source=ALL`);
-        for (const order of data.orders ?? []) {
-          const id = order.id ?? order.orderId;
-          const date = orderDate(order);
-          if (!id || !date) continue;
-          const instore = /in.?store/i.test(order.source ?? order.orderType ?? '');
-          const detail = await api.call(instore ? `/order/instore?orderId=${encodeURIComponent(id)}` : `/order/${encodeURIComponent(id)}`);
+        const entries = (data.orders ?? [])
+          .map((order) => ({ id: order.id ?? order.orderId, date: orderDate(order), instore: /in.?store/i.test(order.source ?? order.orderType ?? '') }))
+          .filter((entry) => entry.id && entry.date);
+        const details = await Promise.all(
+          entries.map((entry) => api.call(entry.instore ? `/order/instore?orderId=${encodeURIComponent(entry.id)}` : `/order/${encodeURIComponent(entry.id)}`)),
+        );
+        details.forEach((detail, index) => {
+          const { date } = entries[index];
           for (const line of detail.products ?? []) if (line.productId) purchases.push({ id: line.productId, date, quantity: line.saleType === 'WEIGHT' ? line.quantity / 1000 : line.quantity });
-        }
+        });
       } catch (error) {
         errors.push(`Past orders: ${error.message}`);
       }

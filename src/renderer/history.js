@@ -39,11 +39,21 @@ function chart(summary) {
 
   const tip = el('div', { class: 'tip', hidden: true });
   const plot = el('div', { class: 'plot' }, svg, tip);
+  let box = null;
+  svg.addEventListener('pointerenter', () => {
+    box = svg.getBoundingClientRect();
+  });
   svg.addEventListener('pointermove', (event) => {
-    const box = svg.getBoundingClientRect();
+    box ??= svg.getBoundingClientRect();
     const at = ((event.clientX - box.left) / box.width) * WIDTH;
     const time = since + ((at - EDGE.left) / (WIDTH - EDGE.left - EDGE.right)) * span;
-    const point = [...points].reverse().find((entry) => entry.time <= time) ?? points[0];
+    let point = points[0];
+    for (let i = points.length - 1; i >= 0; i--) {
+      if (points[i].time <= time) {
+        point = points[i];
+        break;
+      }
+    }
     const along = Math.min(Math.max(at, EDGE.left), WIDTH - EDGE.right);
     cross.setAttribute('x1', along);
     cross.setAttribute('x2', along);
@@ -53,6 +63,7 @@ function chart(summary) {
     tip.style.left = `${Math.min(Math.max((along / WIDTH) * 100, 14), 86)}%`;
   });
   svg.addEventListener('pointerleave', () => {
+    box = null;
     cross.setAttribute('visibility', 'hidden');
     tip.hidden = true;
   });

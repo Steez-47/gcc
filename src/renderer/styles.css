@@ -29,7 +29,7 @@
 html, body { height: 100%; overflow: hidden; }
 body { background: var(--ink); color: var(--ink); font: 14px/1.38 Archivo, system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; color: inherit; background: none; border: 0; }
-button { cursor: pointer; border-radius: 999px; transition: background-color 0.16s, color 0.16s, transform 0.16s var(--ease), box-shadow 0.16s, filter 0.16s; }
+button { cursor: pointer; border-radius: 999px; transition: background-color 0.14s, color 0.14s, transform 0.14s var(--ease); }
 button:active:not(:disabled) { transform: scale(0.96); }
 button:disabled { cursor: default; opacity: 0.45; }
 :focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
@@ -84,13 +84,12 @@ img.missing { visibility: hidden; }
   grid-template-areas: 'head head head' 'rail main cart';
   padding: 0 0 10px 10px;
   background: var(--ink);
-  transition: grid-template-columns 0.28s var(--ease);
 }
 #app.foldLeft { --left: 68px; }
 #app.foldRight { --right: 84px; }
 
 /* The header is the window's title bar: drag it anywhere that is not a control. */
-#head { grid-area: head; display: flex; align-items: center; gap: 14px; padding-right: 148px; color: #fff; min-width: 0; -webkit-app-region: drag; }
+#head { grid-area: head; display: flex; align-items: center; gap: 14px; padding-right: 148px; color: #fff; min-width: 0; contain: layout style; -webkit-app-region: drag; }
 #head :is(button, input, form, .menu) { -webkit-app-region: no-drag; }
 #winbar { position: fixed; top: 0; right: 0; z-index: 30; height: 68px; display: flex; align-items: center; gap: 4px; padding-right: 12px; color: #fff; -webkit-app-region: no-drag; }
 #winbar::before { content: ''; width: 1px; height: 26px; margin-right: 8px; background: #ffffff24; }
@@ -127,7 +126,7 @@ img.missing { visibility: hidden; }
 
 /* ------------------------------------------------------------ aisles */
 
-#rail { grid-area: rail; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: #fff; border-radius: 20px 0 0 20px; border-right: 1px solid var(--line); }
+#rail { grid-area: rail; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: #fff; border-radius: 20px 0 0 20px; border-right: 1px solid var(--line); contain: layout style; }
 .aisles { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 8px; scrollbar-width: thin; }
 .aisles > .note { padding: 8px 12px; }
 .nav { flex: none; display: flex; align-items: center; gap: 12px; width: 100%; height: 40px; overflow: hidden; padding: 0 16px; text-align: left; white-space: nowrap; font-weight: 600; font-size: 13.5px; border-radius: 12px; }
@@ -158,8 +157,8 @@ img.missing { visibility: hidden; }
 
 /* ------------------------------------------------------------ shelves */
 
-#main { grid-area: main; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 22px 30px; background: #fff; border-radius: 0 20px 20px 0; }
-#title { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 18px 0 12px; min-width: 0; background: linear-gradient(#fff 78%, #fff0); }
+#main { grid-area: main; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 22px 30px; background: #fff; border-radius: 0 20px 20px 0; contain: layout style; }
+#title { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 18px 0 12px; min-width: 0; background: #fff; }
 .crumb { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; max-width: 34%; overflow: hidden; white-space: nowrap; padding: 5px 8px 5px 13px; background: var(--soft); font-size: 12.5px; font-weight: 650; color: var(--muted); }
 .crumb:hover { color: var(--ink); }
 .crumb .ic { width: 14px; height: 14px; }
@@ -180,7 +179,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 }
 #shelves:empty { display: none; }
 #shelves { overflow: hidden; } /* trims the divider after the last product in a row */
-.item { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; animation: arrive 0.32s var(--ease) both; }
+.item { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; contain: layout style paint; content-visibility: auto; contain-intrinsic-size: 184px 338px; }
 /* A faint divider between neighbours, broken where the shelf runs across. */
 .item:not(.ghost)::after { content: ''; position: absolute; top: 10px; bottom: 4px; right: calc(var(--gap) / -2 - 0.5px); width: 1px; background: linear-gradient(var(--divider) 0 166px, transparent 166px 198px, var(--divider) 198px); }
 .item > * { width: min(100%, 290px); }
@@ -210,7 +209,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 /* ------------------------------------------------------------ trolley */
 
 .amount { display: block; }
-#cart { grid-area: cart; position: relative; min-width: 0; min-height: 0; overflow: hidden; color: #fff; }
+#cart { grid-area: cart; position: relative; min-width: 0; min-height: 0; overflow: hidden; color: #fff; contain: layout style; }
 .full, .mini { position: absolute; top: 0; bottom: 0; left: 0; }
 .full { display: flex; flex-direction: column; width: var(--open-right); transition: opacity 0.2s 0.08s, visibility 0s; }
 #app.foldRight .full { opacity: 0; visibility: hidden; transition: opacity 0.12s, visibility 0s 0.12s; }
@@ -222,7 +221,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .status.in { color: var(--lime); }
 .status.busy { color: #fff; font-weight: 700; }
 .lines { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px; scrollbar-width: thin; scrollbar-color: #ffffff30 transparent; }
-.ln { position: relative; display: flex; gap: 11px; align-items: center; padding: 9px 8px; border-radius: 14px; transition: background-color 0.16s; }
+.ln { position: relative; display: flex; gap: 11px; align-items: center; padding: 9px 8px; border-radius: 14px; transition: background-color 0.14s; contain: layout style; }
 .ln:hover { background: #ffffff0d; }
 .ln + .ln::before { content: ''; position: absolute; top: 0; left: 8px; right: 8px; height: 1px; background: #ffffff17; }
 .thumb { flex: none; border-radius: 12px; }
@@ -269,7 +268,7 @@ input[role='switch']:checked::after { translate: 16px 0; }
 /* Dialogs and their backdrop stop below the title bar, which stays usable. */
 dialog { position: fixed; inset: 68px 0 0 0; z-index: 12; margin: auto; height: fit-content; max-height: calc(100vh - 92px); border: 0; background: #fff; color: var(--ink); overflow: hidden; border-radius: 22px; box-shadow: 0 30px 80px -20px #000a; }
 dialog[open] { display: flex; flex-direction: column; animation: rise 0.26s var(--ease); }
-#scrim { position: fixed; inset: 68px 0 0 0; z-index: 11; background: rgb(16 16 20 / 52%); backdrop-filter: blur(3px); animation: fade 0.2s; }
+#scrim { position: fixed; inset: 68px 0 0 0; z-index: 11; background: rgb(16 16 20 / 58%); animation: fade 0.16s; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; translate: 0 14px; } }
 @keyframes slide { from { opacity: 0.3; translate: 60px 0; } }
@@ -336,7 +335,7 @@ pre { margin-top: 8px; max-height: 320px; overflow: auto; background: var(--ink)
 #picker input { flex: none; margin: 14px 16px 8px; padding: 11px 18px; background: var(--soft); border-radius: 999px; font-size: 15px; outline: 0; }
 #picker input:focus { box-shadow: 0 0 0 3px #4527ff66; }
 .storeList { flex: 1; overflow-y: auto; padding: 0 8px 8px; }
-.storeList button { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 10px 14px; border-radius: 14px; }
+.storeList button { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 10px 14px; border-radius: 14px; contain: layout style; }
 .storeList button:active:not(:disabled) { transform: scale(0.99); }
 .storeList button span { font-size: 12px; color: var(--muted); }
 .storeList button:hover { background: var(--soft); }
@@ -406,7 +405,7 @@ button.brand:active:not(:disabled) { transform: none; }
 #home { display: flex; flex-direction: column; gap: 34px; padding-top: 18px; animation: arrive 0.3s var(--ease); }
 #home h1 { font-size: 40px; font-stretch: 80%; }
 #home h2 { font-size: 22px; font-weight: 800; font-stretch: 88%; letter-spacing: -0.01em; }
-.band { min-width: 0; }
+.band { min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .band > header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; min-width: 0; }
 .band > header .note { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .arrows { display: flex; gap: 6px; margin-left: auto; align-self: center; }
@@ -525,12 +524,12 @@ button.brand:active:not(:disabled) { transform: none; }
 /* deals by aisle */
 .aisleGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .aisleTile { position: relative; display: flex; align-items: stretch; justify-content: space-between; height: 128px; padding: 0; overflow: hidden; text-align: left; border-radius: 20px; }
-.aisleTile:hover { filter: brightness(0.96); transform: translateY(-3px); }
+.aisleTile:hover { opacity: 0.92; transform: translateY(-2px); }
 .aisleTile .words { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 16px; min-width: 0; max-width: 60%; }
 .aisleTile .words .ic { width: 22px; height: 22px; margin-bottom: auto; }
 .aisleTile b { font-size: 15px; line-height: 1.15; font-weight: 750; }
 .aisleTile small { font-size: 12px; font-weight: 700; }
-.aisleTile img { position: absolute; right: -4px; bottom: -6px; width: 40%; height: 82px; object-position: right bottom; mix-blend-mode: multiply; }
+.aisleTile img { position: absolute; right: -4px; bottom: -6px; width: 40%; height: 82px; object-position: right bottom; }
 .hue0 { background: #e3f4e8; }
 .hue1 { background: #e8e5ff; }
 .hue2 { background: #ffe9de; }
@@ -701,7 +700,7 @@ textarea { font: inherit; color: inherit; border: 0; }
 .chip:hover { background: var(--lime); color: var(--ink); }
 
 /* A bay: a label on the shelf edge, then what stands on the shelf. */
-.bay { margin-bottom: 14px; scroll-margin-top: calc(var(--titleH, 64px) + 4px); }
+.bay { margin-bottom: 14px; scroll-margin-top: calc(var(--titleH, 64px) + 4px); contain: layout style; }
 .bayHead { position: sticky; top: var(--titleH, 64px); z-index: 2; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0 8px; background: #fff; }
 .bayHead h2 { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 20px; line-height: 1.2; font-weight: 800; font-stretch: 88%; letter-spacing: -0.01em; }
 .bayHead h2::before { content: ''; flex: none; width: 6px; height: 18px; border-radius: 3px; background: var(--store, var(--ink)); }
@@ -711,9 +710,9 @@ textarea { font: inherit; color: inherit; border: 0; }
 .bayHead .count { flex: none; }
 .bayHead .seeAll { margin-left: auto; }
 .bayHead .arrows { margin-left: 0; }
-.bayBody { min-height: 280px; }
+.bayBody { min-height: 280px; content-visibility: auto; contain-intrinsic-size: auto 280px; }
 .bay .strip { background: linear-gradient(to bottom, transparent 0 148px, #1d1d23 148px 151px, rgb(16 16 20 / 9%) 151px, transparent 165px); }
-.bay .tile { min-height: 270px; }
+.bay .tile { min-height: 270px; contain: layout style; }
 .bay .tile .shot .peek { --py: 0px; }
 .bay .peek img { object-position: bottom; }
 .bay .tile .meta { margin: 0; }

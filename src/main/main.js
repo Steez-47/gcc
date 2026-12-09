@@ -6,7 +6,10 @@ import { toCsv } from '../core/catalogue.js';
 import { bestRateCents } from '../core/pricing.js';
 import { createService, RETAILERS } from '../core/service.js';
 import { clearStoreSession, createAccounts, openStoreWindow } from './stores.js';
+import { applyAppTuning } from './tuning.js';
 import { createUpdater } from './updater.js';
+
+applyAppTuning(app);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, '../renderer/index.html');
@@ -122,30 +125,78 @@ function windowControl(action) {
   return action === 'close' ? null : windowState();
 }
 
-function registerCalls(service, accounts, updater) {
-  const handlers = {
-    windowControl,
-    appVersion: () => app.getVersion(),
-    updateState: () => updater.state(),
-    checkForUpdate: () => updater.checkNow(),
-    async setNightly(on) {
-      const settings = await service.setNightly(on);
-      updater.setNightly(settings.nightly);
-      return settings;
-    },
-    applyUpdate: () => updater.apply(),
-    ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
-    ...accountCalls(service, accounts),
-    downloadCatalogue: (retailer) =>
-      service.downloadCatalogue(retailer, (progress) => window?.webContents.send('gcc:progress', progress)),
-    exportCatalogue: (format) => exportCatalogue(service, format),
-    openShopPage,
+function throttleProgress(send, intervalMs = 150) {
+  let last = 0;
+  let timer = null;
+  let latest = null;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = null;
+    if (latest) {
+      last = Date.now();
+      send(latest);
+      latest = null;
+    }
   };
+  const emit = (progress) => {
+    const now = Date.now();
+    if (now - last >= intervalMs) {
+      clearTimeout(timer);
+      timer = null;
+      latest = null;
+      last = now;
+      send(progress);
+      return;
+    }
+    latest = progress;
+    if (!timer) timer = setTimeout(flush, intervalMs - (now - last));
+  };
+  emit.flush = flush;
+  return emit;
+}
+
+function registerCalls(ready) {
+  let handlersPromise = null;
+  const getHandlers = () =>
+    (handlersPromise ??= ready.then(({ service, accounts, updater }) => ({
+      windowControl,
+      appVersion: () => app.getVersion(),
+      updateState: () => updater.state(),
+      checkForUpdate: () => updater.checkNow(),
+      async setNightly(on) {
+        const settings = await service.setNightly(on);
+        updater.setNightly(settings.nightly);
+        return settings;
+      },
+      applyUpdate: () => updater.apply(),
+      ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
+      ...accountCalls(service, accounts),
+      downloadCatalogue: async (retailer) => {
+        const emit = throttleProgress((progress) => window?.webContents.send('gcc:progress', progress));
+        try {
+          return await service.downloadCatalogue(retailer, emit);
+        } finally {
+          emit.flush();
+        }
+      },
+      exportCatalogue: (format) => exportCatalogue(service, format),
+      openShopPage,
+    })));
   ipcMain.handle('gcc:call', async (event, name, args) => {
     // Only the app's own window may call in; store windows have no bridge at all,
     // and this window is never allowed to navigate away from its page. (Comparing
     // file addresses as text would be fragile with Windows paths.)
     if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Unexpected caller');
+    // Window controls and version need not wait for disk reads to finish.
+    if (name === 'windowControl') {
+      try {
+        return { value: windowControl(...args) };
+      } catch (error) {
+        return { error: error.message };
+      }
+    }
+    if (name === 'appVersion') return { value: app.getVersion() };
+    const handlers = await getHandlers();
     if (!Object.hasOwn(handlers, name)) throw new Error(`Unknown call: ${name}`);
     // Errors are returned as data so the message reaches the UI unwrapped.
     try {
@@ -169,7 +220,15 @@ function createWindow() {
     backgroundColor: '#101014',
     icon: path.join(here, '../../assets/icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      preload: path.join(here, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      enableWebSQL: false,
+      v8CacheOptions: 'bypassHeatCheck',
+    },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -227,20 +286,25 @@ if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
   app
     .whenReady()
     .then(async () => {
-      const accounts = createAccounts();
-      const service = await createService(app.getPath('userData'), { accounts });
-      const updater = createUpdater({
-        nightly: Boolean(service.getSettings().nightly),
-        onChange: (state) => window?.webContents.send('gcc:update', state),
-        beforeRestart: () => service.flush(),
-      });
-      registerCalls(service, accounts, updater);
+      // Boot the renderer window in parallel with reading persisted JSON files.
+      const ready = (async () => {
+        const accounts = createAccounts();
+        const service = await createService(app.getPath('userData'), { accounts });
+        const updater = createUpdater({
+          nightly: Boolean(service.getSettings().nightly),
+          onChange: (state) => window?.webContents.send('gcc:update', state),
+          beforeRestart: () => service.flush(),
+        });
+        return { accounts, service, updater };
+      })();
+      registerCalls(ready);
+      createWindow();
+      const { service, updater } = await ready;
       // Let any trolley write finish before the process goes away.
       app.once('will-quit', (event) => {
         event.preventDefault();
         service.flush().finally(() => app.exit(0));
       });
-      createWindow();
       updater.start();
       watchPrices(service);
     })

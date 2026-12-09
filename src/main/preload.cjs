@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('gcc', {
   async call(name, ...args) {
@@ -14,5 +14,8 @@ contextBridge.exposeInMainWorld('gcc', {
   },
   onWindowState(listener) {
     ipcRenderer.on('gcc:window', (_event, state) => listener(state));
+  },
+  trimMemory() {
+    webFrame.clearCache();
   },
 });

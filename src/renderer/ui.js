@@ -5,17 +5,29 @@ export const NAMES = { woolworths: 'Woolworths', newworld: 'New World' };
 export const call = (name, ...args) => window.gcc.call(name, ...args);
 export const $ = (selector) => document.querySelector(selector);
 
-/** Builds a DOM node. Shop data only ever goes in as text, never as HTML. */
-export function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (value === undefined || value === null || value === false) continue;
-    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (key === 'class') node.className = value;
-    else if (key.includes('-')) node.setAttribute(key, value); // data-*, aria-*
-    else node[key] = value;
+function appendChild(parent, child) {
+  if (child === null || child === undefined || child === false) return;
+  if (Array.isArray(child)) {
+    for (let i = 0; i < child.length; i++) appendChild(parent, child[i]);
+    return;
   }
-  node.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  parent.append(child);
+}
+
+/** Builds a DOM node. Shop data only ever goes in as text, never as HTML. */
+export function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  if (props) {
+    for (const key in props) {
+      const value = props[key];
+      if (value === undefined || value === null || value === false) continue;
+      if (key.charCodeAt(0) === 111 && key.charCodeAt(1) === 110) node.addEventListener(key.slice(2), value); // on*
+      else if (key === 'class') node.className = value;
+      else if (key.includes('-')) node.setAttribute(key, value); // data-*, aria-*
+      else node[key] = value;
+    }
+  }
+  for (let i = 0; i < children.length; i++) appendChild(node, children[i]);
   return node;
 }
 
@@ -63,14 +75,21 @@ export const centsFrom = (text) => {
   return value > 0 && Number.isFinite(value) ? Math.round(value * 100) : null;
 };
 
+const iconTemplates = new Map();
+
 export function icon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', 'ic');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', ICONS[name] ?? ICONS.aisle);
-  svg.append(path);
-  return svg;
+  const key = Object.hasOwn(ICONS, name) ? name : 'aisle';
+  let tpl = iconTemplates.get(key);
+  if (!tpl) {
+    tpl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    tpl.setAttribute('viewBox', '0 0 24 24');
+    tpl.setAttribute('class', 'ic');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', ICONS[key]);
+    tpl.append(path);
+    iconTemplates.set(key, tpl);
+  }
+  return tpl.cloneNode(true);
 }
 
 const AISLE_ICONS = [
@@ -138,10 +157,20 @@ export function keepIn(container, cache, items, keyOf, make) {
 export const amount = (product, quantity) => (product.perKg ? `${Number(quantity.toFixed(2))} kg` : String(quantity));
 
 export function picture(src, alt = '') {
-  const image = el('img', { src: src ?? '', alt, loading: 'lazy', draggable: false, class: 'pending' });
-  image.addEventListener('load', () => image.classList.remove('pending'));
-  if (!src) image.className = 'missing';
-  image.addEventListener('error', () => image.classList.add('missing'));
+  const image = document.createElement('img');
+  image.alt = alt;
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  image.draggable = false;
+  if (!src) {
+    image.className = 'missing';
+    return image;
+  }
+  image.className = 'pending';
+  image.addEventListener('load', () => image.classList.remove('pending'), { once: true });
+  image.addEventListener('error', () => image.classList.add('missing'), { once: true });
+  image.src = src;
+  if (image.complete && image.naturalWidth > 0) image.classList.remove('pending');
   return image;
 }
 

@@ -15,21 +15,64 @@ const nudgeText = ({ need, extraCents, deal }) => {
 
 export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChanged, onSwaps, onBundles, extra = () => null }) {
   const views = { woolworths: null, newworld: null };
+  const lineMaps = { woolworths: new Map(), newworld: new Map() };
   const latest = { woolworths: 0, newworld: 0 };
   const pending = { woolworths: 0, newworld: 0 };
   const busy = { woolworths: null, newworld: null };
-  const controls = new Set();
+  // Keyed by `${retailer}:${id}` for O(1) control updates instead of scanning every product on screen.
+  const controls = new Map();
   let justAdded = null; // the product whose stepper should spring into view
   let panel = null;
+  let panelScheduled = false;
 
   const keyOf = (product) => `${product.retailer}:${product.id}`;
-  const lineFor = (product) => views[product.retailer]?.lines.find((line) => line.product.id === product.id);
+  const rebuildIndex = (retailer) => {
+    const map = new Map();
+    for (const line of views[retailer]?.lines ?? []) map.set(line.product.id, line);
+    lineMaps[retailer] = map;
+  };
+  const lineFor = (product) => lineMaps[product.retailer]?.get(product.id);
   const quantityOf = (product) => lineFor(product)?.quantity ?? 0;
 
+  function syncControlKey(key) {
+    const group = controls.get(key);
+    if (!group) return;
+    for (const entry of group) {
+      if (!entry.holder.isConnected) group.delete(entry);
+      else fill(entry.holder, entry.product);
+    }
+    if (!group.size) controls.delete(key);
+  }
+
+  function flushPanel() {
+    panelScheduled = false;
+    renderPanel();
+    state.onTrolley?.();
+  }
+
+  function schedulePanel() {
+    if (panelScheduled) return;
+    panelScheduled = true;
+    queueMicrotask(flushPanel);
+  }
+
   function show(view) {
-    views[view.retailer] = view;
+    const retailer = view.retailer;
+    const prev = lineMaps[retailer];
+    views[retailer] = view;
+    rebuildIndex(retailer);
+    const next = lineMaps[retailer];
+    // Only sync controls whose quantity changed (or were added/removed).
+    for (const [id, line] of prev) {
+      if (next.get(id)?.quantity !== line.quantity) syncControlKey(`${retailer}:${id}`);
+    }
+    for (const [id, line] of next) {
+      if (prev.get(id)?.quantity !== line.quantity) syncControlKey(`${retailer}:${id}`);
+    }
+    justAdded = null;
     if (view.notice) toast(view.notice);
-    render();
+    renderPanel();
+    state.onTrolley?.();
   }
 
   /** Until a signed-out trolley is saved, work its totals out here. */
@@ -42,6 +85,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   /** Updates the screen at once, then lets the store's answer correct it. */
   async function setQuantity(product, quantity) {
     const retailer = product.retailer;
+    const key = keyOf(product);
     const view = views[retailer];
     const ticket = ++latest[retailer];
     pending[retailer]++;
@@ -54,17 +98,32 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       else view.lines.push({ product, quantity, totalCents });
       if (view.account.signedIn) view.subtotalCents += (quantity ? totalCents : 0) - before;
       else retotal(view);
+      rebuildIndex(retailer);
     }
-    render();
+    // O(1) immediate update for this product's controls; coalesce panel redraw for batch adds.
+    syncControlKey(key);
+    justAdded = null;
+    schedulePanel();
     try {
       const fresh = await call('setQuantity', retailer, product, quantity);
-      if (ticket === latest[retailer]) views[retailer] = fresh;
+      if (ticket === latest[retailer]) {
+        const prev = lineMaps[retailer];
+        views[retailer] = fresh;
+        rebuildIndex(retailer);
+        const next = lineMaps[retailer];
+        for (const [id, line] of prev) if (next.get(id)?.quantity !== line.quantity) syncControlKey(`${retailer}:${id}`);
+        for (const [id, line] of next) if (prev.get(id)?.quantity !== line.quantity) syncControlKey(`${retailer}:${id}`);
+      }
     } catch (error) {
       toast(`${NAMES[retailer]} would not update the trolley: ${error.message}`);
-      if (ticket === latest[retailer]) views[retailer] = await call('trolley', retailer).catch(() => views[retailer]);
+      if (ticket === latest[retailer]) {
+        views[retailer] = await call('trolley', retailer).catch(() => views[retailer]);
+        rebuildIndex(retailer);
+        syncControlKey(key);
+      }
     }
     pending[retailer]--;
-    render();
+    schedulePanel();
   }
 
   const more = (product) => {
@@ -113,9 +172,23 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   /** An add button for `product` that keeps itself up to date. */
   function control(product) {
     const holder = el('div', { class: 'act' });
-    controls.add({ holder, product });
+    const key = keyOf(product);
+    let group = controls.get(key);
+    if (!group) {
+      group = new Set();
+      controls.set(key, group);
+    }
+    group.add({ holder, product });
     fill(holder, product);
     return holder;
+  }
+
+  /** Drops detached controls so long browsing sessions never accumulate dead references. */
+  function prune() {
+    for (const [key, group] of controls) {
+      for (const entry of group) if (!entry.holder.isConnected) group.delete(entry);
+      if (!group.size) controls.delete(key);
+    }
   }
 
   async function run(retailer, label, name) {
@@ -352,18 +425,25 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   }
 
   function render() {
-    for (const entry of controls) {
-      if (!entry.holder.isConnected) controls.delete(entry);
-      else fill(entry.holder, entry.product);
-    }
+    prune();
+    for (const key of controls.keys()) syncControlKey(key);
     justAdded = null;
     renderPanel();
     state.onTrolley?.();
   }
 
+  function setFolded(folded) {
+    if (!panel) return;
+    panel.open.layer.inert = folded;
+    panel.folded.layer.inert = !folded;
+  }
+
   return {
     control,
     render,
+    renderPanel,
+    setFolded,
+    prune,
     show,
     signIn,
     signOut,
