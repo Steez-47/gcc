@@ -122,12 +122,18 @@ export function normalizeDetail(data) {
 
 const quote = (value) => `"${String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 
-/** Calls to the product API, authorised by whoever `client`'s cookies say we are. */
-export function createNewWorldApi(client) {
+/**
+ * Calls to the product API, authorised by whoever `client`'s cookies say we are.
+ * `signIn` supplies the token of a signed-in shopper, where there can be one.
+ */
+export function createNewWorldApi(client, { signIn } = {}) {
   let token = null;
   let pendingToken = null;
+  let rejected = null; // the last token the API refused
 
   async function fetchToken() {
+    const held = await signIn?.token(rejected);
+    if (held) return held;
     const data = await client.request(`${SITE}/api/user/get-current-user`, { method: 'POST' });
     if (!data.access_token) throw new Error('New World did not issue a visitor token');
     // Measure the lifetime against the server's clock so a wrong local clock is harmless.
@@ -144,12 +150,14 @@ export function createNewWorldApi(client) {
 
   async function call(path, { method = 'GET', body, idempotent } = {}) {
     for (let attempt = 0; ; attempt++) {
-      const headers = { authorization: `Bearer ${await getToken()}` };
+      const used = await getToken();
+      const headers = { authorization: `Bearer ${used}` };
       if (body) headers['content-type'] = 'application/json';
       try {
         return await client.request(`${API}${path}`, { method, headers, body: body && JSON.stringify(body), idempotent });
       } catch (error) {
         if (error instanceof HttpError && error.status === 401 && attempt === 0) {
+          rejected = used;
           token = null;
           continue;
         }

@@ -108,7 +108,7 @@ function accountCalls(service, accounts) {
       if (!view.account.signedIn) return view;
       await openStoreWindow(retailer, 'trolley', { parent: window });
       accounts[retailer].forget();
-      return service.refreshTrolley(retailer);
+      return service.refreshTrolley(retailer, { followAccount: true });
     },
   };
 }
