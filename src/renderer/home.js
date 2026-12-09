@@ -1,5 +1,5 @@
-// The home page: what you probably need, what is worth grabbing, then a feed of
-// shelves that carries on as you scroll.
+// The home page: what you probably need, what is worth grabbing, the basics, then
+// a feed of shelves that carries on as you scroll.
 //
 // Sections fill in as their data arrives and are only redrawn if it changed, and
 // the feed only ever adds to the end, so the page stays still while you use it.
@@ -10,6 +10,14 @@ import { dealText, percentOff as off, savingCents as saving, totalCents } from '
 import { metaFor } from './dialogs.js';
 import { createTiles } from './tiles.js';
 import { $, NAMES, aisleIcon, amount, call, dollars, el, icon, isOutage, keepIn, picture, price, setText, storeDown, toast } from './ui.js';
+
+const SPREAD_FROM = 5; // fewer specials than this cannot fill the big layout
+const CHIPS_UP_TO = 3; // a short usual shop has room to say what is in it
+const PART_NAMES = { homeDeals: 'deals', homePersonal: 'personal', homePairs: 'pairs', homeEssentials: 'essentials' };
+
+/** "$6.29", "2 × $4.71" or "1.5 kg · $3.89/kg". */
+const usualPrice = (product, quantity) =>
+  product.perKg ? `${amount(product, quantity)} · ${dollars(product.priceCents)}/kg` : `${quantity > 1 ? `${quantity} × ` : ''}${dollars(product.priceCents)}`;
 
 const cardName = (product) => (product.retailer === 'newworld' ? 'Clubcard' : 'your Rewards card');
 /** Fast structural fingerprint without JSON.stringify replacer overhead. */
@@ -42,7 +50,7 @@ const dueText = ({ due, every, since }) => {
   return every - since <= 1 ? 'Due tomorrow' : `Due in ${every - since} days`;
 };
 
-export function createHome({ state, trolley, rewards, openDetail, go, openWatches, shopAt, reload }) {
+export function createHome({ state, trolley, rewards, openDetail, go, openList, openWatches, shopAt, reload }) {
   const root = $('#home');
   const memory = new Map(); // what was last shown, per store
   const skipped = new Set(); // items left out of the usual shop
@@ -109,6 +117,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     return {
       node,
       measure,
+      title: (text) => setText(heading, text),
       note: (text) => setText(aside, text),
       /** Redraws only when `data` differs from what is on screen. */
       fill(data, build) {
@@ -154,11 +163,12 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     const title = el('b', {}, 'Your usual shop');
     const detail = el('p');
     const add = el('button', { class: 'light' });
+    const chips = entries.length <= CHIPS_UP_TO;
     const faces = entries.map(({ product, quantity }) => {
       const face = el(
         'button',
         {
-          class: 'face',
+          class: chips ? 'face named' : 'face',
           title: `${product.name} (${amount(product, quantity)}). Click to leave it out.`,
           'aria-label': product.name,
           onclick: () => {
@@ -166,7 +176,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
             update();
           },
         },
-        picture(product.image, '', 38),
+        picture(product.image, '', 40),
+        chips && el('span', { class: 'words' }, el('b', { class: 'ell' }, product.name), el('small', {}, usualPrice(product, quantity))),
       );
       return { face, product };
     });
@@ -180,7 +191,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       const list = wanted();
       const total = totalCents(list);
       const there = entries.filter(({ product }) => have(product)).length;
-      setText(detail, there ? `${there} already in your trolley. Click a photo to leave it out.` : 'What you buy most. Click a photo to leave it out.');
+      const how = `Click ${chips ? 'one' : 'a photo'} to leave it out.`;
+      setText(detail, there ? `${there} already in your trolley. ${how}` : `What you buy most. ${how}`);
       setText(add, list.length ? `Add ${list.length} ${list.length === 1 ? 'item' : 'items'} · ${dollars(total)}` : there ? 'All in your trolley' : 'Nothing selected');
       add.disabled = !list.length;
     }
@@ -240,6 +252,27 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       el('div', { class: 'spread' }, headline(top[0]), el('div', { class: 'quad' }, top.slice(1, 5).map((product) => tile(product)))),
       top.length > 5 && el('div', { class: 'strip' }, top.slice(5).map((product) => tile(product))),
     );
+
+  /** One of only a few specials: a card that holds its own without the rest. */
+  function dealCard(product) {
+    const deal = product.multibuy;
+    const card = product.memberOnly ? ` with ${cardName(product)}` : '';
+    return el(
+      'article',
+      { class: 'dealCard' },
+      el('div', { class: 'shot' }, open(product, picture(product.image, '', 150))),
+      el(
+        'div',
+        { class: 'words' },
+        el('strong', {}, deal ? dealText(deal).replace(/\.00$/, '') : `${off(product)}% off`),
+        el('button', { class: 'title ell', title: product.name, onclick: () => openDetail(product) }, product.name),
+        el('p', { class: 'ell' }, metaFor(product)),
+        el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : deal ? ' each' : ''), product.wasCents && el('s', {}, dollars(product.wasCents))),
+        el('p', { class: 'keep' }, `You keep ${dollars(saving(product))}${deal ? ` on ${deal.qty}` : ''}${card}`),
+      ),
+      trolley.control(product),
+    );
+  }
 
   function pairCard({ because, product }) {
     return el('article', { class: 'pairing' }, el('p', { class: 'because', title: because }, 'Goes with ', el('b', {}, because)), tile(product));
@@ -325,9 +358,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     const shortcuts = el(
       'div',
       { class: 'shortcuts' },
+      el('button', { onclick: openList }, icon('list'), 'Add from a list or recipe'),
       el('button', { onclick: () => go({ kind: 'specials' }) }, icon('special'), 'All specials'),
       el('button', { onclick: () => go({ kind: 'usuals' }) }, icon('usual'), 'Your usuals'),
-      el('button', { onclick: () => $('#query').focus() }, icon('search'), 'Search'),
     );
     const highlights = el('div', { class: 'highlights', hidden: true });
     const bands = {
@@ -336,6 +369,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       deals: band('deals', 'Biggest drops this week'),
       yours: band('yours', 'You buy these, and they’re cheaper'),
       pairs: band('pairs', 'Goes with your trolley'),
+      essentials: band('essentials', 'Everyday essentials'),
       again: band('again', 'Buy again'),
       aisles: band('aisles', 'Deals by aisle'),
     };
@@ -345,15 +379,16 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     nearEnd.disconnect();
     root.replaceChildren(
       el('section', { class: 'welcomeBand' }, el('div', { class: 'greet' }, hello, sub, cardNote, perks, highlights, shortcuts), slot),
-      aisles,
       bands.watched.node,
       bands.low.node,
       bands.deals.node,
       bands.yours.node,
       bands.pairs.node,
+      bands.essentials.node,
       bands.again.node,
       bands.aisles.node,
       problems,
+      aisles,
       feed,
       tail,
     );
@@ -418,14 +453,28 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
   function showDeals(deals) {
     const { bands } = page;
     // Most specials need the card, so someone without one can see very few.
-    const few = !card() && deals.top.length < 5;
-    page.cardNote.hidden = !few;
-    if (few) setText(page.cardNote, deals.top.length ? `Only a few specials at ${NAMES[state.retailer]} are open to everyone this week.` : `No specials open to everyone turned up at ${NAMES[state.retailer]} this week. Ones that need ${CARDS[state.retailer].a} are left out.`);
-    if (deals.top.length) bands.deals.fill(deals.top, () => spread(deals.top));
-    else bands.deals.hide();
-    if (deals.aisles.length) bands.aisles.fill(deals.aisles, () => el('div', { class: 'aisleGrid' }, deals.aisles.map(aisleTile)));
+    const without = !card();
+    const none = !deals.top.length;
+    const few = deals.top.length < SPREAD_FROM;
+    page.cardNote.hidden = !(without && none);
+    if (without && none) setText(page.cardNote, `No specials open to everyone turned up at ${NAMES[state.retailer]} this week. Ones that need ${CARDS[state.retailer].a} are left out.`);
+    if (none) bands.deals.hide();
+    else {
+      bands.deals.title(!few ? 'Biggest drops this week' : without ? `No ${CARDS[state.retailer].name} needed` : 'This week’s specials');
+      bands.deals.note(few && without ? 'Specials open to everyone this week' : '');
+      bands.deals.fill(deals.top, () => (few ? el('div', { class: 'dealCards' }, deals.top.map(dealCard)) : spread(deals.top)));
+    }
+    // One or two tiles on their own look like something failed to load.
+    if (deals.aisles.length >= 3) bands.aisles.fill(deals.aisles, () => el('div', { class: 'aisleGrid' }, deals.aisles.map(aisleTile)));
     else bands.aisles.hide();
     greet();
+  }
+
+  function showEssentials(products) {
+    const band = page.bands.essentials;
+    if (products.length < 4) return band.hide();
+    band.note(state.retailer === 'newworld' ? 'New World’s best sellers, one of each kind' : 'One of each kind, ready to add');
+    band.fill(products, () => el('div', { class: 'strip pantry staples' }, products.map((product) => tile(product))));
   }
 
   function showPersonal(personal) {
@@ -444,9 +493,12 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       const deals = personal.onSpecial.some((product) => product.multibuy) ? 'taking each deal once' : 'one of each';
       bands.yours.note(`Up to ${dollars(personal.onSpecial.reduce((sum, product) => sum + saving(product), 0))} off, ${deals}`);
     } else bands.yours.hide();
-    if (personal.buyAgain.length) {
-      bands.again.note(personal.fromAccount ? `From your ${NAMES[state.retailer]} purchases` : 'From what you have added here');
-      bands.again.fill(personal.buyAgain, () => el('div', { class: 'strip pantry' }, personal.buyAgain.map((product) => tile(product))));
+    // The usual shop is already on screen, so this is only the rest.
+    const usual = new Set(personal.usualShop.map((entry) => entry.product.id));
+    const more = personal.buyAgain.filter((product) => !usual.has(product.id));
+    if (more.length) {
+      bands.again.note(personal.fromAccount ? `More from your ${NAMES[state.retailer]} purchases` : 'More of what you have added here');
+      bands.again.fill(more, () => el('div', { class: `strip ${more.length > 8 ? 'pantry' : ''}` }, more.map((product) => tile(product))));
     } else bands.again.hide();
     const key = personal.errors.join('\n');
     if (problems.dataset.shown !== key) {
@@ -477,7 +529,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     try {
       const data = await call(name, retailer);
       if (!current()) return;
-      store[name === 'homeDeals' ? 'deals' : name === 'homePersonal' ? 'personal' : 'pairs'] = data;
+      store[PART_NAMES[name]] = data;
       apply(data);
     } catch (error) {
       if (current()) fail(error);
@@ -490,6 +542,11 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       toast(`Your history: ${error.message}`);
     });
   const loadPairs = () => fetchPart('homePairs', showPairs, (error) => console.warn(error.message));
+  const loadEssentials = () =>
+    fetchPart('homeEssentials', showEssentials, (error) => {
+      console.warn(error.message);
+      page.bands.essentials.hide();
+    });
 
   /** Watched products that have come down to the price asked for. */
   async function loadWatched() {
@@ -526,7 +583,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     showAisles();
     greet();
     if (seen.deals) showDeals(seen.deals);
-    else page.bands.deals.loading('spreadShape');
+    else page.bands.deals.loading(card() ? 'spreadShape' : 'dealsShape');
+    if (seen.essentials) showEssentials(seen.essentials);
+    else page.bands.essentials.loading('staplesShape');
     if (seen.personal) showPersonal(seen.personal);
     if (seen.pairs) showPairs(seen.pairs);
     trolley.prune?.();
@@ -542,6 +601,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       page.bands.deals.fill(error.message, () => el('p', { class: 'warn' }, `Specials could not be loaded: ${error.message}`));
     });
     loadPersonal();
+    loadEssentials();
     loadPairs();
     loadWatched();
     nearEnd.observe(page.tail);

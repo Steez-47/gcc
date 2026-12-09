@@ -188,6 +188,7 @@ export async function createService(
   return {
     getSettings: () => settings,
     homeDeals: (retailer) => (adapter(retailer), home.deals(retailer)),
+    homeEssentials: (retailer) => (adapter(retailer), home.essentials(retailer)),
     homePersonal: (retailer) => (adapter(retailer), home.personal(retailer)),
     homePairs: (retailer) => (adapter(retailer), home.pairs(retailer)),
     homeFeed: (retailer, cursor) => (adapter(retailer), home.feed(retailer, cursor)),

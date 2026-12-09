@@ -50,16 +50,14 @@ const shuffled = (list, random) => {
   return copy;
 };
 
-/** The order of the whole feed. `familiar` holds names of shelves you buy from. */
-export function planFeed(tree, { familiar = new Set(), random = Math.random } = {}) {
-  const shelves = shuffled(shelvesOf(tree), random);
-  const known = shelves.filter((shelf) => familiar.has(shelf.title)).map((shelf) => ({ ...shelf, familiar: true }));
+/** Shelves dealt out one from each department in turn, so neighbours differ. */
+function dealt(shelves, random) {
   const departments = new Map();
-  for (const shelf of shelves.filter((entry) => !familiar.has(entry.title))) {
+  for (const shelf of shelves) {
     if (!departments.has(shelf.from)) departments.set(shelf.from, []);
     departments.get(shelf.from).push(shelf);
   }
-  // Deal one from each department in turn without reallocating on every step.
+  // Deal without reallocating on every step.
   const mixed = [];
   const buckets = [...departments.values()];
   while (buckets.length) {
@@ -75,6 +73,19 @@ export function planFeed(tree, { familiar = new Set(), random = Math.random } = 
     }
     buckets.length = write;
   }
+  return mixed;
+}
+
+/**
+ * The order of the whole feed. `familiar` holds names of shelves you buy from,
+ * and `popular` those the store sells most from.
+ */
+export function planFeed(tree, { familiar = new Set(), popular = new Set(), random = Math.random } = {}) {
+  const shelves = shuffled(shelvesOf(tree), random);
+  const known = shelves.filter((shelf) => familiar.has(shelf.title)).map((shelf) => ({ ...shelf, familiar: true }));
+  const rest = shelves.filter((shelf) => !familiar.has(shelf.title));
+  // Milk and bread come long before bird seed.
+  const mixed = [...dealt(rest.filter((shelf) => popular.has(shelf.title)), random), ...dealt(rest.filter((shelf) => !popular.has(shelf.title)), random)];
   const plan = [];
   let mixedIdx = 0;
   let knownIdx = 0;

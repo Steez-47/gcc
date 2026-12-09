@@ -50,7 +50,7 @@ Turning it off again keeps the build you have until a newer release is out.
 
 ## What it does
 
-- **Home:** what needs a look today, your usual shop in one click, a button for every aisle, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley and deals by aisle, then a feed that carries on as you scroll: one shelf of the store after another, with collections of specials in between.
+- **Home:** what needs a look today, your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, everyday essentials from the store's best sellers, deals by aisle and a button for every aisle, then a feed that carries on as you scroll: one shelf of the store after another, the popular ones first, with collections of specials in between.
 - **Browse** the store the way you would walk it. A department opens as its aisles and an aisle as its shelves, each one a labelled row of like products with the size and price per kg or litre, so *Dried Pasta* is all pasta. A sign at the top lists what is down the aisle. Sorting applies within each shelf, not across the whole department. At New World, Specials are grouped by department too.
 - **Lists:** a single shelf, search results and your usuals are lists, sorted by price, price per kg or litre, or protein per dollar.
 - **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley. The bin on a line removes it, with Undo.

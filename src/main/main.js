@@ -16,6 +16,7 @@ const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz']);
 const CALLS = [
   'getSettings',
   'homeDeals',
+  'homeEssentials',
   'homePersonal',
   'homePairs',
   'homeFeed',

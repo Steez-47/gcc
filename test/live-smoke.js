@@ -124,6 +124,11 @@ for (const retailer of RETAILERS) {
     assert.ok(deals.top.length >= 5 && deals.aisles.length >= 3);
     return `best: ${deals.top[0].name}; ${deals.aisles.length} aisle tiles`;
   });
+  await check(`${retailer} everyday essentials`, async () => {
+    const basics = await service.homeEssentials(retailer);
+    assert.ok(basics.length >= 12);
+    return `${basics.length}, from ${basics.slice(0, 4).map((p) => p.name).join(', ')}`;
+  });
   await check(`${retailer} purchase history (signed out)`, async () => {
     const history = await accounts[retailer].history({ lookup: async () => [] });
     assert.deepEqual([history.buyAgain, history.purchases], [[], []]);
