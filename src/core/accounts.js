@@ -185,19 +185,27 @@ export function createWoolworthsAccount({ client }) {
     return data.data;
   }
 
+  async function readProfile() {
+    try {
+      return (await client.request(`${WOOLWORTHS}/auth/profile`)) || null;
+    } catch (error) {
+      if (error instanceof HttpError && [204, 401, 403].includes(error.status)) return null;
+      throw error;
+    }
+  }
+
   return {
+    /** Fast check for the sign-in window: skips the extra profile lookup. */
+    async isSignedIn() {
+      return Boolean(await readProfile());
+    },
     async status() {
-      try {
-        const profile = await client.request(`${WOOLWORTHS}/auth/profile`);
-        if (!profile) return { signedIn: false, name: null };
-        // The sign-in profile's "name" is usually the email address, so ask the
-        // customer record first.
-        const recorded = await recordedName(profile.sub ?? profile.email ?? profile.name);
-        return { signedIn: true, name: personName(recorded, profile.given_name, profile.name) };
-      } catch (error) {
-        if (error instanceof HttpError && [204, 401, 403].includes(error.status)) return { signedIn: false, name: null };
-        throw error;
-      }
+      const profile = await readProfile();
+      if (!profile) return { signedIn: false, name: null };
+      // The sign-in profile's "name" is usually the email address, so ask the
+      // customer record first.
+      const recorded = await recordedName(profile.sub ?? profile.email ?? profile.name);
+      return { signedIn: true, name: personName(recorded, profile.given_name, profile.name) };
     },
     async cart() {
       return normalizeWoolworthsCart((await graphql('CustomerCart', WOOLWORTHS_CART_QUERY)).customerCart);
@@ -301,11 +309,15 @@ export function orderDate(order) {
 export function createNewWorldAccount({ client }) {
   const api = createNewWorldApi(client);
   const cart = async () => normalizeNewWorldCart(await api.call('/cart'));
+  async function status() {
+    const claims = readToken(await api.getToken());
+    const signedIn = Array.isArray(claims.roles) && claims.roles.length > 0 && !claims.roles.includes('ANONYMOUS');
+    return { signedIn, name: signedIn && claims.firstName !== 'anonymous' ? personName(claims.firstName) : null };
+  }
   return {
-    async status() {
-      const claims = readToken(await api.getToken());
-      const signedIn = Array.isArray(claims.roles) && claims.roles.length > 0 && !claims.roles.includes('ANONYMOUS');
-      return { signedIn, name: signedIn && claims.firstName !== 'anonymous' ? personName(claims.firstName) : null };
+    status,
+    async isSignedIn() {
+      return (await status()).signedIn;
     },
     cart,
     /** Previous purchases, plus dates from past orders where they can be read. */

@@ -77,14 +77,17 @@ function accountCalls(service, accounts) {
   };
   const signIn = async (retailer) => {
     check(retailer);
+    let detected = false;
     await openStoreWindow(retailer, 'signIn', {
       parent: window,
       closeWhen: async () => {
         accounts[retailer].forget();
-        return (await accounts[retailer].status()).signedIn;
+        const ok = await accounts[retailer].isSignedIn();
+        if (ok) detected = true;
+        return ok;
       },
     });
-    accounts[retailer].forget();
+    if (!detected) accounts[retailer].forget();
     return service.refreshTrolley(retailer);
   };
   return {

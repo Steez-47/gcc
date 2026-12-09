@@ -5,6 +5,7 @@
 import { BrowserWindow, session } from 'electron';
 import { createNewWorldAccount, createWoolworthsAccount, PAGES } from '../core/accounts.js';
 import { createClient } from '../core/http.js';
+import { watchSignIn } from './signin.js';
 
 const sessions = new Map();
 
@@ -63,31 +64,19 @@ export function openStoreWindow(retailer, page, { parent, closeWhen } = {}) {
   const window = new BrowserWindow({ parent, width: 1120, height: 860, autoHideMenuBar: true, title: 'Loading…', webPreferences: webPreferences(retailer) });
   guard(window, retailer);
   const closed = new Promise((resolve) => {
-    let timer = null;
-    let checking = false;
-    if (closeWhen) {
-      const home = new URL(PAGES[retailer].home).origin;
-      timer = setInterval(async () => {
-        if (checking || window.isDestroyed() || window.webContents.isLoading()) return;
-        const address = window.webContents.getURL();
-        if (!URL.canParse(address) || new URL(address).origin !== home || new URL(address).pathname.startsWith('/auth/')) return;
-        checking = true;
-        try {
-          if ((await closeWhen()) && !window.isDestroyed()) window.close();
-        } catch (error) {
-          console.warn(`Sign-in check failed: ${error.message}`);
-        }
-        checking = false;
-      }, 2500);
-    }
+    const stop = closeWhen
+      ? watchSignIn({ window, cookies: storeSession(retailer).cookies, homeUrl: PAGES[retailer].home, closeWhen })
+      : null;
     window.on('closed', () => {
-      clearInterval(timer);
+      stop?.();
       open.delete(retailer);
       resolve();
     });
   });
   open.set(retailer, { window, closed });
-  window.loadURL(PAGES[retailer][page]).catch((error) => console.warn(`Could not load ${retailer} ${page}: ${error.message}`));
+  window.loadURL(PAGES[retailer][page]).catch((error) => {
+    if (!window.isDestroyed()) console.warn(`Could not load ${retailer} ${page}: ${error.message}`);
+  });
   return closed;
 }
 
