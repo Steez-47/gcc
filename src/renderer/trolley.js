@@ -4,7 +4,7 @@
 // and only the text that differs is rewritten, so photos and buttons stay still.
 
 import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
-import { $, NAMES, amount, call, centsFrom, dollars, el, icon, keepIn, photoAt, picture, price, setText, toast } from './ui.js';
+import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, photoAt, picture, price, setText, toast } from './ui.js';
 
 /** What completing a multibuy would do, in a few words. */
 const nudgeText = ({ need, extraCents, deal }) => {
@@ -191,7 +191,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     }
   }
 
-  async function run(retailer, label, name) {
+  // `quiet` is for checks nobody asked for: an outage already has its own message on the page.
+  async function run(retailer, label, name, { quiet = false } = {}) {
     busy[retailer] = label;
     render();
     try {
@@ -202,14 +203,15 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     } catch (error) {
       busy[retailer] = null;
       render();
-      toast(`${NAMES[retailer]}: ${error.message}`);
+      if (!isOutage(error.message)) toast(`${NAMES[retailer]}: ${error.message}`);
+      else if (!quiet) toast(`${NAMES[retailer]} isn’t answering right now.`);
     }
   }
 
   const signIn = (retailer) => run(retailer, 'Waiting for you to sign in…', 'signIn');
   const signOut = (retailer) => run(retailer, 'Signing out…', 'signOut');
   const checkout = (retailer) => run(retailer, 'Checkout is open in its own window…', 'checkout');
-  const refresh = (retailer) => run(retailer, 'Checking your account…', 'refreshTrolley');
+  const refresh = (retailer, options) => run(retailer, 'Checking your account…', 'refreshTrolley', options);
 
   // ---- the panel: an open layer and a folded one, both always present
 
@@ -325,8 +327,25 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     let nudge = null;
     const hint = el('button', { class: 'nudge', hidden: true, onclick: () => setQuantity(row.product, quantityOf(row.product) + nudge.need) });
     const old = el('small', { class: 'stale', hidden: true }, 'Price may be out of date');
+    const remove = el('button', {
+      type: 'button',
+      class: 'bin',
+      onclick: () => {
+        const product = row.product;
+        const had = quantityOf(product);
+        setQuantity(product, 0);
+        toast(`Removed ${product.name}`, {
+          label: 'Undo',
+          run: () => {
+            setQuantity(product, had);
+            // It comes back at the end of the list, which may be out of sight.
+            queueMicrotask(() => rows.get(keyOf(product))?.node.scrollIntoView({ block: 'nearest' }));
+          },
+        });
+      },
+    }, icon('bin'));
     const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) }, image);
-    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, steps, old, hint), total);
+    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, el('span', { class: 'lnTools' }, steps, remove), old, hint), total);
     row.update = (next) => {
       nudge = next.nudge;
       hint.hidden = !nudge;
@@ -336,6 +355,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       setText(name, next.product.name);
       name.title = next.product.name;
       thumb.setAttribute('aria-label', next.product.name);
+      remove.setAttribute('aria-label', `Remove ${next.product.name} from the trolley`);
+      remove.title = 'Remove from trolley';
       const photo = photoAt(next.product.image, 48);
       if (photo && image.getAttribute('src') !== photo) image.src = photo;
       setText(total, dollars(next.totalCents));
@@ -467,7 +488,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
         // A change made meanwhile will bring its own, newer view.
         if (!busy[retailer] && !pending[retailer]) show(view);
       } catch (error) {
-        toast(`Showing saved prices. ${NAMES[retailer]}: ${error.message}`);
+        toast(isOutage(error.message) ? `${NAMES[retailer]} isn’t answering, so these are saved prices.` : `Showing saved prices. ${NAMES[retailer]}: ${error.message}`);
       }
     },
   };

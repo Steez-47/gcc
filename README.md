@@ -50,10 +50,10 @@ Turning it off again keeps the build you have until a newer release is out.
 
 ## What it does
 
-- **Home:** a button for every aisle, your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley and deals by aisle, then a feed that carries on as you scroll: one shelf of the store after another, with collections of specials in between.
+- **Home:** what needs a look today, your usual shop in one click, a button for every aisle, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley and deals by aisle, then a feed that carries on as you scroll: one shelf of the store after another, with collections of specials in between.
 - **Browse** the store the way you would walk it. A department opens as its aisles and an aisle as its shelves, each one a labelled row of like products with the size and price per kg or litre, so *Dried Pasta* is all pasta. A sign at the top lists what is down the aisle. Sorting applies within each shelf, not across the whole department. At New World, Specials are grouped by department too.
 - **Lists:** a single shelf, search results and your usuals are lists, sorted by price, price per kg or litre, or protein per dollar.
-- **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley.
+- **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley. The bin on a line removes it, with Undo.
 - **Check out** on the store's own page. GCC never places an order itself.
 - **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
@@ -75,7 +75,7 @@ Turning it off again keeps the build you have until a newer release is out.
 - **Bundles:** save a trolley under a name and add it again in one click.
 - **Dietary needs** (New World): only show products tagged gluten free, vegan and so on.
 
-Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to search.
+Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to search, which offers your recent searches. The arrow beside the logo, **Alt + ←** or a mouse's back button goes back.
 
 ## Your account and data
 

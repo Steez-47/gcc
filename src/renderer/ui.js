@@ -7,6 +7,9 @@ export const NAMES = { woolworths: 'Woolworths', newworld: 'New World' };
 export const call = (name, ...args) => window.gcc.call(name, ...args);
 export const $ = (selector) => document.querySelector(selector);
 
+/** Whether an error means the store itself could not be used, not that one thing failed. */
+export const isOutage = (message) => /answered HTTP 5\d\d|Could not reach/.test(String(message));
+
 function appendChild(parent, child) {
   if (child === null || child === undefined || child === false) return;
   if (Array.isArray(child)) {
@@ -56,6 +59,9 @@ const ICONS = {
   settings: 'M10.3 3h3.4l.5 2.6 1.7 1 2.5-.9 1.7 3-2 1.7v3.2l2 1.7-1.7 3-2.5-.9-1.7 1-.5 2.6h-3.4l-.5-2.6-1.7-1-2.5.9-1.7-3 2-1.7v-3.2l-2-1.7 1.7-3 2.5.9 1.7-1zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   gift: 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C9 7 7 6 7 4.500S8 3 9 3c2 0 3 4 3 4zm0 0c3 0 5-1 5-2.500S16 3 15 3c-2 0-3 4-3 4z',
   basket: 'M3 9.5h18L19 20H5zM8 9.5 12 4l4 5.5',
+  recent: 'M4 5v5h5M4.5 10A8 8 0 1 1 4 13M12 8v5l3 2',
+  bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+  offline: 'M3 3l18 18M8.5 8.6C6 9.2 4 11.2 4 14a5 5 0 0 0 5 5h8M10 6.2A6.5 6.5 0 0 1 18.4 11 4 4 0 0 1 20.6 17.5',
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5l5 5',
   user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.500-6 8-6s8 2 8 6',
   left: 'M15 5l-7 7 7 7',
@@ -156,6 +162,27 @@ export function keepIn(container, cache, items, keyOf, make) {
   }
 }
 
+/** Stands in for a whole page of shelves when the store cannot be reached. */
+export function storeDown({ retailer, message, retry, shopAt }) {
+  const other = RETAILERS.find((name) => name !== retailer);
+  const theirs = /answered HTTP/.test(message);
+  return el(
+    'div',
+    { class: 'storeDown' },
+    el('span', { class: 'mark' }, icon('offline')),
+    el('h2', {}, `${NAMES[retailer]} isn’t answering right now`),
+    el('p', {}, theirs ? 'The problem is on their website, not your computer.' : 'Check your internet connection, then try again.'),
+    el('p', { class: 'note' }, 'Your trolley, bundles and price watches are saved on this computer.'),
+    el(
+      'div',
+      { class: 'row' },
+      el('button', { class: 'solid', onclick: retry }, 'Try again'),
+      el('button', { class: 'plain', onclick: () => shopAt(other) }, `Shop at ${NAMES[other]}`),
+    ),
+    el('details', {}, el('summary', {}, 'What went wrong'), el('p', { class: 'note' }, message)),
+  );
+}
+
 export const amount = (product, quantity) => (product.perKg ? `${Number(quantity.toFixed(2))} kg` : String(quantity));
 
 /** The photo `src`, as small as can be while still sharp when shown `shownAt` CSS pixels wide. */
@@ -185,9 +212,12 @@ export function picture(src, alt = '', shownAt = 0) {
 }
 
 let toastTimer;
-export function toast(message) {
+export function toast(message, action) {
   const box = $('#toast');
   box.textContent = message;
+  if (action) {
+    box.append(el('button', { type: 'button', onclick: () => ((box.hidden = true), action.run()) }, action.label));
+  }
   box.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (box.hidden = true), 7000);

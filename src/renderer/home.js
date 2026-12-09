@@ -9,7 +9,7 @@ import { CARDS, hasCard } from '../core/cards.js';
 import { dealText, percentOff as off, savingCents as saving, totalCents } from '../core/pricing.js';
 import { metaFor } from './dialogs.js';
 import { createTiles } from './tiles.js';
-import { $, NAMES, aisleIcon, amount, call, dollars, el, icon, keepIn, picture, price, setText, toast } from './ui.js';
+import { $, NAMES, aisleIcon, amount, call, dollars, el, icon, isOutage, keepIn, picture, price, setText, storeDown, toast } from './ui.js';
 
 const cardName = (product) => (product.retailer === 'newworld' ? 'Clubcard' : 'your Rewards card');
 /** Fast structural fingerprint without JSON.stringify replacer overhead. */
@@ -42,7 +42,7 @@ const dueText = ({ due, every, since }) => {
   return every - since <= 1 ? 'Due tomorrow' : `Due in ${every - since} days`;
 };
 
-export function createHome({ state, trolley, rewards, openDetail, go, openWatches }) {
+export function createHome({ state, trolley, rewards, openDetail, go, openWatches, shopAt, reload }) {
   const root = $('#home');
   const memory = new Map(); // what was last shown, per store
   const skipped = new Set(); // items left out of the usual shop
@@ -283,7 +283,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
 
   async function loadFeed() {
     const current = page;
-    if (!current || !visible() || current.feeding || current.cursor === null) return;
+    if (!current || !visible() || current.feeding || current.down || current.cursor === null) return;
     current.feeding = true;
     const mine = ticket;
     current.tail.replaceChildren(waiting());
@@ -305,6 +305,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     } catch (error) {
       if (mine !== ticket) return;
       // Stays marked as busy so that only the button tries again.
+      if (current.down) return current.tail.replaceChildren();
       current.tail.replaceChildren(
         el('p', { class: 'warn' }, `More shelves could not be loaded: ${error.message}`),
         el('button', { class: 'solid', onclick: () => ((current.feeding = false), loadFeed()) }, 'Try again'),
@@ -328,6 +329,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       el('button', { onclick: () => go({ kind: 'usuals' }) }, icon('usual'), 'Your usuals'),
       el('button', { onclick: () => $('#query').focus() }, icon('search'), 'Search'),
     );
+    const highlights = el('div', { class: 'highlights', hidden: true });
     const bands = {
       watched: band('watched', 'At your price', 'Things you asked GCC to watch'),
       low: band('low', 'Running low?', 'Based on how often you buy these'),
@@ -342,7 +344,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     const tail = el('div', { class: 'feedTail' });
     nearEnd.disconnect();
     root.replaceChildren(
-      el('section', { class: 'welcomeBand' }, el('div', { class: 'greet' }, hello, sub, cardNote, perks, shortcuts), slot),
+      el('section', { class: 'welcomeBand' }, el('div', { class: 'greet' }, hello, sub, cardNote, perks, highlights, shortcuts), slot),
       aisles,
       bands.watched.node,
       bands.low.node,
@@ -355,8 +357,30 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       feed,
       tail,
     );
-    return { hello, sub, cardNote, perks, slot, aisles, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
+    return { hello, sub, cardNote, perks, highlights, shortcuts, found: {}, slot, aisles, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
   }
+
+  /** What is worth a look today, as one line each that jumps to the section. */
+  function highlight(key, entry) {
+    page.found[key] = entry;
+    const rows = ['low', 'yours', 'watched'].map((name) => [name, page.found[name]]).filter(([, found]) => found);
+    page.highlights.hidden = !rows.length;
+    page.shortcuts.hidden = rows.length > 0;
+    page.highlights.replaceChildren(
+      ...rows.map(([name, found]) =>
+        el(
+          'button',
+          { class: `highlight ${name}`, onclick: () => page.bands[name].node.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }) },
+          el('span', { class: 'mark' }, icon(found.glyph)),
+          el('span', { class: 'words' }, el('b', {}, found.title), el('small', { class: 'ell' }, found.detail)),
+          icon('right'),
+        ),
+      ),
+    );
+  }
+
+  const several = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  const names = (products) => products.slice(0, 3).map((product) => product.name).join(', ');
 
   /** One button per department, so the way into the shelves is on the first page. */
   function showAisles() {
@@ -411,6 +435,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       slot.dataset.shown = shop;
       slot.replaceChildren(usualCard(personal));
     }
+    highlight('low', personal.runningLow.length && { glyph: 'usual', title: `${several(personal.runningLow.length, 'regular is', 'regulars are')} running low`, detail: names(personal.runningLow.map((entry) => entry.product)) });
+    highlight('yours', personal.onSpecial.length && { glyph: 'special', title: `${several(personal.onSpecial.length, 'thing you buy is', 'things you buy are')} cheaper this week`, detail: `Save up to ${dollars(personal.onSpecial.reduce((sum, product) => sum + saving(product), 0))}` });
     if (personal.runningLow.length) bands.low.fill(personal.runningLow, () => el('div', { class: 'strip' }, personal.runningLow.map(dial)));
     else bands.low.hide();
     if (personal.onSpecial.length) {
@@ -472,6 +498,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
       const { watches } = await call('watches', state.retailer);
       if (mine !== ticket) return;
       const hits = watches.filter((watch) => watch.hit);
+      highlight('watched', hits.length && { glyph: 'bell', title: `${several(hits.length, 'watched item has', 'watched items have')} reached your price`, detail: names(hits.map((watch) => watch.product)) });
       if (!hits.length) return page.bands.watched.hide();
       page.bands.watched.fill(hits, () =>
         el(
@@ -504,6 +531,14 @@ export function createHome({ state, trolley, rewards, openDetail, go, openWatche
     if (seen.pairs) showPairs(seen.pairs);
     trolley.prune?.();
     fetchPart('homeDeals', showDeals, (error) => {
+      if (isOutage(error.message)) {
+        page.down = true;
+        page.tail.replaceChildren();
+        // The one message covers whatever else could not be loaded.
+        page.problems.hidden = true;
+        page.problems.before(storeDown({ retailer: state.retailer, message: error.message, retry: reload, shopAt }));
+        return page.bands.deals.hide();
+      }
       page.bands.deals.fill(error.message, () => el('p', { class: 'warn' }, `Specials could not be loaded: ${error.message}`));
     });
     loadPersonal();

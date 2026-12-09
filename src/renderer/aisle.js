@@ -5,7 +5,7 @@
 // and is as tall empty as it is full, so nothing moves while they fill in.
 
 import { badgeFor, createTiles } from './tiles.js';
-import { $, call, el, icon } from './ui.js';
+import { $, NAMES, call, el, icon, isOutage, storeDown } from './ui.js';
 
 const SHOWN = 16; // products on a bay before "See all"
 const AT_ONCE = 3; // bays asked of the store at the same time
@@ -16,7 +16,7 @@ const items = (total, capped) => `${total.toLocaleString()}${capped ? '+' : ''} 
 
 const waitingRow = () => el('div', { class: 'bayWaiting', 'aria-label': 'Loading' }, Array.from({ length: 8 }, () => el('div', { class: 'skeleton' })));
 
-export function createAisle({ state, trolley, openDetail, go, order, serverSort, diet, showEverything, emptySpecials }) {
+export function createAisle({ state, trolley, openDetail, go, order, serverSort, diet, showEverything, emptySpecials, shopAt }) {
   const root = $('#bays');
   const { tile } = createTiles({ trolley, openDetail });
   const queue = [];
@@ -123,7 +123,9 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
       el(
         'div',
         { class: 'bayFail' },
-        el('p', { class: 'warn' }, `Could not load ${bay.spec.title}: ${error.message}`),
+        isOutage(error.message)
+          ? el('p', { class: 'note' }, `${NAMES[state.retailer]} didn’t answer for ${bay.spec.title}.`)
+          : el('p', { class: 'warn' }, `Could not load ${bay.spec.title}: ${error.message}`),
         el('button', { class: 'plain', onclick: () => ((bay.state = 'waiting'), bay.body.replaceChildren(waitingRow()), queue.push(bay), pump()) }, 'Try again'),
       ),
     );
@@ -167,8 +169,11 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     if (!failed) return false;
     const message = failed.error;
     stop();
+    const retry = () => show(plan);
     root.replaceChildren(
-      el('div', { class: 'bayFoot' }, el('p', { class: 'warn' }, `Could not load this page: ${message}`), el('button', { class: 'solid', onclick: () => show(plan) }, 'Try again')),
+      isOutage(message)
+        ? storeDown({ retailer: state.retailer, message, retry, shopAt })
+        : el('div', { class: 'bayFoot' }, el('p', { class: 'warn' }, `Could not load this page: ${message}`), el('button', { class: 'solid', onclick: retry }, 'Try again')),
     );
     return true;
   }

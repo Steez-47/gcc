@@ -355,7 +355,8 @@ async function run(index) {
 
     // sorting redraws the whole list
     t0 = await ev('performance.now()');
-    await ev(`(() => { const s = document.querySelector('#title select'); s.value = 'price'; s.dispatchEvent(new Event('change')); })()`);
+    // "Lowest price", as a button or (up to 1.5) as a drop-down, so old and new builds compare.
+    await ev(`(() => { const s = document.querySelector('#title select'); if (s) { s.value = 'price'; s.dispatchEvent(new Event('change')); } else document.querySelectorAll('#title .sorts button')[1].click(); })()`);
     result.scenarios.sortLongListMs = Math.round((await ev('window.__tick()')) - t0);
     await sleep(800);
 

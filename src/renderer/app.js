@@ -11,7 +11,7 @@ import { createTitleBar } from './titlebar.js';
 import { createTools } from './tools.js';
 import { createTrolleyPanel } from './trolley.js';
 import { createUpdateButton } from './update.js';
-import { $, NAMES, RETAILERS, aisleIcon, call, dollars, el, icon, picture, price, toast } from './ui.js';
+import { $, NAMES, RETAILERS, aisleIcon, call, dollars, el, icon, isOutage, picture, price, storeDown, toast } from './ui.js';
 
 const remembered = (key) => {
   try {
@@ -56,7 +56,7 @@ const trolley = createTrolleyPanel({
     state.settings = await call('getSettings');
     delete state.categories[retailer];
     // Prices have changed, so the page reloads, but it stays the same page.
-    if (retailer === state.retailer) await enter(retailer, state.section?.kind === 'aisle' ? null : state.section);
+    if (retailer === state.retailer) await reopen(retailer);
   },
 });
 // Rewards belong to the Everyday Rewards card, so they go when the shopper has none.
@@ -99,6 +99,8 @@ const home = createHome({
   openDetail: (product) => openDetail(product),
   go: (section) => go(section),
   openWatches: () => tools.watches(),
+  shopAt: (retailer) => switchRetailer(retailer),
+  reload: () => enter(state.retailer),
 });
 
 const bayView = createAisle({
@@ -111,6 +113,7 @@ const bayView = createAisle({
   diet: () => dietNow(),
   showEverything: () => setAnyDiet(true),
   emptySpecials: () => (cardFreeSpecials() ? noCardSpecials() : null),
+  shopAt: (retailer) => switchRetailer(retailer),
 });
 
 const dietNow = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
@@ -149,7 +152,7 @@ async function loadStores(retailer) {
   try {
     state.stores[retailer] = await call('stores', retailer);
   } catch (error) {
-    toast(`${NAMES[retailer]} stores: ${error.message}`);
+    if (!isOutage(error.message)) toast(`${NAMES[retailer]} stores: ${error.message}`);
   }
 }
 
@@ -163,7 +166,7 @@ async function loadCategories(retailer) {
     state.categories[retailer] = await call('categories', retailer);
   } catch (error) {
     delete state.categories[retailer];
-    toast(`${NAMES[retailer]} aisles: ${error.message}`);
+    if (!isOutage(error.message)) toast(`${NAMES[retailer]} aisles: ${error.message}`);
   }
   loadingAisles.delete(retailer);
   if (retailer === state.retailer) {
@@ -255,7 +258,28 @@ const planFor = (section) => baysFor(state.categories[state.retailer], section, 
 /** Whether `section` would be laid out as bays, if only the aisles had arrived. */
 const couldBeBays = (section) => (section.kind === 'aisle' && !section.shelf) || (section.kind === 'specials' && !section.department && SPECIALS_BY_DEPARTMENT[state.retailer]);
 
+const visited = []; // where you have been in this store, newest last
+
+/** Another store, or store location, has other aisles, so there is nothing to go back to. */
+function forgetVisited() {
+  visited.length = 0;
+  state.section = null;
+}
+
+function back() {
+  const previous = visited.pop();
+  if (!previous) return;
+  state.section = null; // so that going back is not itself remembered
+  go(previous);
+}
+
 function go(section) {
+  const from = state.section;
+  if (from && JSON.stringify(from) !== JSON.stringify(section)) {
+    visited.push(from);
+    if (visited.length > 30) visited.shift();
+  }
+  $('#back').disabled = !visited.length;
   state.section = section;
   state.anyDiet = false;
   state.plan = null;
@@ -300,6 +324,7 @@ function go(section) {
 
 /** Shows a store from the top, on its home page unless told otherwise. */
 async function enter(retailer, section) {
+  if (retailer !== state.retailer) forgetVisited();
   state.retailer = retailer;
   state.listing = emptyListing();
   state.ticket++;
@@ -314,7 +339,7 @@ async function enter(retailer, section) {
     // Ask the store once per run whether we are still signed in.
     if (!state.refreshed.has(retailer) && !trolley.isBusy(retailer)) {
       state.refreshed.add(retailer);
-      await trolley.refresh(retailer);
+      await trolley.refresh(retailer, { quiet: true });
     }
     await trolley.reprice(retailer);
   });
@@ -328,6 +353,13 @@ async function switchRetailer(retailer) {
   // A search follows you to the other store; aisles differ between stores, and so
   // does what can be asked of the specials.
   await enter(retailer, previous?.kind === 'aisle' ? null : previous?.kind === 'specials' ? { kind: 'specials' } : previous);
+}
+
+/** After a change of store location: the same page again, unless it is an aisle the new one may not have. */
+function reopen(retailer) {
+  const section = state.section?.kind === 'aisle' ? null : state.section;
+  forgetVisited();
+  return enter(retailer, section);
 }
 
 function chooseStore(retailer, after) {
@@ -345,7 +377,7 @@ function chooseStore(retailer, after) {
         }
         delete state.categories[retailer];
         // Settings can change the other store's location without switching to it.
-        if (retailer === state.retailer) await enter(retailer, state.section?.kind === 'aisle' ? null : state.section);
+        if (retailer === state.retailer) await reopen(retailer);
         else renderHeader();
         after?.();
       },
@@ -490,9 +522,13 @@ function buildRail() {
     railButton({ label: 'Your usuals', hint: 'things you have added to your trolley before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
     railButton({ label: 'Specials', hint: 'everything marked down this week', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
     el('p', { class: 'railLabel' }, 'Plan & save'),
-    railButton({ label: 'Shopping list', hint: 'paste a list or a recipe link and GCC finds the items', glyph: icon('list'), onclick: () => tools.shoppingList() }),
-    railButton({ label: 'Bundles', hint: 'save your trolley, then add it all again in one click', glyph: icon('bundle'), onclick: () => tools.bundles() }),
-    railButton({ label: 'Price watch', hint: 'get a notification when something drops to your price', glyph: icon('bell'), onclick: () => tools.watches() }),
+    el(
+      'div',
+      { class: 'planRow' },
+      railButton({ label: 'List', title: 'Shopping list: paste a list or a recipe link and GCC finds the items', 'aria-label': 'Shopping list', glyph: icon('list'), onclick: () => tools.shoppingList() }),
+      railButton({ label: 'Bundles', hint: 'save your trolley, then add it all again in one click', glyph: icon('bundle'), onclick: () => tools.bundles() }),
+      railButton({ label: 'Watch', title: 'Price watch: get a notification when something drops to your price', 'aria-label': 'Price watch', glyph: icon('bell'), onclick: () => tools.watches() }),
+    ),
     el('p', { class: 'railLabel' }, 'Aisles'),
     (departments ?? []).map(departmentBlock),
     !departments?.length && el('p', { class: 'note' }, departments ? 'Loading aisles…' : 'Aisles unavailable'),
@@ -503,7 +539,8 @@ function buildRail() {
     el(
       'div',
       { class: 'railFoot' },
-      state.retailer === 'newworld' && railButton({ label: dietNow().join(', ') || 'Dietary needs', glyph: icon('leaf'), onclick: () => tools.diet() }),
+      // Only an icon shows, so it is lit while a diet is filtering what you see.
+      state.retailer === 'newworld' && railButton({ label: dietNow().join(', ') || 'Dietary needs', class: dietNow().length ? 'nav lit' : 'nav', glyph: icon('leaf'), onclick: () => tools.diet() }),
       railButton({ label: 'Settings', glyph: icon('settings'), onclick: openSettings }),
       foldButton,
     ),
@@ -563,36 +600,43 @@ function renderTitle() {
   // One step back up: from a shelf to its aisle, from an aisle to its department.
   const above = section.kind === 'specials' && section.department ? { label: 'Specials', to: null } : section.shelf ? { label: aisle?.name, to: { aisle: section.aisle } } : aisle ? { label: department.name, to: {} } : null;
   const bays = state.plan;
+  const failed = Boolean(state.listing.error) && !products.length;
   // Without a card most departments turn out to have nothing, so their number would mislead.
-  const count = bays ? (cardFreeSpecials() ? '' : countOf(bays.bays.length, bays.noun)) : loading && !products.length ? '' : `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'item' : 'items'}`;
-  const sort = el(
-    'select',
-    {
-      'aria-label': 'Sort by',
-      onchange: (event) => {
-        const wasServer = serverSort();
-        state.sort = event.target.value;
-        // Every shelf on an aisle page is sorted, and asked for again if the store sorts it.
-        if (state.plan) {
-          bayView.reload();
-          renderTitle();
-          return;
-        }
-        // The store has to be asked again to change the order it sends.
-        if (wasServer || serverSort()) load();
-        else renderShelves();
-        renderTitle();
-        renderFoot();
-        if (state.sort === 'protein') rankProtein();
-      },
-    },
-    el('option', { value: '' }, 'Most popular'),
-    el('option', { value: 'price' }, 'Lowest price'),
-    el('option', { value: 'unit' }, 'Best value per kg or litre'),
+  const count = bays ? (cardFreeSpecials() ? '' : countOf(bays.bays.length, bays.noun)) : failed || (loading && !products.length) ? '' : `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'item' : 'items'}`;
+  const choose = (value) => {
+    if (value === state.sort) return;
+    const wasServer = serverSort();
+    state.sort = value;
+    // Every shelf on an aisle page is sorted, and asked for again if the store sorts it.
+    if (state.plan) {
+      bayView.reload();
+      renderTitle();
+      return;
+    }
+    // The store has to be asked again to change the order it sends.
+    if (wasServer || serverSort()) load();
+    else renderShelves();
+    renderTitle();
+    renderFoot();
+    if (state.sort === 'protein') rankProtein();
+  };
+  const choices = [
+    ['', 'Popular', 'Most popular'],
+    ['price', 'Price', 'Lowest price first'],
+    ['unit', 'Unit price', 'Best value per kg or litre'],
     // Reading nutrition is done a list at a time.
-    !bays && el('option', { value: 'protein' }, 'Most protein per $'),
+    !bays && ['protein', 'Protein', 'Most protein per $'],
+  ].filter(Boolean);
+  const reach = bays ? 'Sorts the products on each shelf' : inStoreOrder() ? 'Sorts everything in this list' : 'Sorts the items loaded so far';
+  const sort = el(
+    'div',
+    { class: 'sorts', role: 'group', 'aria-label': 'Sort by' },
+    choices.map(([value, label, hint]) =>
+      el('button', { class: value === state.sort ? 'on' : '', 'aria-pressed': String(value === state.sort), title: `${hint}. ${reach}.`, onclick: () => choose(value) }, label),
+    ),
   );
-  sort.value = state.sort;
+  // The buttons are made anew each time, so keyboard focus has to be handed on.
+  const sorting = Boolean(document.activeElement?.closest?.('.sorts'));
   const diet = section.kind === 'usuals' ? [] : dietNow();
   $('#title').replaceChildren(
     above?.label
@@ -610,15 +654,10 @@ function renderTitle() {
           state.anyDiet ? '' : icon('close'),
         )
       : '',
-    el('label', { title: bays ? 'Sorts the products on each shelf' : inStoreOrder() ? 'Sorts everything in this list' : 'Sorts the items loaded so far' }, 'Sort by', sort),
+    // There is nothing to sort when nothing could be loaded.
+    failed ? '' : sort,
   );
-  // Each bay's sticky label sits just under #title; measure asynchronously to avoid forced sync reflow.
-  if (bays) {
-    requestAnimationFrame(() => {
-      const height = $('#title').offsetHeight;
-      if (height) $('#main').style.setProperty('--titleH', `${height}px`);
-    });
-  }
+  if (sorting) $('#title .sorts .on')?.focus();
 }
 
 function setAnyDiet(on) {
@@ -743,7 +782,9 @@ function renderFoot() {
   const section = state.section;
   if (section?.kind === 'home') return;
   const foot = $('#listFoot');
-  if (error) {
+  if (error && !products.length && isOutage(error)) {
+    foot.replaceChildren(storeDown({ retailer: state.retailer, message: error, retry: () => enter(state.retailer, state.section), shopAt: switchRetailer }));
+  } else if (error) {
     foot.replaceChildren(el('p', { class: 'warn' }, error), el('button', { class: 'solid', onclick: () => load({ more: products.length > 0 }) }, 'Try again'));
   } else if (loading) {
     foot.replaceChildren(el('p', { class: 'note' }, products.length ? 'Loading more…' : ''));
@@ -755,6 +796,23 @@ function renderFoot() {
     );
   } else if (!products.length && !hasMore && cardFreeSpecials()) {
     foot.replaceChildren(...noCardSpecials());
+  } else if (!products.length && !hasMore && section.kind === 'search') {
+    const other = RETAILERS.find((name) => name !== state.retailer);
+    foot.replaceChildren(
+      el(
+        'div',
+        { class: 'noResults' },
+        el('span', { class: 'mark' }, icon('search')),
+        el('h2', {}, `Nothing for “${section.query}” at ${NAMES[state.retailer]}`),
+        el('p', { class: 'note' }, 'Check the spelling, try a shorter word, or look somewhere else.'),
+        el(
+          'div',
+          { class: 'row' },
+          el('button', { class: 'solid', onclick: () => switchRetailer(other) }, `Search ${NAMES[other]} instead`),
+          el('button', { class: 'plain', onclick: () => go({ kind: 'specials' }) }, 'Browse specials'),
+        ),
+      ),
+    );
   } else if (!products.length && !hasMore) {
     foot.replaceChildren(
       el('h2', {}, section.kind === 'usuals' ? 'Nothing here yet' : 'No products found'),
@@ -784,6 +842,42 @@ function noCardSpecials() {
   ];
 }
 
+// ---------------------------------------------------------------- recent searches
+
+const RECENT = 'recentSearches';
+const recentSearches = () => {
+  try {
+    return JSON.parse(localStorage.getItem(RECENT)) ?? [];
+  } catch {
+    return [];
+  }
+};
+const keepSearches = (list) => {
+  try {
+    localStorage.setItem(RECENT, JSON.stringify(list.slice(0, 6)));
+  } catch {
+    // Only a convenience.
+  }
+};
+
+function showRecent() {
+  const box = $('#recent');
+  const list = recentSearches();
+  box.hidden = !list.length || $('#query').value.trim() !== '';
+  if (box.hidden || box.contains(document.activeElement)) return;
+  box.replaceChildren(
+    el('header', {}, el('b', {}, 'Recent searches'), el('button', { type: 'button', onclick: () => (keepSearches([]), (box.hidden = true)) }, 'Clear')),
+    ...list.map((query) =>
+      el('button', { type: 'button', class: 'recentRow', onclick: () => ((box.hidden = true), $('#query').blur(), search(query)) }, icon('recent'), el('span', { class: 'ell' }, query)),
+    ),
+  );
+}
+
+function search(query) {
+  keepSearches([query, ...recentSearches().filter((entry) => entry.toLowerCase() !== query.toLowerCase())]);
+  go({ kind: 'search', query });
+}
+
 // ---------------------------------------------------------------- start
 
 new IntersectionObserver(
@@ -805,16 +899,56 @@ window.addEventListener('resize', () => {
     bayView.measure();
   });
 });
+// Each bay's sticky label sits just under the page title, which takes a second line in a narrow window.
+new ResizeObserver(([entry]) => {
+  const height = entry.target.offsetHeight;
+  if (height) $('#main').style.setProperty('--titleH', `${height}px`);
+}).observe($('#title'));
 // Coming back after a while, saved prices may have moved on.
 window.addEventListener('focus', () => {
   if (state.settings?.retailer && state.refreshed.has(state.retailer)) trolley.reprice(state.retailer);
 });
 $('#brand').addEventListener('click', () => go({ kind: 'home' }));
+$('#back').append(icon('left'));
+$('#back').addEventListener('click', back);
+document.addEventListener('mouseup', (event) => {
+  if (event.button === 3 && $('#welcome').hidden && !document.querySelector('dialog[open]')) back();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.altKey && event.key === 'ArrowLeft' && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    back();
+  }
+});
 $('.searchIcon').replaceWith(icon('search'));
 $('#searchForm').addEventListener('submit', (event) => {
   event.preventDefault();
   const query = $('#query').value.trim();
-  if (query) go({ kind: 'search', query });
+  if (query) {
+    $('#recent').hidden = true;
+    search(query);
+  }
+});
+for (const type of ['focus', 'click', 'input']) $('#query').addEventListener(type, showRecent);
+// Pressing inside the list must not take focus from the box and close it first.
+$('#recent').addEventListener('mousedown', (event) => event.preventDefault());
+$('#searchForm').addEventListener('focusout', (event) => {
+  if (!event.currentTarget.contains(event.relatedTarget)) $('#recent').hidden = true;
+});
+$('#searchForm').addEventListener('keydown', (event) => {
+  const box = $('#recent');
+  if (box.hidden) return;
+  if (event.key === 'Escape') {
+    // Focusing the box opens the list, so it is closed afterwards.
+    $('#query').focus();
+    box.hidden = true;
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  const stops = [$('#query'), ...box.querySelectorAll('.recentRow')];
+  const at = stops.indexOf(document.activeElement);
+  stops[(at + (event.key === 'ArrowDown' ? 1 : stops.length - 1)) % stops.length].focus();
 });
 document.addEventListener('keydown', (event) => {
   if (event.target?.closest?.('input, select, textarea') || document.querySelector('dialog[open]') || event.ctrlKey || event.metaKey) return;

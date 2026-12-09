@@ -90,7 +90,7 @@ img.missing { visibility: hidden; }
 #app.foldRight { --right: 84px; }
 
 /* The header is the window's title bar: drag it anywhere that is not a control. */
-#head { grid-area: head; display: flex; align-items: center; gap: 14px; padding-right: 148px; color: #fff; min-width: 0; contain: layout style; -webkit-app-region: drag; }
+#head { grid-area: head; position: relative; z-index: 10; display: flex; align-items: center; gap: 14px; padding-right: 148px; color: #fff; min-width: 0; contain: layout style; -webkit-app-region: drag; }
 #head :is(button, input, form, .menu) { -webkit-app-region: no-drag; }
 #winbar { position: fixed; top: 0; right: 0; z-index: 30; height: 68px; display: flex; align-items: center; gap: 4px; padding-right: 12px; color: #fff; -webkit-app-region: no-drag; }
 #winbar::before { content: ''; width: 1px; height: 26px; margin-right: 8px; background: #ffffff24; }
@@ -98,8 +98,12 @@ img.missing { visibility: hidden; }
 #winbar button:hover { background: #ffffff1f; }
 #winbar button.shut:hover { background: #e5484d; }
 #winbar .ic { width: 16px; height: 16px; stroke-width: 1.8; }
-.brand { width: 220px; flex: none; display: flex; align-items: center; gap: 11px; padding-left: 8px; font-size: 21px; font-weight: 800; font-stretch: 120%; }
+.brand { width: 166px; flex: none; display: flex; align-items: center; gap: 11px; padding-left: 8px; font-size: 21px; font-weight: 800; font-stretch: 120%; }
 .brand img { width: 36px; height: 36px; }
+#back { flex: none; display: grid; place-items: center; width: 40px; height: 40px; background: #ffffff12; }
+#back:hover:not(:disabled) { background: #ffffff24; }
+#back:disabled { opacity: 0.3; }
+#back .ic { stroke-width: 2.2; }
 #storeTabs { display: flex; flex: none; gap: 3px; padding: 4px; background: #ffffff12; border-radius: 999px; }
 #storeTabs button { height: 42px; min-width: 122px; max-width: 200px; padding: 0 18px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; color: #b2b2bb; line-height: 1.12; }
 #storeTabs button:hover { color: #fff; background: #ffffff14; }
@@ -107,10 +111,18 @@ img.missing { visibility: hidden; }
 #storeTabs b { font-weight: 750; font-size: 13.5px; white-space: nowrap; }
 #storeTabs small { display: flex; align-items: center; gap: 3px; max-width: 100%; font-size: 11px; opacity: 0.82; }
 #storeTabs small .ic { width: 12px; height: 12px; stroke-width: 2.6; }
-#searchForm { flex: 1; min-width: 0; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 18px; background: #fff; color: var(--ink); border-radius: 999px; transition: box-shadow 0.16s; }
+#searchForm { position: relative; flex: 1; min-width: 0; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 18px; background: #fff; color: var(--ink); border-radius: 999px; transition: box-shadow 0.16s; }
 #searchForm:focus-within { box-shadow: 0 0 0 4px #4527ff99; }
 #query { flex: 1; min-width: 0; height: 100%; outline: 0; font-size: 15px; }
 #query:focus-visible { outline: 0; }
+#searchForm > kbd { flex: none; min-width: 24px; padding: 2px 7px; border: 1px solid #d8d8e0; border-bottom-width: 2px; border-radius: 7px; color: var(--muted); font: 600 12px/1.4 inherit; text-align: center; }
+#searchForm:focus-within > kbd, #query:not(:placeholder-shown) ~ kbd { display: none; }
+#recent { position: absolute; z-index: 20; left: 0; right: 0; top: 52px; padding: 6px; background: #fff; color: var(--ink); border-radius: 20px; box-shadow: 0 18px 50px -12px #0007; -webkit-app-region: no-drag; animation: drop 0.18s var(--ease); }
+#recent header { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; font-size: 12px; color: var(--muted); }
+#recent header button { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+#recent .recentRow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; text-align: left; font-weight: 600; border-radius: 12px; }
+#recent .recentRow:hover { background: var(--soft); }
+#recent .recentRow .ic { width: 17px; height: 17px; color: var(--muted); }
 #rewardsSlot:empty, #updateSlot:empty { display: none; }
 #updateSlot button { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; font-weight: 700; white-space: nowrap; background: var(--lime); color: var(--ink); }
 #rewardsSlot button, #account > button { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; font-weight: 700; white-space: nowrap; }
@@ -150,6 +162,18 @@ img.missing { visibility: hidden; }
 .sub button.on { background: var(--store); color: #fff; font-weight: 650; }
 .railFoot { padding: 6px 8px 8px; border-top: 1px solid var(--line); }
 .railFoot .nav { height: 36px; font-size: 12.5px; color: var(--muted); }
+.planRow { display: flex; gap: 6px; padding: 2px 0; }
+.planRow .nav { flex: 1; min-width: 0; height: 54px; flex-direction: column; justify-content: center; gap: 4px; padding: 0 4px; background: var(--soft); font-size: 11.5px; }
+.planRow .nav:hover { background: #e8e8ee; }
+#app:not(.foldLeft) .railFoot { display: flex; align-items: center; gap: 2px; }
+#app:not(.foldLeft) .railFoot .nav { flex: none; width: 40px; padding: 0; justify-content: center; }
+#app:not(.foldLeft) .railFoot .nav span { display: none; }
+#app:not(.foldLeft) .railFoot [data-kind='fold'] { margin-left: auto; }
+.foldLeft .planRow { flex-direction: column; gap: 0; padding: 0; }
+.foldLeft .planRow .nav { flex: none; height: 40px; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 16px; background: none; }
+.foldLeft .planRow .nav:hover { background: var(--soft); }
+.foldLeft .planRow .nav span { display: none; }
+.railFoot .nav.lit { background: #e3f4e8; color: var(--ink); }
 .foldLeft .nav span, .foldLeft .aisles > .note { opacity: 0; }
 .foldLeft .deptRow { gap: 0; }
 .foldLeft .drop { width: 0; opacity: 0; pointer-events: none; }
@@ -159,14 +183,16 @@ img.missing { visibility: hidden; }
 /* ------------------------------------------------------------ shelves */
 
 #main { grid-area: main; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 22px 30px; background: #fff; border-radius: 0 20px 20px 0; contain: layout style; }
-#title { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 18px 0 12px; min-width: 0; background: #fff; }
+#title { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 18px 0 12px; min-width: 0; background: #fff; }
 .crumb { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; max-width: 34%; overflow: hidden; white-space: nowrap; padding: 5px 8px 5px 13px; background: var(--soft); font-size: 12.5px; font-weight: 650; color: var(--muted); }
 .crumb:hover { color: var(--ink); }
 .crumb .ic { width: 14px; height: 14px; }
 h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; letter-spacing: -0.01em; }
 .count { color: var(--muted); font-size: 13px; white-space: nowrap; }
-#title label { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
-#title select { padding: 7px 12px; background: var(--soft); border-radius: 999px; color: var(--ink); font-weight: 650; cursor: pointer; }
+.sorts { flex: none; margin-left: auto; display: flex; gap: 2px; padding: 3px; background: var(--soft); border-radius: 999px; }
+.sorts button { height: 30px; padding: 0 13px; font-size: 12.5px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+.sorts button:hover { color: var(--ink); }
+.sorts button.on { background: var(--ink); color: #fff; }
 
 /* Every row is the same height, so one soft shelf is drawn behind them all. */
 #shelves {
@@ -220,6 +246,21 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 #listFoot { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 0; min-height: 60px; text-align: center; }
 #listFoot h2 { font-size: 22px; font-weight: 800; font-stretch: 90%; }
 
+/* a store that cannot be reached */
+.storeDown { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 460px; margin: 26px auto; text-align: center; }
+.storeDown .mark { display: grid; place-items: center; width: 72px; height: 72px; margin-bottom: 4px; border-radius: 50%; background: var(--soft); color: var(--store); }
+.storeDown .mark .ic { width: 34px; height: 34px; }
+#listFoot .storeDown h2, #home .storeDown h2, #bays .storeDown h2 { font-size: 24px; font-weight: 800; font-stretch: 90%; }
+.storeDown .row { justify-content: center; margin-top: 8px; }
+.storeDown details { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.storeDown summary { font-weight: 600; }
+
+.noResults { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 520px; padding-top: 34px; }
+.noResults .mark { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--soft); }
+.noResults .mark .ic { width: 32px; height: 32px; }
+.noResults .row { justify-content: center; }
+.noResults h2 { max-width: 100%; overflow-wrap: anywhere; }
+
 /* ------------------------------------------------------------ trolley */
 
 .amount { display: block; }
@@ -245,6 +286,12 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .ln .step button { width: 28px; height: 24px; font-size: 16px; }
 .ln .step button:hover { background: #ffffff22; }
 .ln .step b { font-size: 12.5px; }
+.lnTools { display: flex; align-items: center; gap: 6px; }
+.bin { display: grid; place-items: center; width: 26px; height: 26px; margin-top: 5px; color: #a6a6b0; opacity: 0; }
+.bin .ic { width: 15px; height: 15px; }
+.ln:hover .bin, .bin:focus-visible { opacity: 1; }
+.bin:hover { background: #e5484d; color: #fff; }
+#toast button { margin-left: 16px; padding: 3px 14px; background: #fff; color: var(--ink); font-weight: 750; }
 .ln > b { font-size: 14px; }
 .lnName { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; }
 #cart .empty { padding: 20px 8px; color: #a6a6b0; font-size: 13px; }
@@ -296,6 +343,19 @@ dialog:focus-visible { outline: none; }
 #detail, #rewards { inset: 68px 10px 10px auto; margin: 0; height: auto; max-height: none; }
 #detail[open], #rewards[open] { animation: slide 0.3s var(--ease); }
 #detail { width: min(520px, 96vw); }
+.addBar { flex: none; display: flex; align-items: center; gap: 18px; padding: 14px 24px 16px; border-top: 1px solid var(--line); box-shadow: 0 -10px 24px -18px #0006; }
+.addBar > span { display: flex; flex-direction: column; gap: 4px; min-width: 96px; max-width: 45%; }
+.addBar > span .price { font-size: 30px; }
+.addBar > span small { color: var(--muted); font-size: 11.5px; }
+#detail .addBar .act { position: static; flex: 1; display: flex; }
+#detail .addBar .act .plus { width: 100%; height: 50px; border-radius: 999px; background: var(--store); font-size: 22px; }
+#detail .addBar .act .plus::after { content: ' Add to trolley'; font-size: 15px; font-weight: 750; vertical-align: 2px; margin-left: 6px; }
+#detail .addBar .act .plus:disabled { background: #c4c4cb; font-size: 0; }
+#detail .addBar .act .plus:disabled::after { content: 'Out of stock'; margin: 0; }
+#detail .addBar .act .plus:hover:not(:disabled) { filter: brightness(1.12); transform: none; }
+#detail .addBar .act .step { width: 100%; height: 50px; justify-content: space-between; }
+#detail .addBar .act .step button { width: 60px; height: 42px; }
+#detail .addBar .act .step b::after { content: ' in trolley'; }
 #rewards { width: min(460px, 96vw); }
 .gallery { display: flex; align-items: flex-end; gap: 14px; overflow-x: auto; height: 236px; padding-top: 16px; scrollbar-width: thin; }
 .gallery img { flex: none; width: 210px; height: 210px; object-position: bottom; transition: opacity 0.3s; }
@@ -303,8 +363,7 @@ dialog:focus-visible { outline: none; }
 .edge { height: 3px; border-radius: 999px; background: #1d1d23; box-shadow: 0 6px 12px -3px rgb(16 16 20 / 22%); }
 #detail .ticket { flex: none; display: block; margin: 0; padding: 20px 0 0; }
 #detail .ticket .price { font-size: 52px; margin-right: 10px; }
-#detail .flag { width: max-content; max-width: calc(100% - 130px); margin-bottom: 12px; }
-#detail .act { top: -26px; right: 8px; }
+#detail .flag { width: max-content; max-width: 100%; margin-bottom: 12px; }
 #detail h2 { margin: 12px 0 4px; font-size: 23px; line-height: 1.18; font-weight: 750; }
 #detail p.row { justify-content: space-between; margin-top: 10px; }
 .db h3 { margin: 24px 0 8px; font-size: 16px; font-weight: 750; }
@@ -398,15 +457,15 @@ label.setting { cursor: pointer; }
   #app { --open-left: 216px; --open-right: 272px; }
   .brand { width: auto; }
   .brand span { display: none; }
+  #back { width: 36px; height: 36px; }
   #storeTabs button { min-width: 98px; padding: 0 12px; }
   #account span, #rewardsSlot span, #updateSlot span { display: none; }
   #head { gap: 10px; }
   h1 { font-size: 26px; }
   #main { padding: 0 16px 30px; }
   #shelves { --min-cell: 168px; --gap: 10px; }
-  #title label { font-size: 0; }
-  #title select { font-size: 13px; }
   #title .count { display: none; }
+  .sorts button { padding: 0 9px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -448,6 +507,20 @@ button.brand:active:not(:disabled) { transform: none; }
 .shortcuts button { display: flex; align-items: center; gap: 8px; padding: 9px 15px; background: var(--soft); font-weight: 650; font-size: 13px; }
 .shortcuts button:hover { background: var(--ink); color: #fff; }
 .shortcuts .ic { width: 16px; height: 16px; }
+.highlights { align-self: stretch; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.highlight { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 14px 9px 9px; text-align: left; background: var(--soft); border-radius: 18px; }
+.highlight:hover { background: #e8e8ee; }
+.highlight:active:not(:disabled) { transform: scale(0.99); }
+.highlight .mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #fff; }
+.highlight.low .mark { color: #b86800; }
+.highlight.yours .mark { background: var(--special); }
+.highlight.watched .mark { background: var(--lime); }
+.highlight .words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.highlight b { font-size: 14px; font-weight: 750; }
+.highlight small { color: var(--muted); font-size: 12px; }
+.highlight > .ic { width: 16px; height: 16px; stroke-width: 2.2; color: var(--muted); }
+.band { scroll-margin-top: 14px; }
+
 /* a way into every department from the first page */
 .shopAisles { display: flex; flex-direction: column; gap: 12px; margin-top: -8px; }
 .shopAisles .pills { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -458,7 +531,7 @@ button.brand:active:not(:disabled) { transform: none; }
 .usual { flex: 1; min-width: 0; min-height: 218px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 20px 22px; border-radius: 24px; background: var(--store); color: #fff; }
 .usual > b { font-size: 24px; font-weight: 800; font-stretch: 85%; }
 .usual p { font-size: 13px; opacity: 0.88; }
-.faces { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 12px; max-height: 119px; overflow: hidden; }
+.faces { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 12px; padding: 0 3px 3px 0; }
 .face { position: relative; width: 56px; height: 56px; padding: 9px; border-radius: 50%; background: #fff; }
 .face img { width: 100%; height: 100%; }
 .face:hover { transform: translateY(-3px); }
@@ -690,15 +763,24 @@ textarea { font: inherit; color: inherit; border: 0; }
 .watching { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; font-weight: 650; }
 .watching input { width: 76px; margin-left: 3px; padding: 6px 10px; background: var(--soft); border-radius: 999px; }
 
-/* A short window: give the trolley's items the room. */
-@media (max-height: 700px) {
-  .status { padding-bottom: 6px; }
-  .cartTools { margin-top: 4px; }
-  .cartTools button { height: 28px; }
-  .sum { margin-top: 6px; padding: 10px 12px; }
-  .sum .price { font-size: 30px; }
-  .go { height: 40px; margin-top: 6px; }
+/* A laptop's height: give the items the room. */
+@media (max-height: 820px) {
+  .status { padding-bottom: 4px; }
+  .ln { padding-top: 6px; padding-bottom: 6px; }
+  .ln img { width: 40px; height: 40px; }
+  .ln .step { height: 22px; margin-top: 3px; }
+  .ln .step button { height: 20px; }
+  .bin { width: 22px; height: 22px; margin-top: 3px; }
+  .cartTools { margin-top: 2px; }
+  .cartTools button { height: 24px; background: none; color: #c9c9d1; text-decoration: underline; text-underline-offset: 3px; }
+  .sum { margin-top: 2px; padding: 10px 12px; }
+  .sum .r { align-items: center; }
+  .sum .price { font-size: 28px; }
+  .save { height: auto; }
+  .save:empty { display: none; }
   .budget { margin-top: 2px; }
+  .budget progress { height: 4px; margin-top: 3px; }
+  .go { height: 40px; margin-top: 8px; }
 }
 
 /* ------------------------------------------------------------ aisles: one bay for each shelf */

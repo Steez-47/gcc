@@ -3,7 +3,7 @@
 import { dealText } from '../core/pricing.js';
 import { showHistory } from './history.js';
 import { openDialog } from './modal.js';
-import { $, NAMES, RETAILERS, call, dollars, el, icon, picture, price, toast } from './ui.js';
+import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, toast } from './ui.js';
 
 export const flagFor = (product) => {
   if (product.inStock === false) return 'Out of stock';
@@ -54,7 +54,6 @@ export function createDetail({ trolley, shopAt }) {
         el(
           'div',
           { class: 'ticket' },
-          trolley.control(product),
           flag && el('div', { class: 'flag' }, flag),
           price(product.priceCents, product.perKg ? ' /kg' : ''),
           product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents)),
@@ -70,6 +69,12 @@ export function createDetail({ trolley, shopAt }) {
         history,
         compare,
         body,
+      ),
+      el(
+        'div',
+        { class: 'addBar' },
+        el('span', {}, price(product.priceCents, product.perKg ? ' /kg' : ''), el('small', { class: 'ell' }, metaFor(product))),
+        trolley.control(product),
       ),
     );
     openDialog(dialog);
@@ -136,7 +141,12 @@ export function createDetail({ trolley, shopAt }) {
       );
     } catch (error) {
       if (mine !== ticket) return;
-      compare.replaceChildren(el('p', { class: 'warn' }, `Could not check ${NAMES[other]}: ${error.message}`));
+      compare.replaceChildren(
+        el('h3', {}, `At ${NAMES[other]}`),
+        isOutage(error.message)
+          ? el('p', { class: 'note' }, `${NAMES[other]} isn’t answering right now, so prices can’t be compared.`)
+          : el('p', { class: 'warn' }, `Could not check ${NAMES[other]}: ${error.message}`),
+      );
     }
   }
 

@@ -13,10 +13,13 @@
     <div id="app">
       <header id="head">
         <button class="brand" id="brand" title="Home"><img src="logo.svg" alt="" /><span>GCC</span></button>
+        <button id="back" title="Back (Alt + ←)" aria-label="Back" disabled></button>
         <div id="storeTabs"></div>
         <form id="searchForm" role="search">
           <span class="searchIcon"></span>
           <input id="query" type="search" autocomplete="off" spellcheck="false" />
+          <kbd title="Press / to search">/</kbd>
+          <div id="recent" hidden></div>
         </form>
         <div id="updateSlot"></div>
         <div id="rewardsSlot"></div>
