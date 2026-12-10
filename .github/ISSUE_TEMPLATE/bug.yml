@@ -1,0 +1,31 @@
+name: Bug report
+description: Something in GCC does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include passwords, card numbers, addresses or other account details, and check screenshots for them.
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: GCC version
+      description: Shown in Settings.
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: System and download
+      options: [Windows installer, Windows portable, Linux AppImage, Linux tar.gz, Built from source]
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Store
+      options: [Woolworths, New World, Both, Not about a store]
+    validations:
+      required: true

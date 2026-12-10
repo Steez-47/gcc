@@ -139,12 +139,29 @@ node scripts/assistant-cli.mjs ask "Plan three cheap dinners"
 ### Publishing a release
 
 Installed copies only see a published (not draft or pre-release) release in a
-**public** repository, tagged `v` plus the version in `package.json`.
+**public** repository.
 
-1. Raise `version` in `package.json` and `package-lock.json`: `npm version 1.1.0 --no-git-tag-version`.
-2. `npm run dist && npm run dist:win`
-3. Attach the four downloads and `SHA256SUMS.txt`, plus the files the updater
-   reads: `latest.yml`, `latest-linux.yml` and `GCC-…-windows-setup.exe.blockmap`.
+1. In `CHANGELOG.md`, move what is under **Unreleased** to a heading for the new
+   version, such as `## [2.1.0] - 2026-12-20`, and update the links at the bottom.
+2. Merge that, then tag it and push the tag: `git tag v2.1.0 && git push origin v2.1.0`.
+
+The [Release workflow](.github/workflows/release.yml) builds the Windows and Linux
+files, takes the version from the tag and the notes from the changelog, and
+publishes the release with `SHA256SUMS.txt` and the files the updater reads.
+Nightly tags are skipped.
+
+A [daily workflow](.github/workflows/smoke.yml) runs `npm run smoke` and opens an
+issue if the stores stop answering as expected.
+
+## Website
+
+The product site is in [`website/`](website/README.md).
+
+## Licence
+
+[MIT](LICENSE). The Archivo typeface is under the SIL Open Font License.
+
+## Code layout
 
 | Path | Contents |
 | --- | --- |

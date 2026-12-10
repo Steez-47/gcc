@@ -1,0 +1,83 @@
+# Changelog
+
+All notable changes to GCC (Grocery Cart Compare) are listed here. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
+follow [Semantic Versioning](https://semver.org/). Nightly builds are not listed.
+
+## [Unreleased]
+
+In Nightly builds, not yet in a release.
+
+### Added
+
+- Ask GCC, an optional assistant that runs on your own ChatGPT plan. It suggests
+  things to add or swap and cannot change your trolley or check out.
+- Home picks from what you have had in your trolley.
+
+### Changed
+
+- Your usual shop, your usuals, running low and buy again come only from your
+  store account's order history. Things only added to the trolley are weaker
+  suggestions.
+
+## [2.0.0] - 2026-12-10
+
+### Added
+
+- A home feed that carries on as you scroll, with everyday essentials from the
+  store's best sellers and lists of what is running low, cheaper or at your price.
+- Browsing by aisle and shelf, with New World specials grouped by department.
+- Membership card settings: switch off Clubcard or Everyday Rewards to see only
+  the prices anyone pays.
+- A back button, recent searches, sort buttons and Undo for removed trolley lines.
+- Nightly builds, turned on in Settings.
+
+### Changed
+
+- Cheaper swaps is rebuilt: yours is shown above the swap, and swaps are the
+  same sort of thing for about as much.
+- Faster start-up and browsing, and less memory use on older laptops.
+- One plain message with **Try again** when a store is not answering.
+
+### Fixed
+
+- Store sign-ins and the chosen New World location are kept across restarts.
+- Faster detection that you have signed in.
+- Resizing the window no longer moves your place, and lists sorted on your
+  computer no longer reshuffle as you scroll.
+
+## [1.2.0] - 2026-12-09
+
+### Added
+
+- Multibuys counted in the trolley estimate.
+- Cheaper swaps, price history, price watches and a budget.
+- Sorting by protein per dollar.
+- Shopping lists from typed or pasted items or a recipe link, and bundles.
+- Dietary needs filters at New World.
+- A Settings screen with data export and **Check for updates**.
+
+## [1.1.0] - 2026-12-09
+
+### Added
+
+- Updates from GitHub releases. The Windows installer and the AppImage install
+  them; the portable exe and the tar.gz link to the download page.
+
+## [1.0.0] - 2026-12-06
+
+### Added
+
+- Shop at New Zealand Woolworths or New World from one desktop app, for Linux
+  and Windows.
+- Home page, browsing and search with your local store's prices.
+- Account trolleys with checkout on the store's own page.
+- Woolworths Everyday Rewards, product details and the same product at the other
+  store.
+- CSV and JSON export.
+
+[Unreleased]: https://github.com/Steez-47/gcc/compare/v2.0.0...main
+[2.0.0]: https://github.com/Steez-47/gcc/compare/v1.2.0...v2.0.0
+[1.2.0]: https://github.com/Steez-47/gcc/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/Steez-47/gcc/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/Steez-47/gcc/releases/tag/v1.0.0

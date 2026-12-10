@@ -1,0 +1,23 @@
+---
+import Base from '../layouts/Base.astro';
+import Shot from '../components/Shot.astro';
+---
+<Base title="Ask GCC" description="Ask GCC is an optional shopping assistant in GCC that runs on your own ChatGPT plan.">
+  <h1>Ask GCC</h1>
+  <p class="lead">An optional assistant that runs on your own ChatGPT plan, so GCC needs no API key and no server.</p>
+  <p class="notice"><strong>Not in a full release yet.</strong> Ask GCC is currently in Nightly builds only. To try it, turn on <strong>Settings → Try new versions early (Nightly)</strong>. Nightly builds may be broken.</p>
+  <Shot name="ask-gcc" alt="The Ask GCC page with a Continue with ChatGPT button" caption="Ask GCC before signing in." />
+  <h2>What you can ask</h2>
+  <ul>
+    <li>“Three cheap dinners.”</li>
+    <li>“What am I about to run out of?”</li>
+    <li>“Make my trolley cheaper.”</li>
+    <li>Or paste a recipe link.</li>
+  </ul>
+  <p>It can search and browse your store, read product details and price history, look at your trolley and what you buy often, and compare with the other store. It <strong>suggests</strong>; you press Add or Swap. It cannot change your trolley, check out or place an order.</p>
+  <h2>What you need</h2>
+  <p>A ChatGPT Go, Plus, Pro or Business plan, and an internet connection. It uses OpenAI's <a href="https://developers.openai.com/siwc/token-sharing-open-source">ChatGPT plan usage for open-source apps</a>, which OpenAI calls a preview.</p>
+  <h2>What is sent to OpenAI</h2>
+  <p>Only if you sign in with ChatGPT, and as each question calls for it: what you ask, your trolley and what you have added to it before, what you buy often, saved bundles and price watches, budget, dietary needs, your store location and the products it looks up. Your store sign-ins and name are not sent.</p>
+  <p>It can be wrong. Check what you add, and read the label for allergies.</p>
+</Base>

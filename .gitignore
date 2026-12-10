@@ -3,3 +3,4 @@ dist/
 *.log
 # local design sketches; some embed the stores' product photos
 design/
+.astro/
