@@ -12,7 +12,6 @@ const API = 'https://api-prod.newworld.co.nz/v1/edge';
 export const PAGE_SIZE = 50; // the API rejects anything larger
 export const RESULT_CAP = 1000; // and never pages past this many results
 const LOOKUP_SIZE = 100; // products priced per request
-const SIMILAR_PAGES = 3;
 const SORTS = { price: 'PRICE_ASC', unit: 'UNIT_PRICE_ASC' };
 export const DIETS = ['Gluten Free', 'Dairy Free', 'Vegan', 'Vegetarian', 'Halal', 'Keto', 'Low Sugar', 'Low Fat', 'Low Salt', 'Organic', 'Free Range'];
 export const DEFAULT_STORE = '89ba1656-0ad7-4af0-8694-08bf335e99b9'; // Wellington City
@@ -202,6 +201,15 @@ export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
     }));
   });
 
+  // The cheapest per unit on a shelf. Trolley items often share a shelf, and it
+  // is asked about again each time swaps are opened. Only the first page is read:
+  // anything further down costs more per unit, and so is rarely a cheaper swap.
+  const shelves = createMemo(async (key) => {
+    const { store, shelf, diet, cardHeld } = JSON.parse(key);
+    const data = await search({ filters: [`category2${store.region}:${quote(shelf)}`, ...dietFilters(diet)], store, sort: SORTS.unit });
+    return (data.products ?? []).map((item) => normalizeProduct(item, { card: cardHeld }));
+  });
+
   async function currentStore() {
     const stores = await allStores();
     const store = stores.find((entry) => entry.id === storeId) ?? stores.find((entry) => entry.id === DEFAULT_STORE);
@@ -296,14 +304,7 @@ export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
       // Older saved products do not say which shelf they came from.
       const shelf = product.subcategory ?? (await this.lookup([product.id]))[0]?.subcategory;
       if (!shelf) return [];
-      const filters = [`category2${store.region}:${quote(shelf)}`, ...dietFilters(diet)];
-      const found = [];
-      for (let page = 0; page < SIMILAR_PAGES; page++) {
-        const data = await search({ filters, page, store, sort: SORTS.unit });
-        found.push(...(data.products ?? []).map(normalize));
-        if (page + 1 >= (data.totalPages ?? 0)) break;
-      }
-      return found;
+      return shelves.get(JSON.stringify({ store: { id: store.id, region: store.region }, shelf, diet, cardHeld: card }));
     },
 
     async detail(productId) {

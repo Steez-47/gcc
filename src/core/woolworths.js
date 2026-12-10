@@ -257,6 +257,9 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
     };
   }
 
+  // The same search is wanted by every pack size of a thing, and again on reopening.
+  const lookalikes = createMemo(async (key) => (await list({ query: JSON.parse(key)[2], size: MAX_PAGE_SIZE })).products);
+
   return {
     list,
 
@@ -311,7 +314,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
         .split(/[^a-z]+/)
         .filter((word) => word.length > 2);
       if (!words.length) return [];
-      return (await list({ query: words.slice(-2).join(' '), size: MAX_PAGE_SIZE })).products;
+      return lookalikes.get(JSON.stringify([wantedStore, card, words.slice(-2).join(' ')]));
     },
 
     async detail(sku) {

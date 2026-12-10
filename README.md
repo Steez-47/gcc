@@ -64,7 +64,7 @@ Turning it off again keeps the build you have until a newer release is out.
 ### Saving money
 
 - **Multibuys** are counted in your estimate, and the trolley says when one more item would complete one.
-- **Cheaper swaps:** compares each thing in your trolley with others on its shelf, by unit price.
+- **Cheaper swaps:** looks for the same kind of thing at a lower price per kg, litre or item, for everything in your trolley. Each one shows yours above the swap, what you save and how much you get. Swap or keep them one by one, or take every saving at once.
 - **Price history:** GCC notes the prices it sees, so a product page can say whether a "special" really is one. History starts when you install this version.
 - **Price watch:** name your price and get a notification when it is reached.
 - **Budget:** a limit for the shop, shown against your total.

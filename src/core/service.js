@@ -13,7 +13,7 @@ import { proteinPerDollar } from './protein.js';
 import { fetchRecipe, ingredientItem, isLink } from './recipe.js';
 import { createSaved, isHit } from './saved.js';
 import { LIST_LIMIT, parseList, quantityFor, rankChoices } from './shoppinglist.js';
-import { findSwaps } from './swaps.js';
+import { amountOf, findSwaps } from './swaps.js';
 import { createTrolley } from './trolley.js';
 import { parseSize } from './units.js';
 import { createWoolworths } from './woolworths.js';
@@ -24,7 +24,7 @@ const byConfidence = (a, b) => b.sameBarcode - a.sameBarcode || b.score - a.scor
 
 const signedOutAccount = { status: async () => ({ signedIn: false, name: null }), setStore: async () => {}, forget() {} };
 
-const SWAP_LINES = 30;
+const SWAP_LINES = 60;
 const PROTEIN_BATCH = 60;
 const LIST_CACHE_MAX = 120;
 const LIST_CACHE_TTL_MS = 3 * 60000;
@@ -175,6 +175,17 @@ export async function createService(
   };
 
   const saveSettings = () => settingsFile.save(settings);
+
+  // A line from a New World account trolley may not say which shelf it is on.
+  // All such are asked for in one request, shared by every swap being looked for.
+  const shelves = createLruCache(4, LIST_CACHE_TTL_MS);
+  async function shelvesOf(retailer, lines) {
+    const ids = retailer === 'newworld' ? lines.filter((line) => !line.product.subcategory).map((line) => line.product.id) : [];
+    if (!ids.length) return new Map();
+    const found = shelves.get(`${settings.stores[retailer]}:${ids}`, () => adapter(retailer).lookup(ids));
+    // Without it, each line still finds its own shelf.
+    return new Map((await found.catch(() => [])).map((product) => [product.id, product.subcategory]));
+  }
 
   async function useStore(retailer, id) {
     adapter(retailer).setStore(id);
@@ -345,16 +356,20 @@ export async function createService(
 
     // ---- cheaper swaps
 
-    async swaps(retailer) {
+    /** `only` names the trolley lines to look at, so each answer can be shown as it comes. */
+    async swaps(retailer, only) {
       adapter(retailer);
       await trolley.refreshPrices(retailer).catch((error) => console.warn(`Could not update prices: ${error.message}`));
-      const lines = (await trolley.view(retailer)).lines.slice(0, SWAP_LINES);
+      const all = (await trolley.view(retailer)).lines;
+      const lines = (only ? all.filter((line) => only.includes(line.product.id)) : all).slice(0, SWAP_LINES);
+      const shelf = await shelvesOf(retailer, all);
       const results = await mapConcurrent(lines, 5, async ({ product, quantity }) => {
         try {
-          const current = product.shelf ? { ...product, ...product.shelf } : product;
+          const current = { ...product, ...product.shelf, subcategory: product.subcategory ?? shelf.get(product.id) ?? null };
           if (!current.unitPrice) return { status: 'fulfilled', value: null };
           const options = findSwaps({ product: current, quantity }, await adapter(retailer).similar(current, { diet: dietOf(retailer) }));
-          return { status: 'fulfilled', value: options.length ? { from: { product: current, quantity }, options } : null };
+          const from = { product: current, quantity, costCents: totalCents([{ product: current, quantity }]), amount: amountOf(current, quantity) };
+          return { status: 'fulfilled', value: options.length ? { from, options } : null };
         } catch (reason) {
           return { status: 'rejected', reason };
         }

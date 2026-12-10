@@ -1,9 +1,10 @@
-// The side panels for saving money and time: shopping list, bundles, price watch,
-// cheaper swaps and dietary needs.
+// The side panels for saving money and time: shopping list, bundles, price watch
+// and dietary needs. Cheaper swaps has a file of its own.
 
 import { bestRateCents, totalCents } from '../core/pricing.js';
 import { metaFor } from './dialogs.js';
 import { openDialog } from './modal.js';
+import { createSwaps } from './swaps.js';
 import { $, NAMES, amount, call, dollars, el, icon, picture, toast } from './ui.js';
 
 export function createTools({ state, trolley, openDetail, onDiet }) {
@@ -30,6 +31,8 @@ export function createTools({ state, trolley, openDetail, onDiet }) {
 
   /** Adds to the trolley without ever lowering what is already there. */
   const addAtLeast = (product, quantity) => trolley.set(product, Math.max(trolley.quantity(product), quantity));
+
+  const swaps = createSwaps({ open, trolley, openDetail });
 
   // ---------------------------------------------------------------- shopping list
 
@@ -251,62 +254,6 @@ export function createTools({ state, trolley, openDetail, onDiet }) {
 
     panel.body.replaceChildren(note('GCC checks these every few hours while it is open, and sends a notification when one reaches your price.'), list);
     call('watches', panel.retailer).then(({ watches: all, problem }) => draw(all, problem), (error) => list.replaceChildren(warn(error.message)));
-  }
-
-  // ---------------------------------------------------------------- cheaper swaps
-
-  function swaps() {
-    const panel = open('Cheaper swaps');
-    panel.body.replaceChildren(note('Comparing your trolley with the rest of each shelf…'));
-
-    const card = ({ from, options }) => {
-      const node = el(
-        'li',
-        {},
-        el('div', { class: 'was' }, el('small', {}, 'You have'), el('b', {}, from.product.name), el('small', {}, `${amount(from.product, from.quantity)}${from.product.perKg ? ' · ' : ' × '}${metaFor(from.product)}`)),
-        options.map((option) =>
-          el(
-            'div',
-            { class: 'offer' },
-            peek(option.product),
-            el(
-              'div',
-              {},
-              el('b', {}, option.product.name),
-              el('small', {}, metaFor(option.product)),
-              el('em', {}, `${option.percent}% less per ${option.product.unitPrice.per} · about ${dollars(option.savedCents)} saved`),
-            ),
-            el(
-              'button',
-              {
-                class: 'solid',
-                onclick: () => {
-                  trolley.set(from.product, 0);
-                  trolley.set(option.product, trolley.quantity(option.product) + option.quantity);
-                  node.replaceChildren(el('p', { class: 'done' }, `Swapped for ${option.product.name}.`));
-                },
-              },
-              `Swap · ${option.quantity === 1 && !option.product.perKg ? '' : `${amount(option.product, option.quantity)} for `}${dollars(option.costCents)}`,
-            ),
-          ),
-        ),
-      );
-      return node;
-    };
-
-    call('swaps', panel.retailer).then(
-      ({ swaps: found, checked, failed }) => {
-        if (!panel.current()) return;
-        const total = found.reduce((sum, swap) => sum + swap.options[0].savedCents, 0);
-        panel.body.replaceChildren(
-          found.length ? el('h3', {}, `Up to about ${dollars(total)} to save`) : el('h3', {}, 'No cheaper swaps found'),
-          note(`Checked ${checked} ${checked === 1 ? 'item' : 'items'}. Suggestions compare price per unit, so check the product suits you before swapping.`),
-          failed ? warn(`${failed} could not be checked.`) : '',
-          el('ul', { class: 'swaps' }, found.map(card)),
-        );
-      },
-      (error) => panel.current() && panel.body.replaceChildren(warn(error.message)),
-    );
   }
 
   // ---------------------------------------------------------------- dietary needs

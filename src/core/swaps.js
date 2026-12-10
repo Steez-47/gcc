@@ -1,85 +1,124 @@
-// Finds a cheaper way to buy the same kind of thing. "Cheaper" is by unit price,
-// and the rules lean cautious: a missed swap costs little, a wrong one is
-// annoying.
+// Finds a cheaper way to buy the same kind of thing, and says plainly what
+// changes: what you pay, how much you get, and the price per kg, litre or each.
 
-import { nameTokens } from './match.js';
+import { alike, likeness } from './alike.js';
 import { totalCents } from './pricing.js';
 import { parseSize } from './units.js';
 
-const WORTH_IT = 0.9; // at least 10% cheaper per unit
+const MEASURES = { kg: 'g', L: 'ml', ea: 'ea', '100 sheets': 'sheet' };
+const ENOUGH = 0.9; // this share of the amount you had counts as the same amount
+const SMALLEST = 0.7; // less than this and it is not a swap, whatever it costs
+const LIMITS = {
+  // How much cheaper per unit it has to be, and by how much at the till.
+  save: { share: 0.95, cents: 20 },
+  less: { share: 0.9, cents: 20 },
+  more: { share: 0.85, cents: -Infinity },
+};
+const ORDER = { save: 0, less: 1, more: 2 };
 
-/** If either product says this and the other does not, they are not swapped. */
-const MUST_AGREE = [
-  // diets, allergens and strengths
-  /gluten.?free/, /dairy.?free/, /lactose.?free|zero lacto/, /\bdecaf/, /unsalted/, /\b(diet|zero|sugar.?free|no sugar)\b|\bmax\b/,
-  /\b(trim|lite|light|skim|low.?fat|reduced fat)\b/, /\b(vegan|plant.?based)\b/, /unsweetened/, /\bgreek\b/, /\ba2\b/, /\bbarista\b/, /\b(uht|long.?life)\b/,
-  /\bnuts?\b|\bpeanut|\balmond|\bcashew|\bhazelnut/, /\bsoy\b/, /\boat\b/,
-  // forms
-  /\bsliced?\b/, /\bgrated\b/, /\bshredded\b/, /\bcrushed\b/, /\bfrozen\b/, /\bsmoked\b/, /\bspread\b/, /\bpowder\b/, /\bcapsules?\b|\bpods\b/,
-  /\bbags?\b/, /\bbeans\b/, /\bground\b/, /\binstant\b/, /\bcrumbed\b|\bmarinated\b/, /\bblock\b/,
-  /\bpremix|\blatte\b|\bcappuccino\b|\bmocha\b|white coffee|flat white|\d.?in.?1|\bsachets?\b/,
-  /\bspaghetti\b/, /\bpenne\b/, /\bspirals?\b/, /\bfettuccine\b/, /\blasagne\b/, /\bmacaroni\b/,
-  // cuts
-  /\bbreast\b/, /\bthighs?\b/, /\bdrum(stick)?s?\b/, /\bwings?\b/, /\bmince\b/, /\bsteak\b/, /\bfillets?\b/, /\bsausages?\b/,
-  // flavours and types
-  /\bvanilla\b/, /\bstrawberr/, /\braspberr/, /\bchocolate\b/, /\bcaramel\b/, /\bhoney\b/, /\bcoconut\b/, /\bmango\b/, /\bbanana\b/, /\bpeach/,
-  /\blemon\b/, /\borange\b/, /\bapple\b/, /\bmint\b/, /\bberry\b|\bberries\b/, /\bchicken\b/, /\bbeef\b/, /\bpork\b/, /\blamb\b/, /\bbbq\b|barbecue/,
-  /\bvinegar\b/, /\bonion\b/, /\bgarlic\b/, /\bcheddar\b/, /\bcheese\b/, /\btasty\b/, /\bcolby\b/, /\bedam\b/, /\bbolognese\b/,
-];
-/** The cheaper one may add these, but may not lose them. */
-const MUST_KEEP = [/free.?range|cage.?free/, /\borganic\b/];
-
-// Words that name a whole aisle, so sharing them says little.
-const VAGUE = /^\d|^(style|ply|value|pure|premium|original|classic|breakfast|cereal|jar|can|flavour|flavoured|soft|drink|no)$/;
-
-const ply = (name) => Number(/(\d)\s*ply/i.exec(name)?.[1] ?? 0);
-const spelled = (product) => ({ ...product, name: product.name.replace(/corn flakes/i, 'Cornflakes') });
-
-function alike(product, other) {
-  const a = product.name.toLowerCase();
-  const b = other.name.toLowerCase();
-  if (MUST_AGREE.some((rule) => rule.test(a) !== rule.test(b))) return false;
-  if (MUST_KEEP.some((rule) => rule.test(a) && !rule.test(b))) return false;
-  if (ply(a) && ply(b) < ply(a)) return false;
-  // The last words of a name usually say what the thing is.
-  const kind = [...nameTokens(spelled(product))].filter((word) => !VAGUE.test(word)).slice(-2);
-  const theirs = nameTokens(spelled(other));
-  return !kind.length || kind.some((word) => theirs.has(word));
-}
-
-const amountOf = (product) => (product.perKg ? null : (parseSize(product.size)?.total ?? null));
 const shelfPrice = (product) => product.shelf?.priceCents ?? product.priceCents;
+const cost = (product, quantity) => totalCents([{ product, quantity }]);
 
 /** Unit price after any deal that buying `quantity` would earn. */
-const rate = (product, quantity) => (product.unitPrice.cents * totalCents([{ product, quantity }])) / (shelfPrice(product) * quantity);
+const rate = (product, quantity) => (product.unitPrice.cents * cost(product, quantity)) / (shelfPrice(product) * quantity);
+
+/** What one pack holds, in the same measure as the unit price, or null if unsure. */
+function packOf(product) {
+  const size = parseSize(product.size);
+  return size && size.unit === MEASURES[product.unitPrice?.per] ? size.total : null;
+}
+
+/** How much `quantity` of a product comes to (grams, ml, items or sheets), or null if the size is not known. */
+export function amountOf(product, quantity) {
+  if (product.perKg) return Math.round(quantity * 1000);
+  const pack = packOf(product);
+  return pack && Math.round(pack * quantity * 1000) / 1000;
+}
+
+/** A weight of something sold loose, in the steps the store sells it in. */
+function loose(product, grams) {
+  const step = product.qtyStep || 0.1;
+  const kilos = Math.max(product.qtyMin || step, Math.round(grams / 1000 / step) * step);
+  return Number(kilos.toFixed(3));
+}
 
 /**
- * The best cheaper alternatives to one trolley line, from `candidates`.
- * `savedCents` is what the same amount would save at the cheaper unit price.
+ * The ways of buying `other` in place of what you have: `{ kind, quantity }`.
+ * `save` costs less for about as much, `less` costs less for a smaller amount, and
+ * `more` costs more but gets a good deal more for it.
  */
-export function findSwaps({ product, quantity }, candidates, { count = 2 } = {}) {
+function buy(other, need, quantity, paying) {
+  const pack = other.perKg ? null : packOf(other);
+  if (need === null || (!other.perKg && pack === null)) {
+    // Without sizes all that can be compared is like for like.
+    return cost(other, quantity) < paying ? { kind: 'save', quantity } : null;
+  }
+  if (other.perKg) {
+    const wanted = loose(other, need);
+    const gets = wanted * 1000;
+    if (gets < need * SMALLEST) return null;
+    if (cost(other, wanted) < paying) return { kind: gets >= need * ENOUGH ? 'save' : 'less', quantity: wanted };
+    return gets >= need * 1.2 && gets <= need * 3 ? { kind: 'more', quantity: wanted } : null;
+  }
+  const enough = Math.max(1, Math.ceil((need * ENOUGH) / pack - 1e-9));
+  if (cost(other, enough) < paying) return { kind: 'save', quantity: enough };
+  const near = Math.max(1, Math.round(need / pack));
+  if (near < enough && near * pack >= need * SMALLEST && cost(other, near) < paying) return { kind: 'less', quantity: near };
+  const gets = enough * pack;
+  return gets >= need * 1.2 && gets <= need * 3 ? { kind: 'more', quantity: enough } : null;
+}
+
+/**
+ * The best alternatives to one trolley line, from `candidates`, best first.
+ *
+ * Each is `{ product, quantity, kind, costCents, savedCents, percent, amount }`:
+ * `savedCents` is what comes off the till (below zero for `more`), `percent` how
+ * much cheaper it is per unit, and `amount` what you would get, if known.
+ */
+export function findSwaps({ product, quantity }, candidates, { count = 3 } = {}) {
   const unit = product.unitPrice;
-  if (!unit?.cents || !(shelfPrice(product) > 0)) return [];
+  if (!unit?.cents || !(shelfPrice(product) > 0) || !(quantity > 0)) return [];
   const mine = rate(product, quantity);
-  const amount = amountOf(product);
-  return candidates
-    .flatMap((other) => {
-      if (other.id === product.id || other.inStock === false || other.perKg !== product.perKg) return [];
-      if (other.unitPrice?.per !== unit.per || !(other.priceCents > 0)) return [];
-      const theirs = amountOf(other);
-      // A tiny packet or a huge sack is not a swap for what you chose.
-      if (amount && theirs && (theirs < amount * 0.4 || theirs > amount * 3)) return [];
-      const wanted = product.perKg ? quantity : amount && theirs ? Math.max(1, Math.round((amount * quantity) / theirs)) : quantity;
-      const share = rate(other, wanted) / mine;
-      return share <= WORTH_IT && alike(product, other) ? [{ other, wanted, share }] : [];
-    })
-    .sort((a, b) => rate(a.other, a.wanted) - rate(b.other, b.wanted))
-    .slice(0, count)
-    .map(({ other, wanted, share }) => ({
+  const need = amountOf(product, quantity);
+  const onePack = need && (product.perKg ? need : need / quantity);
+  const paying = cost(product, quantity);
+  const sameShelf = Boolean(product.subcategory);
+  const similarity = likeness(product, candidates);
+
+  const found = candidates.flatMap((other) => {
+    if (other.id === product.id || other.inStock === false) return [];
+    if (other.unitPrice?.per !== unit.per || !(other.unitPrice.cents > 0) || !(other.priceCents > 0)) return [];
+    // A tiny packet or a huge sack is not a swap for what you chose.
+    const pack = other.perKg ? null : packOf(other);
+    if (onePack && pack && (pack < onePack * 0.4 || pack > Math.max(onePack * 3, need * 1.25))) return [];
+    // Cheap test first: almost every candidate is dearer, and reading names costs more.
+    if (rate(other, quantity) > mine * 1.6 && !other.multibuy) return [];
+    if (!alike(product, other, { sameShelf })) return [];
+    const way = buy(other, need, quantity, paying);
+    if (!way) return [];
+    const share = rate(other, way.quantity) / mine;
+    const costCents = cost(other, way.quantity);
+    const savedCents = paying - costCents;
+    const limit = LIMITS[way.kind];
+    if (share > limit.share || savedCents < limit.cents) return [];
+    return [{
       product: other,
-      quantity: wanted,
+      quantity: way.quantity,
+      kind: way.kind,
+      costCents,
+      savedCents,
       percent: Math.round((1 - share) * 100),
-      savedCents: Math.round(totalCents([{ product, quantity }]) * (1 - share)),
-      costCents: totalCents([{ product: other, quantity: wanted }]),
-    }));
+      amount: amountOf(other, way.quantity),
+      similarity: similarity(other),
+    }];
+  });
+
+  // The more like what you had, the less it has to save to come first.
+  const worth = (swap) => (swap.kind === 'more' ? swap.percent : swap.savedCents) * (0.25 + swap.similarity ** 2);
+  found.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || worth(b) - worth(a));
+  // A bigger pack is a different sort of offer, so the best of those is not crowded out.
+  const bulk = found.find((swap) => swap.kind === 'more');
+  const best = found.slice(0, count);
+  if (bulk && !best.includes(bulk)) best[best.length - 1] = bulk;
+  return best.map(({ similarity: _, ...swap }) => swap);
 }
