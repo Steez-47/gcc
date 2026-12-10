@@ -2,6 +2,7 @@
 // Nightly, with the assistant on a tab of its own.
 
 import { CARDS, hasCard } from '../core/cards.js';
+import { storeChosen } from '../core/storechoice.js';
 import { closeButton } from './dialogs.js';
 import { openDialog } from './modal.js';
 import { $, NAMES, RETAILERS, call, el, toast } from './ui.js';
@@ -78,7 +79,7 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
 
   function storeRow(retailer) {
     const where = el('small', {});
-    const fill = () => (where.textContent = storeLabel(retailer) || 'Choose store');
+    const fill = () => (where.textContent = storeChosen(state.settings, retailer) ? storeLabel(retailer) || 'Choose store' : 'Not chosen yet, so prices are for a default area');
     if (state.stores[retailer].length) fill();
     else loadStores(retailer).then(fill);
     return el(

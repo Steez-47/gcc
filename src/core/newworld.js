@@ -4,6 +4,7 @@
 import { createClient, HttpError } from './http.js';
 import { createMemo } from './memo.js';
 import { dealText } from './pricing.js';
+import { DEFAULT_STORE } from './storechoice.js';
 import { newWorldProtein } from './protein.js';
 import { standardUnitPrice } from './units.js';
 
@@ -14,7 +15,7 @@ export const RESULT_CAP = 1000; // and never pages past this many results
 const LOOKUP_SIZE = 100; // products priced per request
 const SORTS = { price: 'PRICE_ASC', unit: 'UNIT_PRICE_ASC' };
 export const DIETS = ['Gluten Free', 'Dairy Free', 'Vegan', 'Vegetarian', 'Halal', 'Keto', 'Low Sugar', 'Low Fat', 'Low Salt', 'Organic', 'Free Range'];
-export const DEFAULT_STORE = '89ba1656-0ad7-4af0-8694-08bf335e99b9'; // Wellington City
+export { DEFAULT_STORE };
 
 const imageUrl = (productId) => `https://a.fsimg.co.nz/product/retail/fan/image/400x400/${productId.split('-')[0]}.png`;
 

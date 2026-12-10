@@ -14,13 +14,17 @@ function sync() {
   for (let index = stack.length - 1; index >= 0; index--) if (!stack[index].open) stack.splice(index, 1);
   const covered = stack.length > 0;
   scrim.hidden = !covered;
-  for (const selector of UNDERNEATH) document.querySelector(selector).inert = covered;
+  const welcoming = !document.querySelector('#welcome').hidden;
+  for (const selector of UNDERNEATH) document.querySelector(selector).inert = covered || (welcoming && selector !== '#welcome');
   for (const dialog of stack) dialog.inert = dialog !== top();
   if (!covered && returnTo) {
     if (returnTo.isConnected) returnTo.focus({ preventScroll: true });
     returnTo = null;
   }
 }
+
+/** For when the welcome screen comes or goes, which no dialog event reports. */
+export const syncInert = () => sync();
 
 export function openDialog(dialog) {
   if (dialog.open) return;

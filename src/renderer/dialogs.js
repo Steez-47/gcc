@@ -1,8 +1,9 @@
 // Product page, store picker, first-run welcome and data export.
 
+import { priceGap, sameAs, unitGap } from '../core/compare.js';
 import { dealText } from '../core/pricing.js';
 import { showHistory } from './history.js';
-import { openDialog } from './modal.js';
+import { openDialog, syncInert } from './modal.js';
 import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, toast } from './ui.js';
 
 export const flagFor = (product) => {
@@ -29,7 +30,40 @@ function rawData(raw) {
   return section;
 }
 
-export function createDetail({ trolley, shopAt }) {
+/**
+ * One product at the other store: who is cheaper, a way to look at it and a way
+ * to add it. Neither changes the store you are shopping at.
+ */
+function matchRow(product, entry, { trolley, open }) {
+  const other = entry.product.retailer;
+  const same = sameAs(product, entry);
+  const [here, there] = [NAMES[product.retailer], NAMES[other]];
+  const gap = same ? priceGap(product.priceCents, entry.product.priceCents, here, there) : unitGap(product, entry.product, here, there);
+  return el(
+    'div',
+    { class: 'match', 'data-retailer': other },
+    el(
+      'button',
+      { class: 'matchOpen', onclick: () => open(entry.product) },
+      picture(entry.product.image, '', 52),
+      el(
+        'span',
+        {},
+        el('small', {}, entry.sameBarcode ? 'Same barcode' : same ? 'Same brand, size and name' : 'Similar, check the size'),
+        el('span', {}, entry.product.name),
+        el('small', {}, metaFor(entry.product)),
+      ),
+      el('b', {}, dollars(entry.product.priceCents)),
+    ),
+    el('div', { class: 'matchFoot' }, gap ? el('strong', { class: 'gap' }, gap.text) : el('span'), trolley.control(entry.product)),
+  );
+}
+
+/**
+ * `storeNote` warns when the other store's prices are not from the shopper's own.
+ * `viewing` is the store being shopped at, which a product need not be from.
+ */
+export function createDetail({ trolley, shopAt, storeNote = () => null, viewing = () => null }) {
   let ticket = 0;
 
   async function open(product) {
@@ -38,28 +72,53 @@ export function createDetail({ trolley, shopAt }) {
     const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
     const gallery = el('div', { class: 'gallery' }, picture(product.image, product.name));
     const barcode = el('span', {}, product.barcode ? `Barcode ${product.barcode}` : '');
-    const compare = el('section', { class: 'compare' });
+    // Held from the start, so the other store's price has its place while it is looked for.
+    const heading = () => [el('h3', {}, `At ${NAMES[other]}`), storeNote(other, () => open(product))];
+    const compare = el('section', { class: 'compare' }, heading(), el('p', { class: 'note' }, 'Looking…'));
     const history = el('section', { class: 'history' });
     const body = el('div', {}, el('p', { class: 'note' }, 'Loading details…'));
     const flag = flagFor(product);
+    const current = viewing();
+    const elsewhere = Boolean(current) && product.retailer !== current;
+    // A trolley not on screen is read first, so + adds to what is already in it.
+    const adder = el('div', { class: 'adder' });
+    if (elsewhere) trolley.ensure(product.retailer).then(() => adder.replaceChildren(trolley.control(product))).catch((error) => toast(error.message));
+    else adder.append(trolley.control(product));
 
     dialog.dataset.retailer = product.retailer;
+    dialog.dataset.elsewhere = elsewhere ? 'yes' : '';
     dialog.replaceChildren(
       el('div', { class: 'dh' }, el('b', {}, NAMES[product.retailer]), closeButton(dialog)),
       el(
         'div',
         { class: 'db' },
-        gallery,
-        el('div', { class: 'edge' }),
+        elsewhere &&
+          el(
+            'p',
+            { class: 'note elsewhere' },
+            `You’re still shopping at ${NAMES[current]}. `,
+            el('button', { class: 'link', onclick: () => shopAt(product.retailer, product) }, `Switch to ${NAMES[product.retailer]}`),
+          ),
         el(
           'div',
-          { class: 'ticket' },
-          flag && el('div', { class: 'flag' }, flag),
-          price(product.priceCents, product.perKg ? ' /kg' : ''),
-          product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents)),
+          { class: 'hero' },
+          gallery,
+          el('div', { class: 'edge' }),
+          el(
+            'div',
+            { class: 'facts' },
+            el(
+              'div',
+              { class: 'ticket' },
+              flag && el('div', { class: 'flag' }, flag),
+              price(product.priceCents, product.perKg ? ' /kg' : ''),
+              product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents)),
+            ),
+            el('h2', {}, product.name),
+            el('p', { class: 'note' }, metaFor(product)),
+          ),
         ),
-        el('h2', {}, product.name),
-        el('p', { class: 'note' }, metaFor(product)),
+        compare,
         el(
           'p',
           { class: 'note row' },
@@ -67,14 +126,13 @@ export function createDetail({ trolley, shopAt }) {
           el('button', { class: 'link', onclick: () => call('openShopPage', product.url ?? '').catch((error) => toast(error.message)), hidden: !product.url }, 'Open on website ↗'),
         ),
         history,
-        compare,
         body,
       ),
       el(
         'div',
         { class: 'addBar' },
         el('span', {}, price(product.priceCents, product.perKg ? ' /kg' : ''), el('small', { class: 'ell' }, metaFor(product))),
-        trolley.control(product),
+        adder,
       ),
     );
     openDialog(dialog);
@@ -113,36 +171,22 @@ export function createDetail({ trolley, shopAt }) {
       body.replaceChildren(el('p', { class: 'warn' }, `Details unavailable: ${error.message}`));
     }
 
-    compare.replaceChildren(el('h3', {}, `At ${NAMES[other]}`), el('p', { class: 'note' }, 'Looking…'));
     try {
       const found = await call('counterpart', product, code);
       if (mine !== ticket) return;
       const exact = found.filter((entry) => entry.sameBarcode);
       const shown = exact.length ? exact : found.slice(0, 2);
+      if (shown.length) await trolley.ensure(other);
+      if (mine !== ticket) return;
       compare.replaceChildren(
-        el('h3', {}, `At ${NAMES[other]}`),
-        ...(shown.length
-          ? shown.map((entry) =>
-              el(
-                'button',
-                { class: 'match', 'data-retailer': other, onclick: () => shopAt(other, entry.product) },
-                picture(entry.product.image, '', 52),
-                el(
-                  'span',
-                  {},
-                  el('small', {}, entry.sameBarcode ? 'Same barcode' : 'Similar, check the size'),
-                  el('span', {}, entry.product.name),
-                  el('small', {}, metaFor(entry.product)),
-                ),
-                el('b', {}, dollars(entry.product.priceCents)),
-              ),
-            )
-          : [el('p', { class: 'note' }, 'Nothing similar found.')]),
+        // A heading with no warning leaves an empty slot, which must not be written out.
+        ...heading().filter(Boolean),
+        ...(shown.length ? shown.map((entry) => matchRow({ ...product, barcode: code }, entry, { trolley, open })) : [el('p', { class: 'note' }, 'Nothing similar found.')]),
       );
     } catch (error) {
       if (mine !== ticket) return;
       compare.replaceChildren(
-        el('h3', {}, `At ${NAMES[other]}`),
+        ...heading().filter(Boolean),
         isOutage(error.message)
           ? el('p', { class: 'note' }, `${NAMES[other]} isn’t answering right now, so prices can’t be compared.`)
           : el('p', { class: 'warn' }, `Could not check ${NAMES[other]}: ${error.message}`),
@@ -155,9 +199,9 @@ export function createDetail({ trolley, shopAt }) {
 
 // ---------------------------------------------------------------- store picker
 
-export function openPicker({ retailer, stores, selected, onPick }) {
+export function openPicker({ retailer, stores, selected, anyStore = true, onPick }) {
   const dialog = $('#picker');
-  const all = [...(retailer === 'woolworths' ? [{ id: '', name: 'No particular store', address: 'Prices for the website’s default area' }] : []), ...stores];
+  const all = [...(anyStore && retailer === 'woolworths' ? [{ id: '', name: 'No particular store', address: 'Prices for the website’s default area' }] : []), ...stores];
   const emptyNote = el('p', { class: 'note', hidden: true }, stores.length ? 'No store matches that.' : 'The store list could not be loaded. Check your connection and try again.');
   // Build store buttons once and toggle `hidden` on keystroke instead of rebuilding 200 DOM nodes per key.
   const entries = all.map((store) => ({
@@ -205,30 +249,98 @@ export function openPicker({ retailer, stores, selected, onPick }) {
 
 // ---------------------------------------------------------------- welcome
 
-export function showWelcome(choose) {
+/**
+ * First run: a store is chosen at each chain, since comparing is only as good as
+ * the prices on both sides, and then one of them to start shopping at.
+ *
+ * `storeName` is the chosen store's name, or null. `pickStore` opens the list and
+ * resolves false when it could not be loaded. `start` goes on to the shop.
+ */
+export function showWelcome({ storeName, pickStore, start }) {
   const box = $('#welcome');
-  box.replaceChildren(
-    el('div', { class: 'hello' }, el('img', { src: 'logo.svg', alt: 'GCC' }), el('h1', {}, 'Where are you shopping?'), el('p', {}, 'You can switch at any time.')),
-    el(
-      'div',
-      { class: 'choices' },
-      RETAILERS.map((retailer) =>
+  let stuck = false; // a store list would not load, so there is a way past it
+  let skipped = false;
+  const loading = new Set();
+
+  const close = () => {
+    box.hidden = true;
+    syncInert();
+  };
+
+  async function pick(retailer) {
+    loading.add(retailer);
+    draw();
+    const loaded = await pickStore(retailer, () => draw(true));
+    loading.delete(retailer);
+    stuck ||= !loaded;
+    draw();
+  }
+
+  /** `moveOn` puts the keyboard on what there is to do next. */
+  function draw(moveOn = false) {
+    const ready = skipped || RETAILERS.every((retailer) => storeName(retailer));
+    const choices = RETAILERS.map((retailer) => {
+      const name = storeName(retailer);
+      return el(
+        'div',
+        { 'data-retailer': retailer },
+        el('b', {}, NAMES[retailer]),
+        el('span', {}, name ?? 'No store chosen yet'),
         el(
-          'button',
-          {
-            'data-retailer': retailer,
-            onclick: () => {
-              box.hidden = true;
-              choose(retailer);
-            },
-          },
-          el('b', {}, NAMES[retailer]),
-          el('span', {}, 'Start shopping →'),
+          'p',
+          { class: 'row' },
+          el(
+            'button',
+            { class: name ? 'change' : 'pick', disabled: loading.has(retailer), onclick: () => pick(retailer) },
+            loading.has(retailer) ? 'Loading stores…' : name ? 'Change store' : `Choose your ${NAMES[retailer]}`,
+          ),
+          ready &&
+            el(
+              'button',
+              {
+                class: 'start',
+                onclick: () => {
+                  close();
+                  start(retailer);
+                },
+              },
+              `Start at ${NAMES[retailer]} →`,
+            ),
         ),
+      );
+    });
+    box.replaceChildren(
+      el(
+        'div',
+        { class: 'hello' },
+        el('img', { src: 'logo.svg', alt: 'GCC' }),
+        el('h1', {}, 'Choose your two stores'),
+        el('p', {}, 'GCC compares prices between them, so pick the ones you would shop at. You can change them later.'),
+        stuck &&
+          !ready &&
+          el(
+            'button',
+            {
+              class: 'link skip',
+              onclick: () => {
+                skipped = true;
+                draw(true);
+              },
+            },
+            'A store list won’t load. Carry on without it',
+          ),
       ),
-    ),
-  );
+      el('div', { class: 'choices' }, choices),
+    );
+    if (!moveOn) return;
+    // The picker may have closed without having said so yet, leaving this switched off.
+    syncInert();
+    (box.querySelector('.pick') ?? box.querySelector('.start'))?.focus();
+  }
+
   box.hidden = false;
+  syncInert();
+  draw(true);
 }
 
 // ---------------------------------------------------------------- data export
