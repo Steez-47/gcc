@@ -38,7 +38,8 @@ export function createDetail({ trolley, shopAt }) {
     const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
     const gallery = el('div', { class: 'gallery' }, picture(product.image, product.name));
     const barcode = el('span', {}, product.barcode ? `Barcode ${product.barcode}` : '');
-    const compare = el('section', { class: 'compare' });
+    // Held from the start, so the other store's price has its place while it is looked for.
+    const compare = el('section', { class: 'compare' }, el('h3', {}, `At ${NAMES[other]}`), el('p', { class: 'note' }, 'Looking…'));
     const history = el('section', { class: 'history' });
     const body = el('div', {}, el('p', { class: 'note' }, 'Loading details…'));
     const flag = flagFor(product);
@@ -49,17 +50,26 @@ export function createDetail({ trolley, shopAt }) {
       el(
         'div',
         { class: 'db' },
-        gallery,
-        el('div', { class: 'edge' }),
         el(
           'div',
-          { class: 'ticket' },
-          flag && el('div', { class: 'flag' }, flag),
-          price(product.priceCents, product.perKg ? ' /kg' : ''),
-          product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents)),
+          { class: 'hero' },
+          gallery,
+          el('div', { class: 'edge' }),
+          el(
+            'div',
+            { class: 'facts' },
+            el(
+              'div',
+              { class: 'ticket' },
+              flag && el('div', { class: 'flag' }, flag),
+              price(product.priceCents, product.perKg ? ' /kg' : ''),
+              product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents)),
+            ),
+            el('h2', {}, product.name),
+            el('p', { class: 'note' }, metaFor(product)),
+          ),
         ),
-        el('h2', {}, product.name),
-        el('p', { class: 'note' }, metaFor(product)),
+        compare,
         el(
           'p',
           { class: 'note row' },
@@ -67,7 +77,6 @@ export function createDetail({ trolley, shopAt }) {
           el('button', { class: 'link', onclick: () => call('openShopPage', product.url ?? '').catch((error) => toast(error.message)), hidden: !product.url }, 'Open on website ↗'),
         ),
         history,
-        compare,
         body,
       ),
       el(
@@ -113,7 +122,6 @@ export function createDetail({ trolley, shopAt }) {
       body.replaceChildren(el('p', { class: 'warn' }, `Details unavailable: ${error.message}`));
     }
 
-    compare.replaceChildren(el('h3', {}, `At ${NAMES[other]}`), el('p', { class: 'note' }, 'Looking…'));
     try {
       const found = await call('counterpart', product, code);
       if (mine !== ticket) return;

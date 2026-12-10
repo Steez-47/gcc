@@ -367,6 +367,7 @@ dialog:focus-visible { outline: none; }
 #detail h2 { margin: 12px 0 4px; font-size: 23px; line-height: 1.18; font-weight: 750; }
 #detail p.row { justify-content: space-between; margin-top: 10px; }
 .db h3 { margin: 24px 0 8px; font-size: 16px; font-weight: 750; }
+#detail .compare h3 { margin-top: 14px; }
 #detail .db section { border-top: 1px solid var(--line); margin-top: 18px; }
 #detail .db section h3 { margin-top: 16px; }
 .text { white-space: pre-line; }
@@ -1008,6 +1009,20 @@ textarea { font: inherit; color: inherit; border: 0; }
 .aiPlan .ic { width: 12px; height: 12px; }
 
 /* A short window has no room to spare above the questions. */
+/* A short window: the photo sits beside the name, so the other store's price shows
+   without scrolling. */
+@media (max-height: 820px) {
+  #detail .hero { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: start; gap: 0 14px; padding-top: 12px; }
+  #detail .gallery { height: 112px; padding: 0; gap: 8px; scrollbar-width: none; }
+  #detail .gallery img { width: 112px; height: 112px; object-position: center; }
+  #detail .edge { display: none; }
+  #detail .ticket { padding: 0; }
+  #detail .ticket .price { font-size: 36px; }
+  #detail .flag { margin-bottom: 4px; }
+  #detail h2 { margin: 4px 0 2px; font-size: 17px; }
+  #detail .db .compare { margin-top: 10px; }
+  #detail .db .compare h3 { margin: 8px 0 6px; }
+}
 @media (max-height: 640px) {
   .aiHero { display: none; }
   .aiIntro { gap: 10px; }

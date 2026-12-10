@@ -19,6 +19,7 @@ In Nightly builds, not yet in a release.
 - Your usual shop, your usuals, running low and buy again come only from your
   store account's order history. Things only added to the trolley are weaker
   suggestions.
+- The other store's price sits just under a product's own price and name, and shows without scrolling in a small window.
 
 ## [2.0.0] - 2026-12-10
 
