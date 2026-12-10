@@ -7,10 +7,12 @@ import path from 'node:path';
 import { priceLines } from './pricing.js';
 import { freshen } from './saved.js';
 
-const USUALS_LIMIT = 40;
+const ADDED_LIMIT = 40; // how many products added here are remembered
 const PRICES_GOOD_FOR = 10 * 60000;
 const round = (quantity) => Math.round(quantity * 1000) / 1000;
 
+// `usuals` is everything ever added here. It is not a record of what was bought;
+// the name is the one already in people's saved files.
 const emptyData = () => ({ local: { woolworths: {}, newworld: {} }, usuals: { woolworths: {}, newworld: {} } });
 
 export async function createTrolley(file, { accounts, adapters, storeFor = () => null }) {
@@ -197,7 +199,7 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
         const wanted = Math.max(0, round(Number(quantity) || 0));
         const before = known(retailer, product.id);
         seen[retailer].set(product.id, { ...before, ...product });
-        const usual = data.usuals[retailer][product.id];
+        const added = data.usuals[retailer][product.id];
         const previous = status[retailer].signedIn
           ? (remote[retailer]?.lines.find((line) => line.id === product.id)?.quantity ?? 0)
           : (data.local[retailer][product.id]?.quantity ?? 0);
@@ -218,23 +220,16 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
         }
 
         if (wanted > previous) {
-          const today = Math.floor(Date.now() / 86400000);
-          const dates = (usual?.dates ?? []).filter((date) => Math.floor(date / 86400000) !== today);
-          data.usuals[retailer][product.id] = { product, count: (usual?.count ?? 0) + (previous ? 0 : 1), last: Date.now(), dates: [...dates, Date.now()].slice(-12), quantity: wanted };
+          data.usuals[retailer][product.id] = { product, count: (added?.count ?? 0) + (previous ? 0 : 1), last: Date.now() };
           const ids = Object.entries(data.usuals[retailer]).sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last);
-          for (const [id] of ids.slice(USUALS_LIMIT)) delete data.usuals[retailer][id];
+          for (const [id] of ids.slice(ADDED_LIMIT)) delete data.usuals[retailer][id];
         }
         await save();
         return view(retailer);
       }),
 
-    usuals: (retailer) =>
-      Object.values(data.usuals[retailer])
-        .sort((a, b) => b.count - a.count || b.last - a.last)
-        .map((entry) => entry.product),
-
-    /** What has been added here before, with when and how much. */
-    history: (retailer) => Object.values(data.usuals[retailer]).map((entry) => ({ ...entry, quantity: entry.quantity ?? 1 })),
+    /** What has been added here before, bought or not, most often first. */
+    added: (retailer) => Object.values(data.usuals[retailer]).sort((a, b) => b.count - a.count || b.last - a.last),
 
     /** Forgets what was read from the account, e.g. after signing out. */
     async signedOut(retailer) {

@@ -116,6 +116,7 @@ New World order's date is a guess (`orderDate` in `src/core/accounts.js`).
 
 The rules are in `src/core/recommend.js`:
 
+- **Bought or only added:** only the account's records count as bought. What was only put in the trolley is offered as a pick, and comes after bought things in the feed order and in list matching.
 - **Running low:** needs two or more purchases on different days; shown once 75% of the median gap has passed, dropped after three gaps.
 - **Biggest drops:** ranked by percentage off, then dollars saved, with at most one per brand and three per aisle at first.
 - **Goes with your trolley:** a hand-written list of pairings, searched in the store. It is not a store's own recommendation engine.

@@ -12,7 +12,7 @@ const quiet = (name) => QUIET.test(name) && !/ginger beer/i.test(name);
 
 /** Where each collection goes, counted in shelves from the top of the feed. */
 const COLLECTION_AT = [1, 5, 10, 16];
-const FAMILIAR_AT = 3; // one in this many near the top is a shelf you buy from
+const FAMILIAR_AT = 3; // one in this many near the top is a shelf you know
 
 export const COLLECTIONS = [
   { id: 'deep', title: 'Prices cut deepest', note: 'A third off or more', fits: (product) => percentOff(product) >= 33 },
@@ -77,13 +77,18 @@ function dealt(shelves, random) {
 }
 
 /**
- * The order of the whole feed. `familiar` holds names of shelves you buy from,
- * and `popular` those the store sells most from.
+ * The order of the whole feed. `bought` holds names of shelves you have bought
+ * from, `added` those you have only put things in the trolley from, and
+ * `popular` those the store sells most from. Every shelf bought from comes
+ * before any that was only added from, and only the first sort says so.
  */
-export function planFeed(tree, { familiar = new Set(), popular = new Set(), random = Math.random } = {}) {
+export function planFeed(tree, { bought = new Set(), added = new Set(), popular = new Set(), random = Math.random } = {}) {
   const shelves = shuffled(shelvesOf(tree), random);
-  const known = shelves.filter((shelf) => familiar.has(shelf.title)).map((shelf) => ({ ...shelf, familiar: true }));
-  const rest = shelves.filter((shelf) => !familiar.has(shelf.title));
+  const known = [
+    ...shelves.filter((shelf) => bought.has(shelf.title)).map((shelf) => ({ ...shelf, familiar: true })),
+    ...shelves.filter((shelf) => !bought.has(shelf.title) && added.has(shelf.title)),
+  ];
+  const rest = shelves.filter((shelf) => !bought.has(shelf.title) && !added.has(shelf.title));
   // Milk and bread come long before bird seed.
   const mixed = [...dealt(rest.filter((shelf) => popular.has(shelf.title)), random), ...dealt(rest.filter((shelf) => !popular.has(shelf.title)), random)];
   const plan = [];

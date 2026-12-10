@@ -165,7 +165,7 @@ test('protein per dollar is worked out from either store’s panel', () => {
   assert.equal(proteinPerDollar(item('unknown', 200), null), null);
 });
 
-test('a saved trolley and usuals are repriced, and views are recorded', async () => {
+test('a saved trolley is repriced, and views are recorded', async () => {
   const directory = path.dirname(await scratch('x'));
   let cents = 500;
   const shelf = () => item('rice', cents, { retailer: 'newworld', name: 'Jasmine Rice' });
@@ -174,14 +174,14 @@ test('a saved trolley and usuals are repriced, and views are recorded', async ()
   await service.setQuantity('newworld', shelf(), 2);
 
   cents = 650;
-  assert.equal((await service.usuals('newworld'))[0].priceCents, 650);
+  await service.refreshPrices('newworld');
   assert.equal((await service.trolley('newworld')).subtotalCents, 1300);
 
   assert.equal((await service.priceHistory('newworld', shelf())).summary.currentCents, 650);
   await service.saveBundle('newworld', 'Pantry');
   assert.equal((await service.bundles('newworld')).bundles[0].totalCents, 1300);
   const { rows } = await service.matchList('newworld', '3 rice');
-  assert.deepEqual([rows[0].options[0].usual, rows[0].options[0].quantity], [true, 3]);
+  assert.deepEqual([rows[0].options[0].usual, rows[0].options[0].quantity], [false, 3]); // added, not bought
 
   await service.setWatch('newworld', shelf(), 700);
   assert.equal((await service.checkWatches()).length, 1);

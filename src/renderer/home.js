@@ -149,13 +149,13 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         'div',
         { class: 'usual empty' },
         el('small', { class: 'kicker' }, 'Your usual shop'),
-        el('b', {}, 'Your regular items will appear here'),
+        el('b', {}, 'What you buy will appear here'),
         el(
           'p',
           {},
           personal.signedIn
-            ? 'Nothing from your past orders yet. Whatever you add to your trolley is remembered, so next time it is one click.'
-            : `Whatever you add to your trolley is remembered, so next time it is one click. Sign in to ${NAMES[state.retailer]} to start from what you have bought before.`,
+            ? `Nothing from your past orders yet. Once you have ordered from ${NAMES[state.retailer]}, your regular items are one click away.`
+            : `Sign in to ${NAMES[state.retailer]} and the things you have ordered before are one click away.`,
         ),
         !personal.signedIn && el('button', { class: 'light', onclick: () => trolley.signIn(state.retailer) }, `Sign in to ${NAMES[state.retailer]}`),
       );
@@ -319,10 +319,12 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (!current || !visible() || current.feeding || current.down || current.cursor === null) return;
     current.feeding = true;
     const mine = ticket;
+    const run = current.feedRun;
+    const overtaken = () => mine !== ticket || run !== current.feedRun;
     current.tail.replaceChildren(waiting());
     try {
       const { groups, next } = await call('homeFeed', state.retailer, current.cursor);
-      if (mine !== ticket) return;
+      if (overtaken()) return;
       for (const group of groups) {
         const section = feedBand(group, current.fed.length);
         current.fed.push(section);
@@ -336,7 +338,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       nearEnd.unobserve(current.tail);
       if (next !== null) nearEnd.observe(current.tail);
     } catch (error) {
-      if (mine !== ticket) return;
+      if (overtaken()) return;
       // Stays marked as busy so that only the button tries again.
       if (current.down) return current.tail.replaceChildren();
       current.tail.replaceChildren(
@@ -344,6 +346,16 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         el('button', { class: 'solid', onclick: () => ((current.feeding = false), loadFeed()) }, 'Try again'),
       );
     }
+  }
+
+  /** Deals the feed again from the top, if the reader has not got down to it. */
+  function restartFeed() {
+    const main = $('#main');
+    if (page.down || (main.scrollTop > 50 && page.feed.getBoundingClientRect().top < main.getBoundingClientRect().bottom)) return;
+    page.feedRun++;
+    Object.assign(page, { fed: [], cursor: 0, feeding: false });
+    page.feed.replaceChildren();
+    loadFeed();
   }
 
   // ---------------------------------------------------------------- page
@@ -371,6 +383,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       pairs: band('pairs', 'Goes with your trolley'),
       essentials: band('essentials', 'Everyday essentials'),
       again: band('again', 'Buy again'),
+      picks: band('picks', 'Picked for you', 'Things you’ve had in your trolley'),
       aisles: band('aisles', 'Deals by aisle'),
     };
     const problems = el('div', { class: 'problems' });
@@ -386,13 +399,14 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       bands.pairs.node,
       bands.essentials.node,
       bands.again.node,
+      bands.picks.node,
       bands.aisles.node,
       problems,
       aisles,
       feed,
       tail,
     );
-    return { hello, sub, cardNote, perks, highlights, shortcuts, found: {}, slot, aisles, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
+    return { hello, sub, cardNote, perks, highlights, shortcuts, found: {}, slot, aisles, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, feedRun: 0, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
   }
 
   /** What is worth a look today, as one line each that jumps to the section. */
@@ -497,9 +511,11 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const usual = new Set(personal.usualShop.map((entry) => entry.product.id));
     const more = personal.buyAgain.filter((product) => !usual.has(product.id));
     if (more.length) {
-      bands.again.note(personal.fromAccount ? `More from your ${NAMES[state.retailer]} purchases` : 'More of what you have added here');
+      bands.again.note(`More from your ${NAMES[state.retailer]} purchases`);
       bands.again.fill(more, () => el('div', { class: `strip ${more.length > 8 ? 'pantry' : ''}` }, more.map((product) => tile(product))));
     } else bands.again.hide();
+    if (personal.picks.length) bands.picks.fill(personal.picks, () => el('div', { class: `strip ${personal.picks.length > 8 ? 'pantry' : ''}` }, personal.picks.map((product) => tile(product))));
+    else bands.picks.hide();
     const key = personal.errors.join('\n');
     if (problems.dataset.shown !== key) {
       problems.dataset.shown = key;
@@ -616,6 +632,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (now !== signedIn && trolley.settled(state.retailer)) {
       signedIn = now;
       loadPersonal();
+      // Both depend on what has been bought, which only the account knows.
+      loadEssentials();
+      restartFeed();
     }
     const contents = trolley.contents(state.retailer);
     if (contents !== basket && trolley.settled(state.retailer)) {

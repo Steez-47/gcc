@@ -62,8 +62,12 @@ const trolley = createTrolleyPanel({
 });
 // Rewards belong to the Everyday Rewards card, so they go when the shopper has none.
 const rewards = createRewards({ trolley, enabled: () => hasCard(state.settings, 'woolworths') });
+// Your usuals come from the store account, so that page follows signing in and out.
+let usualsFor = false;
+const signedIn = () => Boolean(trolley.account(state.retailer)?.signedIn);
 state.onTrolley = () => {
   renderAccount();
+  if (state.section?.kind === 'usuals' && usualsFor !== signedIn() && trolley.settled(state.retailer)) load();
   rewards.sync(state.retailer);
   home.onTrolley();
   assistant.onTrolley();
@@ -202,6 +206,7 @@ async function load({ more = false } = {}) {
   try {
     let result;
     if (section.kind === 'usuals') {
+      usualsFor = signedIn();
       const products = await call('usuals', retailer);
       result = { products, total: products.length, page: 1, hasMore: false };
     } else {
@@ -532,7 +537,7 @@ function buildRail() {
     'div',
     { class: 'aisles' },
     railButton({ label: 'Home', glyph: icon('home'), 'data-kind': 'home', onclick: () => go({ kind: 'home' }) }),
-    railButton({ label: 'Your usuals', hint: 'things you have added to your trolley before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
+    railButton({ label: 'Your usuals', hint: 'things you have bought before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
     railButton({ label: 'Specials', hint: 'everything marked down this week', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
     railButton({ label: 'Ask GCC', hint: 'an assistant that runs on your ChatGPT plan', glyph: icon('spark'), 'data-kind': 'assistant', onclick: () => go({ kind: 'assistant' }) }),
     el('p', { class: 'railLabel' }, 'Plan & save'),
@@ -827,12 +832,17 @@ function renderFoot() {
         ),
       ),
     );
-  } else if (!products.length && !hasMore) {
+  } else if (!products.length && !hasMore && section.kind === 'usuals') {
+    const name = NAMES[state.retailer];
     foot.replaceChildren(
-      el('h2', {}, section.kind === 'usuals' ? 'Nothing here yet' : 'No products found'),
-      el('p', { class: 'note' }, section.kind === 'usuals' ? 'Things you add to your trolley are kept here for next time.' : 'Try a different word or aisle.'),
-      section.kind === 'usuals' ? el('button', { class: 'solid', onclick: () => go({ kind: 'specials' }) }, 'See this week’s specials') : '',
+      el('h2', {}, 'Nothing here yet'),
+      el('p', { class: 'note' }, signedIn() ? `Things you have ordered from ${name} are listed here.` : `Sign in to ${name} to see what you have bought before.`),
+      signedIn()
+        ? el('button', { class: 'solid', onclick: () => go({ kind: 'specials' }) }, 'See this week’s specials')
+        : el('button', { class: 'solid', onclick: () => trolley.signIn(state.retailer) }, `Sign in to ${name}`),
     );
+  } else if (!products.length && !hasMore) {
+    foot.replaceChildren(el('h2', {}, 'No products found'), el('p', { class: 'note' }, 'Try a different word or aisle.'));
   } else {
     // replaceChildren writes a plain `false` as the word "false", so only real nodes go in.
     foot.replaceChildren(

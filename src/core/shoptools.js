@@ -60,7 +60,7 @@ export const TOOLS = [
     specials_only: flag('Only products that are on special'),
   }),
   tool('product_details', 'Ingredients, allergens, nutrition, protein per dollar and price history of one product.', { product_id: text('An id from another tool') }),
-  tool('shopping_habits', 'What this shopper buys: how often and how lately, what is likely running low, what of theirs is on special, and their saved bundles and price watches.'),
+  tool('shopping_habits', 'What this shopper has bought, going by their store account: how often and how lately, what is likely running low, what of it is on special. Also what they have only put in the trolley, and their saved bundles and price watches.'),
   tool('view_trolley', 'What is in the trolley now, with its total and the budget.'),
   tool('find_cheaper_swaps', 'Cheaper like-for-like replacements for the things in the trolley.'),
   tool('compare_other_store', 'The same product at the other supermarket, to compare prices.', { product_id: text('An id from another tool') }),
@@ -151,7 +151,7 @@ export function createShopTools({ service }) {
 
     async shopping_habits({ retailer, chat, onFound }) {
       const [personal, saved, watched] = await Promise.all([service.homePersonal(retailer), service.bundles(retailer), service.watches(retailer)]);
-      onFound?.({ products: [...personal.regulars.map((entry) => entry.product), ...personal.buyAgain] });
+      onFound?.({ products: [...personal.regulars.map((entry) => entry.product), ...personal.buyAgain, ...personal.picks] });
       const regulars = personal.regulars.map(({ product, times, daysAgo, quantity }) => ({
         ...see(chat, product),
         times_bought: times,
@@ -160,10 +160,10 @@ export function createShopTools({ service }) {
       }));
       const listed = new Set(personal.regulars.map((entry) => entry.product.id));
       return {
-        from: personal.fromAccount ? 'store account purchases and this app' : 'only what has been added in this app',
         signed_in_to_store: personal.signedIn,
         regulars,
         also_bought_before: personal.buyAgain.filter((product) => !listed.has(product.id)).map((product) => see(chat, product)),
+        only_added_to_trolley: personal.picks.map((product) => see(chat, product)),
         running_low: personal.runningLow.map(({ product, every, since }) => ({ ...see(chat, product), usually_every_days: every, days_since: since })),
         theirs_on_special_now: personal.onSpecial.map((product) => product.id),
         saved_bundles: saved.bundles.map((bundle) => ({
@@ -171,7 +171,7 @@ export function createShopTools({ service }) {
           items: bundle.items.filter((item) => canSuggest(item.product)).map((item) => ({ ...see(chat, item.product), quantity: item.quantity })),
         })),
         price_watches: watched.watches.map((watch) => ({ ...see(chat, watch.product), waiting_for: money(watch.targetCents), reached: watch.hit })),
-        note: regulars.length < 3 ? 'There is very little history. Ask what they like rather than guessing.' : undefined,
+        note: personal.buyAgain.length < 3 ? 'There is very little purchase history. What was only added to the trolley is a weak hint, so ask what they like rather than guessing.' : undefined,
         problems: personal.errors.length ? personal.errors : undefined,
       };
     },

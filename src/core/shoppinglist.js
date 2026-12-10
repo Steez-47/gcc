@@ -51,8 +51,9 @@ const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boo
 /**
  * Orders search results for one list entry: things you buy first, then names
  * that contain every word, with the size asked for, in the store's own order.
+ * Having only put something in the trolley before is a small nudge.
  */
-export function rankChoices(entry, results, usualIds = new Set(), { count = 6 } = {}) {
+export function rankChoices(entry, results, usualIds = new Set(), { count = 6, addedIds = new Set() } = {}) {
   const wanted = wordsOf(entry.query);
   const keepClaims = /\b(no|reduced|low|less)\b/i.test(entry.query);
   const scored = results.map((product, position) => {
@@ -68,7 +69,7 @@ export function rankChoices(entry, results, usualIds = new Set(), { count = 6 } 
     const ends = wanted.length && name.at(-1) && wanted.includes(name.at(-1));
     const score =
       (wanted.length ? hits / wanted.length : 0) * 4 +
-      (all && (usualIds.has(product.id) || product.boughtBefore) ? 4 : 0) +
+      (all && (usualIds.has(product.id) || product.boughtBefore) ? 4 : all && addedIds.has(product.id) ? 1 : 0) +
       (sizeFits ? 2 : 0) +
       (ends ? 1 : 0) +
       // The last word is the thing itself: "cooking salt" is salt, not sauce.
