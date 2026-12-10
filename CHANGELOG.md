@@ -21,6 +21,10 @@ In Nightly builds, not yet in a release.
   suggestions.
 - The other store's price sits just under a product's own price and name, and shows without scrolling in a small window.
 
+### Fixed
+
+- The smallest window shows two products side by side instead of one.
+
 ## [2.0.0] - 2026-12-10
 
 ### Added

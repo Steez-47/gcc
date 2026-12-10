@@ -470,7 +470,7 @@ label.setting { cursor: pointer; }
   #head { gap: 10px; }
   h1 { font-size: 26px; }
   #main { padding: 0 16px 30px; }
-  #shelves { --min-cell: 168px; --gap: 10px; }
+  #shelves { --min-cell: 156px; --gap: 10px; }
   #title .count { display: none; }
   .sorts button { padding: 0 9px; font-size: 12px; }
 }

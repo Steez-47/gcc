@@ -2,6 +2,7 @@
 
 import { baysFor, countOf } from '../core/bays.js';
 import { CARDS, hasCard } from '../core/cards.js';
+import { columnsFor } from '../core/layout.js';
 import { createAisle } from './aisle.js';
 import { createAssistantView } from './assistant.js';
 import { createDataDialog, createDetail, flagFor, metaFor, openPicker, showWelcome } from './dialogs.js';
@@ -702,7 +703,7 @@ function readLayoutMetrics() {
   const mainStyle = getComputedStyle(main);
   layoutMetrics = {
     gap: parseFloat(shelfStyle.getPropertyValue('--gap')) || (compact ? 10 : 14),
-    minCell: parseFloat(shelfStyle.getPropertyValue('--min-cell')) || (compact ? 168 : 184),
+    minCell: parseFloat(shelfStyle.getPropertyValue('--min-cell')) || (compact ? 156 : 184),
     openLeft: parseFloat(appStyle.getPropertyValue('--open-left')) || (compact ? 216 : 244),
     openRight: parseFloat(appStyle.getPropertyValue('--open-right')) || (compact ? 272 : 316),
     padLeft: parseFloat(mainStyle.paddingLeft) || (compact ? 16 : 22),
@@ -734,7 +735,7 @@ function fitColumns() {
   const { gap, minCell, openLeft, openRight, padLeft, stride } = readLayoutMetrics();
   const scrollbar = 10;
   const room = window.innerWidth - 10 - openLeft - openRight - 2 * padLeft - scrollbar;
-  const columns = Math.max(1, Math.floor((room + gap) / (minCell + gap)));
+  const columns = columnsFor(room, gap, minCell);
   const before = Number(shelves.dataset.columns);
   if (columns === before) return;
   // After a window resize, keep the same product at the top of the view. Only
