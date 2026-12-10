@@ -34,11 +34,14 @@ export function parseSize(text) {
 export function standardUnitPrice(cents, measure) {
   if (!Number.isFinite(cents) || cents <= 0 || !measure) return null;
   const text = String(measure).trim();
-  const size = parseSize(/^\d/.test(text) ? text : `1${text}`);
+  // New World counts things like tea bags "per 100", with no unit at all.
+  const size = parseSize(/^\d+$/.test(text) ? `${text}ea` : /^\d/.test(text) ? text : `1${text}`);
   if (!size) return null;
   const base = { ea: 1, sheet: 100 }[size.unit] ?? 1000;
   const label = { g: 'kg', ml: 'L', ea: 'ea', sheet: '100 sheets' }[size.unit];
-  return { cents: Math.round((cents * base) / size.total), per: label };
+  const each = (cents * base) / size.total;
+  // Single items can cost a few cents, where rounding would hide a real difference.
+  return { cents: label === 'ea' ? Math.round(each * 100) / 100 : Math.round(each), per: label };
 }
 
 export const toCents = (dollars) => (Number.isFinite(dollars) ? Math.round(dollars * 100) : null);

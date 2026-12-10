@@ -125,7 +125,9 @@ The rules are in `src/core/recommend.js`:
 
 - Neither store publishes past prices, so GCC keeps its own record, per store, of what it has been shown (`src/core/prices.js`).
 - Recipe links are read from the page's schema.org `Recipe` block. Only public `https` addresses are fetched, including after redirects. Some sites refuse the request.
-- Swaps need a unit price at least 10% lower, the same measure, a similar pack size and matching diet, form, cut and flavour words (`src/core/swaps.js`). The rules are hand-written and will miss things.
+- A swap needs a lower price per kg, litre or item, and is one of three sorts (`src/core/swaps.js`): it costs less for at least 90% as much; it costs less for a smaller amount (70% or more); or it costs more for a good deal more. Only the first sort counts towards the total and **Swap all**, so that figure is what comes off the till.
+- Whether two products are the same kind of thing is judged from their names: flavour, fat, cut, form and the like must agree (`src/core/alike.js`). The word lists are hand-written and will miss things.
+- At New World only the first 50 products of a shelf are read, cheapest per unit first. For 35 real products on longer shelves, reading two more pages changed none of the suggestions.
 
 ## Matching products across stores
 

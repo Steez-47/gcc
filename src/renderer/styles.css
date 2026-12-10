@@ -740,7 +740,7 @@ textarea { font: inherit; color: inherit; border: 0; }
 #tools .inline { display: flex; gap: 8px; }
 #tools .inline input { flex: 1; min-width: 0; padding: 0 18px; background: var(--soft); border-radius: 999px; outline: 0; }
 #tools .inline input:focus { box-shadow: 0 0 0 3px #4527ff66; }
-.picks, .cards, .swaps { list-style: none; }
+.picks, .cards { list-style: none; }
 .picks { margin-bottom: 14px; }
 .picks > li { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
 .picks > li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
@@ -748,9 +748,9 @@ textarea { font: inherit; color: inherit; border: 0; }
 .picks input[type='checkbox'] { flex: none; width: 17px; height: 17px; accent-color: var(--store); }
 .picks .asked { font-size: 11.5px; font-weight: 700; color: var(--muted); }
 .picks select { width: 100%; min-width: 0; padding: 5px 8px; background: var(--soft); border-radius: 10px; font-weight: 600; text-overflow: ellipsis; cursor: pointer; }
-.picks small, .cards small, .swaps small { color: var(--muted); font-size: 11.5px; }
+.picks small, .cards small { color: var(--muted); font-size: 11.5px; }
 .picks small.warn { color: #b00020; }
-.picks em, .swaps em { font-style: normal; font-size: 11.5px; font-weight: 750; padding: 2px 9px; border-radius: 999px; background: var(--lime); }
+.picks em { font-style: normal; font-size: 11.5px; font-weight: 750; padding: 2px 9px; border-radius: 999px; background: var(--lime); }
 .picks .solid, .picks .plain { flex: none; min-height: 32px; padding: 0 14px; font-size: 12.5px; }
 .picks > li.missed { justify-content: space-between; padding-left: 29px; }
 .step.soft { flex: none; height: 32px; background: var(--soft); }
@@ -761,17 +761,61 @@ textarea { font: inherit; color: inherit; border: 0; }
 .cards > li > div:first-child { display: flex; flex-direction: column; }
 .cards .faces { margin: 0; }
 .cards .face { width: 50px; height: 50px; padding: 6px; border: 1px solid var(--line); }
-.swaps > li { padding: 14px 0; border-top: 1px solid var(--line); }
-.swaps .was { display: flex; flex-direction: column; margin-bottom: 10px; }
-.swaps .offer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px; background: var(--soft); border-radius: 16px; }
-.swaps .offer + .offer { margin-top: 8px; }
-.swaps .offer > div { flex: 1; min-width: 150px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.swaps .offer .solid { margin-left: auto; min-height: 34px; padding: 0 14px; font-size: 12.5px; }
-.swaps .done { font-weight: 700; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .tags label { display: flex; align-items: center; gap: 8px; padding: 9px 15px; background: var(--soft); border-radius: 999px; font-weight: 650; cursor: pointer; }
 .tags label:has(:checked) { background: var(--ink); color: #fff; }
 .tags input { accent-color: var(--lime); }
+
+/* cheaper swaps: the total stays put, then one card for each item */
+#tools .db.swapping { padding-top: 0; }
+.swapSummary { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0 -24px; padding: 14px 24px 12px; background: #fff; border-bottom: 1px solid var(--line); }
+.swapSummary > div { flex: 1; min-width: 0; }
+.swapSummary > .solid { flex: none; background: var(--store); }
+.swapSummary > .solid:hover:not(:disabled) { filter: brightness(1.12); }
+.swapTotal { display: flex; align-items: baseline; gap: 10px; min-height: 40px; }
+.swapTotal > span:first-child { font-size: 24px; font-weight: 800; font-stretch: 85%; }
+.swapTotal > .price { font-size: 44px; font-stretch: 70%; }
+.swapTotal > b { align-self: center; font-size: 24px; font-weight: 800; font-stretch: 85%; line-height: 1.15; }
+.swapStatus { font-size: 13px; color: var(--muted); }
+.swapSummary progress { display: block; width: 100%; height: 4px; margin-top: 6px; appearance: none; }
+.swapSummary progress::-webkit-progress-bar { background: var(--soft); border-radius: 999px; }
+.swapSummary progress::-webkit-progress-value { background: var(--store); border-radius: 999px; transition: width 0.2s; }
+.swapping h3 + .note { margin: -4px 0 10px; font-size: 12.5px; }
+.swapList { display: flex; flex-direction: column; gap: 12px; }
+.swapCard { padding: 6px; border: 1px solid var(--line); border-radius: 20px; }
+.swapCard.waiting { height: 188px; border: 0; background: var(--soft); animation: pulse 1s ease-in-out infinite alternate; }
+.swapRow { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px; border-radius: 15px; }
+#tools .swapRow .thumb { width: 56px; height: 56px; }
+.swapRow > div { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.swapRow .kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.swapRow b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.28; font-weight: 700; }
+.swapRow small { font-size: 12px; color: var(--muted); }
+.swapRow > .price { font-size: 30px; }
+.swapRow.was b { font-weight: 500; color: var(--muted); }
+.swapRow.was > .price { font-size: 21px; font-weight: 650; color: var(--muted); }
+.swapRow.now { background: var(--soft); border-radius: 15px 15px 0 0; }
+.swapRow.now small { color: var(--ink); }
+.swapFoot { display: flex; align-items: center; gap: 10px; padding: 8px; background: var(--soft); border-radius: 0 0 15px 15px; }
+.swapFoot em { flex: none; padding: 5px 12px; border-radius: 999px; font-style: normal; font-size: 14px; font-weight: 800; white-space: nowrap; }
+.swapFoot em[data-kind='save'] { background: var(--lime); }
+.swapFoot em[data-kind='less'] { background: var(--special); }
+.swapFoot em[data-kind='more'] { background: #e0dcff; }
+.swapFoot span { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; }
+.swapFoot .solid { flex: none; min-height: 36px; padding: 0 18px; }
+.swapLinks { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px 4px; font-size: 12.5px; }
+.swapLinks .link { color: var(--muted); font-weight: 650; }
+.swapLinks .link:hover { color: var(--ink); }
+.swapMore > div { margin-top: 8px; }
+.swapped { display: flex; align-items: center; gap: 12px; padding: 8px; }
+.swapped .tick { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--lime); font-size: 17px; font-weight: 800; }
+.swapped > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.swapped b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13.5px; }
+.swapped small { font-size: 12px; color: var(--muted); }
+.swapped .plain { flex: none; min-height: 34px; padding: 0 16px; }
+.swapRest { display: flex; flex-direction: column; gap: 14px; }
+.swapRest:empty { display: none; }
+.swapRest .faces { margin: 0; }
+.swapRest .face { width: 50px; height: 50px; padding: 6px; border: 1px solid var(--line); }
 
 /* price history on a product */
 .verdict { width: max-content; max-width: 100%; padding: 6px 13px; border-radius: 14px; background: var(--soft); font-weight: 700; font-size: 13px; }
