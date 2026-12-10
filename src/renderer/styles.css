@@ -224,6 +224,10 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 /* A faint divider between neighbours, broken where the shelf runs across. */
 .item:not(.ghost)::after { content: ''; position: absolute; top: 10px; bottom: 4px; right: 0; width: 1px; background: linear-gradient(var(--divider) 0 166px, transparent 166px 198px, var(--divider) 198px); }
 .item > * { width: min(100%, 290px); }
+/* On the usuals page: takes one off the list. */
+.item > .forget { position: absolute; z-index: 1; top: 4px; right: calc(var(--gap) / 2 + 2px); display: grid; place-items: center; width: 30px; height: 30px; background: #fff; color: var(--muted); box-shadow: 0 2px 10px -3px rgb(16 16 20 / 35%); }
+.forget .ic { width: 15px; height: 15px; }
+.item > .forget:hover { background: #e5484d; color: #fff; }
 .ph { height: 184px; display: flex; justify-content: center; align-items: flex-end; padding: 6px 10px 0; border-radius: 16px 16px 0 0; }
 .ph:active:not(:disabled) { transform: none; }
 .ph img { width: 172px; height: 172px; max-width: 100%; object-position: bottom; transition: transform 0.25s var(--ease), opacity 0.3s; }
@@ -260,6 +264,13 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .noResults .mark .ic { width: 32px; height: 32px; }
 .noResults .row { justify-content: center; }
 .noResults h2 { max-width: 100%; overflow-wrap: anywhere; }
+.removed { width: min(100%, 420px); margin-top: 8px; text-align: left; font-size: 13px; }
+.removed summary { text-align: center; color: var(--muted); }
+.removed ul { margin-top: 8px; padding: 0; list-style: none; }
+.removed li { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-top: 1px solid var(--line); }
+.removed li span { flex: 1; min-width: 0; }
+.removed li small { flex: none; color: var(--muted); }
+.removed li button { flex: none; }
 
 /* ------------------------------------------------------------ trolley */
 
@@ -271,6 +282,9 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .ch { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px 4px 18px; }
 .ch h3 { font-size: 19px; font-weight: 750; white-space: nowrap; }
 .ch button, .mini > button { display: grid; place-items: center; width: 36px; height: 36px; }
+.ch button.clear { width: auto; height: 28px; margin-left: auto; margin-right: 4px; padding: 0 10px; color: #a6a6b0; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.ch button.clear:hover:not(:disabled) { color: #fff; }
+.ch button[hidden] { display: none; }
 .ch button:hover, .mini > button:hover { background: #ffffff1c; }
 .status { padding: 0 18px 12px; font-size: 12px; color: #a6a6b0; }
 .status.in { color: var(--lime); }

@@ -200,6 +200,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       busy[retailer] = null;
       show(view);
       if (view.storeChanged) await onStoreChanged(retailer);
+      return view;
     } catch (error) {
       busy[retailer] = null;
       render();
@@ -213,11 +214,23 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   const checkout = (retailer) => run(retailer, 'Checkout is open in its own window…', 'checkout');
   const refresh = (retailer, options) => run(retailer, 'Checking your account…', 'refreshTrolley', options);
 
+  /** Everything out at once, with Undo rather than a question first. */
+  async function clear(retailer) {
+    const view = await run(retailer, 'Clearing your trolley…', 'clearTrolley');
+    if (!view?.removed.length) return;
+    const undo = () => {
+      for (const { product, quantity } of view.removed) setQuantity(product, quantity);
+    };
+    // Longer than usual: there is a lot more to lose than one line.
+    toast(view.notice ?? 'Trolley cleared', { label: 'Undo', run: undo }, 15000);
+  }
+
   // ---- the panel: an open layer and a folded one, both always present
 
   function build() {
     const open = {
       title: el('h3'),
+      clear: el('button', { type: 'button', class: 'clear', onclick: () => clear(state.retailer), title: 'Remove everything from this trolley' }, 'Clear trolley'),
       status: el('p', { class: 'status' }),
       rows: el('div'),
       notes: el('div'),
@@ -245,7 +258,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     open.layer = el(
       'div',
       { class: 'full' },
-      el('div', { class: 'ch' }, open.title, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
+      el('div', { class: 'ch' }, open.title, open.clear, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
       open.status,
       el('div', { class: 'lines' }, open.rows, open.notes),
       open.tools,
@@ -397,6 +410,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     folded.layer.inert = !state.foldRight;
 
     setText(open.title, `Trolley (${count})`);
+    open.clear.hidden = !lines.length;
+    open.clear.disabled = Boolean(busy[retailer]);
     setText(
       open.status,
       busy[retailer] ?? (signedIn ? `In your ${NAMES[retailer]} account${view.account.name ? `, ${view.account.name}` : ''}` : 'Saved on this computer. Sign in when you are ready to check out.'),

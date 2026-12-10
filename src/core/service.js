@@ -154,7 +154,7 @@ export async function createService(
 
   // Only New World tags its products well enough to filter on.
   const dietOf = (retailer) => (retailer === 'newworld' ? (settings.diet ?? []) : []);
-  const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf, cardOf: hasCard });
+  const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf, cardOf: hasCard, notUsualOf: saved.notUsualIds });
 
   /** Today's prices for bundles and watched products. Old ones stay if the store is unreachable. */
   async function refreshSaved(retailer) {
@@ -273,9 +273,23 @@ export async function createService(
       return trolley.set(retailer, product, quantity);
     },
 
+    clearTrolley: (retailer) => (adapter(retailer), trolley.clear(retailer)),
     trolley: (retailer) => trolley.view(retailer),
     refreshPrices: (retailer) => (adapter(retailer), trolley.refreshPrices(retailer)),
     usuals: async (retailer) => (adapter(retailer), home.usuals(retailer)),
+    removedUsuals: (retailer) => (adapter(retailer), saved.removedUsuals(retailer)),
+
+    async removeUsual(retailer, product) {
+      adapter(retailer);
+      await saved.removeUsual(retailer, product);
+      return saved.removedUsuals(retailer);
+    },
+
+    async restoreUsual(retailer, id) {
+      adapter(retailer);
+      await saved.restoreUsual(retailer, id);
+      return saved.removedUsuals(retailer);
+    },
 
     // ---- budget and diet
 
@@ -406,6 +420,7 @@ export async function createService(
       const usualIds = new Set(usuals.map((product) => product.id));
       const added = trolley.added(retailer).map((entry) => entry.product).filter((product) => !usualIds.has(product.id));
       const addedIds = new Set(added.map((product) => product.id));
+      const notUsual = saved.notUsualIds(retailer);
       const results = await mapConcurrent(entries, 5, async (entry) => {
         try {
           return { status: 'fulfilled', value: await adapter(retailer).list({ query: entry.query, diet: dietOf(retailer) }) };
@@ -415,7 +430,8 @@ export async function createService(
       });
       if (results.every((result) => result.status === 'rejected')) throw results[0].reason;
       const rows = entries.map((entry, index) => {
-        const found = results[index].value?.products ?? [];
+        // The store's own "bought before" mark does not outweigh taking it off the usuals.
+        const found = (results[index].value?.products ?? []).map((product) => (notUsual.has(product.id) ? { ...product, boughtBefore: false } : product));
         const ids = new Set(found.map((product) => product.id));
         // Something you have had before may not be on the first page of results.
         const words = entry.query.toLowerCase().split(/\s+/).map((word) => word.replace(/s$/, ''));

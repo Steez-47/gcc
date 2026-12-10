@@ -1,11 +1,12 @@
-// Things you asked GCC to remember: bundles to add in one go, and prices to
-// watch for. Kept on this computer, one set per store.
+// Things you asked GCC to remember: bundles to add in one go, prices to watch
+// for, and what you do not count as a usual. Kept on this computer, one set per
+// store.
 
 import { jsonFile } from './jsonfile.js';
 import { bestRateCents } from './pricing.js';
 
 const NAME_LIMIT = 60;
-const empty = () => ({ bundles: { woolworths: [], newworld: [] }, watches: { woolworths: {}, newworld: {} } });
+const empty = () => ({ bundles: { woolworths: [], newworld: [] }, watches: { woolworths: {}, newworld: {} }, notUsual: { woolworths: {}, newworld: {} } });
 
 /** A newer copy of a saved product, without losing what only the old one knew. */
 export const freshen = (old, fresh) =>
@@ -16,7 +17,11 @@ export const freshen = (old, fresh) =>
 export async function createSaved(file, { now = Date.now } = {}) {
   const store = await jsonFile(file);
   const base = empty();
-  const data = { bundles: { ...base.bundles, ...store.data?.bundles }, watches: { ...base.watches, ...store.data?.watches } };
+  const data = {
+    bundles: { ...base.bundles, ...store.data?.bundles },
+    watches: { ...base.watches, ...store.data?.watches },
+    notUsual: { ...base.notUsual, ...store.data?.notUsual },
+  };
   const save = () => store.save(data);
 
   const bundles = (retailer) => data.bundles[retailer];
@@ -55,6 +60,21 @@ export async function createSaved(file, { now = Date.now } = {}) {
 
     async removeWatch(retailer, id) {
       delete data.watches[retailer][id];
+      await save();
+    },
+
+    /** What the shopper has taken off their usuals. The store's own history keeps it. */
+    removedUsuals: (retailer) => Object.values(data.notUsual[retailer]),
+    notUsualIds: (retailer) => new Set(Object.keys(data.notUsual[retailer])),
+
+    // The size tells two of the same name apart when they are listed to be put back.
+    async removeUsual(retailer, { id, name, size = '' }) {
+      data.notUsual[retailer][id] = { id, name, size };
+      await save();
+    },
+
+    async restoreUsual(retailer, id) {
+      delete data.notUsual[retailer][id];
       await save();
     },
 

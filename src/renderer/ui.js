@@ -216,7 +216,7 @@ export function picture(src, alt = '', shownAt = 0) {
 }
 
 let toastTimer;
-export function toast(message, action) {
+export function toast(message, action, stay = 7000) {
   const box = $('#toast');
   box.textContent = message;
   if (action) {
@@ -224,5 +224,5 @@ export function toast(message, action) {
   }
   box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (box.hidden = true), 7000);
+  toastTimer = setTimeout(() => (box.hidden = true), stay);
 }

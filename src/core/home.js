@@ -13,7 +13,7 @@ const LOOKUPS = 24; // products repriced per visit, of those bought and of those
 const FEED_BATCH = 4; // sections handed over at a time
 const FEED_FEWEST = 4; // a thinner shelf is not worth a section
 
-export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], cardOf = () => true, random = Math.random }) {
+export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], cardOf = () => true, notUsualOf = () => new Set(), random = Math.random }) {
   const cache = new Map();
   const feeds = new Map(); // the order of each feed, kept for as long as the app runs
 
@@ -112,7 +112,9 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     }
     const priced = new Map(history.buyAgain.map((product) => [product.id, product]));
     const counted = habits(history.purchases).sort((a, b) => b.times - a.times || b.last - a.last).map((habit) => habit.id);
-    for (const product of await repriced(retailer, counted.filter((id) => !priced.has(id)), errors)) priced.set(product.id, product);
+    // Only so many are looked up, so none of those go on what is not shown as a usual.
+    const notUsual = notUsualOf(retailer);
+    for (const product of await repriced(retailer, counted.filter((id) => !priced.has(id) && !notUsual.has(id)), errors)) priced.set(product.id, product);
     return {
       ids: new Set([...priced.keys(), ...counted]),
       priced,
@@ -160,11 +162,12 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       return pickEssentials(best, { have: mine.products, shown: [...shown, ...added] });
     },
 
-    /** Everything known to have been bought, for the list of usuals. */
+    /** What has been bought, for the list of usuals, less what was taken off it. */
     async usuals(retailer) {
       const { products, errors } = await bought(retailer);
       if (!products.length && errors.length) throw new Error(errors[0]);
-      return products;
+      const notUsual = notUsualOf(retailer);
+      return products.filter((product) => !notUsual.has(product.id));
     },
 
     /** The next few sections from `cursor`. `next` is null at the very end. */
@@ -196,12 +199,15 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       const signedIn = trolley.status(retailer).signedIn;
       const mine = await bought(retailer);
       const errors = [...mine.errors];
+      // Taken off the usuals: still bought, so not offered back as a pick either.
+      const notUsual = notUsualOf(retailer);
+      const kept = ({ id }) => !notUsual.has(id);
 
-      const purchases = mine.purchases.map((purchase) => ({ ...purchase, product: mine.priced.get(purchase.id) }));
+      const purchases = mine.purchases.filter(kept).map((purchase) => ({ ...purchase, product: mine.priced.get(purchase.id) }));
       const regular = habits(purchases)
         .filter((habit) => habit.product && canSuggest(habit.product))
         .sort((a, b) => b.times - a.times || b.last - a.last);
-      const buyAgain = [...new Map([...mine.buyAgain, ...regular.map((habit) => habit.product)].filter(canSuggest).map((product) => [product.id, product])).values()];
+      const buyAgain = [...new Map([...mine.buyAgain.filter(kept), ...regular.map((habit) => habit.product)].filter(canSuggest).map((product) => [product.id, product])).values()];
       // With a longer record, only repeat buys count; otherwise whatever there
       // is. Without order dates, the store's own list has to do.
       const repeats = regular.filter((habit) => habit.times >= 2);

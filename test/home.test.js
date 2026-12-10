@@ -149,3 +149,90 @@ test('shelves bought from lead the feed, ahead of ones only added from', () => {
   assert.deepEqual(plan.filter((entry) => ['B', 'E'].includes(entry.title)).map((entry) => [entry.title, Boolean(entry.familiar)]), [['E', true], ['B', false]]);
   assert.equal(plan[0].title, 'E');
 });
+
+const emptyCart = { subtotalCents: 0, savingsCents: 0, store: null, unavailable: [], problems: [] };
+
+test('something taken off the usuals stays off until it is put back', async () => {
+  const goods = Object.fromEntries(['milk', 'jam', 'rice'].map((name) => [name, deal(name, 300, 600, { retailer: 'newworld', perKg: false, qtyMin: 1, qtyStep: 1 })]));
+  const account = {
+    status: async () => ({ signedIn: true, name: 'Sam' }),
+    cart: async () => ({ ...emptyCart, lines: [] }),
+    setQuantity: async () => account.cart(),
+    history: async () => ({ buyAgain: [goods.jam], purchases: [21, 14, 7].flatMap((n) => ['milk', 'rice'].map((id) => ({ id, date: Date.now() - n * DAY, quantity: 1 }))), errors: [] }),
+    setStore: async () => {},
+    forget() {},
+  };
+  const adapter = { setStore() {}, lookup: async (ids) => ids.map((id) => goods[id]).filter(Boolean), list: async () => ({ products: [{ ...goods.milk, boughtBefore: true }], total: 1 }) };
+  const directory = await mkdtemp(path.join(tmpdir(), 'gcc-not-usual-'));
+  const options = { adapters: { woolworths: adapter, newworld: adapter }, accounts: { woolworths: account, newworld: account } };
+  const service = await createService(directory, options);
+  await service.refreshTrolley('newworld');
+  // Once added here as well, so it would be a pick if it did not count as bought.
+  await service.setQuantity('newworld', goods.milk, 1);
+  await service.setQuantity('newworld', goods.milk, 0);
+
+  assert.deepEqual(await service.removeUsual('newworld', { ...goods.milk, size: '2l' }), [{ id: 'milk', name: 'milk', size: '2l' }]);
+  await service.removeUsual('newworld', goods.jam);
+  const ids = (products) => products.map((product) => product.id);
+  assert.deepEqual(ids(await service.usuals('newworld')), ['rice']);
+  const home = await service.homePersonal('newworld');
+  assert.deepEqual(ids(home.usualShop.map((entry) => entry.product)), ['rice']);
+  assert.deepEqual(ids(home.regulars.map((entry) => entry.product)), ['rice']);
+  assert.deepEqual(ids(home.runningLow), ['rice']);
+  assert.deepEqual([ids(home.buyAgain), ids(home.onSpecial), ids(home.picks)], [['rice'], ['rice'], []]);
+  // A shopping list no longer counts it as a usual.
+  assert.equal((await service.matchList('newworld', 'milk')).rows[0].options[0].usual, false);
+  // The other store's list is its own.
+  assert.deepEqual(service.removedUsuals('woolworths'), []);
+
+  // It is remembered after a restart.
+  await service.flush();
+  const again = await createService(directory, options);
+  await again.refreshTrolley('newworld');
+  assert.deepEqual(ids(again.removedUsuals('newworld')), ['milk', 'jam']);
+  assert.deepEqual(await again.restoreUsual('newworld', 'milk'), [{ id: 'jam', name: 'jam', size: '' }]);
+  assert.deepEqual(ids(await again.usuals('newworld')).sort(), ['milk', 'rice']);
+});
+
+test('clearing empties a trolley kept here, and says what came out', async () => {
+  const adapter = { setStore() {}, lookup: async () => [] };
+  const directory = await mkdtemp(path.join(tmpdir(), 'gcc-clear-'));
+  const service = await createService(directory, { adapters: { woolworths: adapter, newworld: adapter } });
+  const goods = (id) => deal(id, 300, null, { retailer: 'newworld', perKg: false, qtyMin: 1, qtyStep: 1 });
+  await service.setQuantity('newworld', goods('milk'), 2);
+  await service.setQuantity('newworld', goods('jam'), 1);
+  await service.setQuantity('woolworths', { ...goods('other'), retailer: 'woolworths' }, 1);
+
+  const view = await service.clearTrolley('newworld');
+  assert.deepEqual([view.lines, view.subtotalCents, view.notice], [[], 0, null]);
+  assert.deepEqual(view.removed.map(({ product, quantity }) => [product.id, quantity]), [['milk', 2], ['jam', 1]]);
+  assert.equal((await service.trolley('woolworths')).lines.length, 1);
+});
+
+test('clearing an account trolley removes every line, and owns up to any it could not', async () => {
+  let held = [];
+  const cart = () => ({ ...emptyCart, store: { id: 's', name: 'Shop' }, lines: held.map(([id, quantity]) => ({ id, name: id, quantity, totalCents: 300 * quantity, perKg: false })) });
+  const account = {
+    status: async () => ({ signedIn: true, name: 'Sam' }),
+    cart: async () => cart(),
+    setQuantity: async (product, quantity) => {
+      if (product.id === 'stuck') throw new Error('Try later');
+      held = held.filter(([id]) => id !== product.id);
+      if (quantity) held.push([product.id, quantity]);
+      return cart();
+    },
+    setStore: async () => {},
+    forget() {},
+  };
+  const adapter = { setStore() {}, lookup: async () => [] };
+  const directory = await mkdtemp(path.join(tmpdir(), 'gcc-clear-account-'));
+  const service = await createService(directory, { adapters: { woolworths: adapter, newworld: adapter }, accounts: { woolworths: account, newworld: account } });
+  await service.refreshTrolley('woolworths');
+  // Added on the store's own site since the trolley was last read.
+  held = [['milk', 2], ['stuck', 1], ['jam', 1]];
+
+  const view = await service.clearTrolley('woolworths');
+  assert.deepEqual(view.lines.map((line) => line.product.id), ['stuck']);
+  assert.deepEqual(view.removed.map(({ product, quantity }) => [product.id, quantity]), [['milk', 2], ['jam', 1]]);
+  assert.equal(view.notice, '1 item is still in your account trolley. Try later');
+});

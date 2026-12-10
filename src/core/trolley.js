@@ -228,6 +228,38 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
         return view(retailer);
       }),
 
+    /**
+     * Empties the trolley. `removed` is what came out, for putting back. An
+     * account trolley is changed a line at a time, so some may be left behind.
+     */
+    clear: (retailer) =>
+      inTurn(retailer, async () => {
+        const account = accounts[retailer];
+        // It may hold things added on the store's own site since it was last read.
+        if (status[retailer].signedIn) remote[retailer] = await account.cart();
+        const { lines } = await view(retailer);
+        let problem = '';
+        if (status[retailer].signedIn && lines.length) {
+          await ensureStore(retailer);
+          for (const { product } of lines) {
+            try {
+              remote[retailer] = await account.setQuantity(product, 0);
+            } catch (error) {
+              problem = error.message;
+              status[retailer] = await account.status().catch(() => status[retailer]);
+              if (!status[retailer].signedIn) break;
+            }
+          }
+        }
+        const left = new Set(remote[retailer]?.lines.map((line) => line.id));
+        // Anything still waiting to move into an account would come straight back.
+        data.local[retailer] = {};
+        await save();
+        const removed = lines.filter(({ product }) => !left.has(product.id)).map(({ product, quantity }) => ({ product, quantity }));
+        const notice = left.size ? `${left.size} ${left.size === 1 ? 'item is' : 'items are'} still in your account trolley. ${problem}`.trim() : null;
+        return { ...(await view(retailer, notice)), removed };
+      }),
+
     /** What has been added here before, bought or not, most often first. */
     added: (retailer) => Object.values(data.usuals[retailer]).sort((a, b) => b.count - a.count || b.last - a.last),
 

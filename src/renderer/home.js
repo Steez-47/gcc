@@ -646,6 +646,12 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
 
   const measure = () => page && [...Object.values(page.bands), ...page.fed].forEach((section) => section.measure());
 
+  /** Something was taken off the usuals, or put back: what was shown before is wrong. */
+  function usualsChanged() {
+    for (const seen of memory.values()) delete seen.personal;
+    if (page && visible()) loadPersonal();
+  }
+
   /** The aisles of this store have arrived, or changed. */
   const refreshAisles = () => page && visible() && showAisles();
 
@@ -665,5 +671,5 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     trolley.prune?.();
   }
 
-  return { show, hide, onTrolley, measure, refreshAisles };
+  return { show, hide, onTrolley, measure, refreshAisles, usualsChanged };
 }

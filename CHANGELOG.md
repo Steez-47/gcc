@@ -14,6 +14,8 @@ In Nightly builds, not yet in a release.
   things to add or swap and cannot change your trolley or check out.
 - Home picks from what you have had in your trolley.
 - Compare your whole trolley with the other store: the total there, who is cheaper on each item, and what has no match.
+- Clear trolley, which empties the whole trolley at once, with Undo.
+- Remove anything from Your usuals that is not a usual of yours, and put it back later.
 
 ### Changed
 

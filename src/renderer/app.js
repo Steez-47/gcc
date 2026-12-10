@@ -253,7 +253,8 @@ async function load({ more = false } = {}) {
     let result;
     if (section.kind === 'usuals') {
       usualsFor = signedIn();
-      const products = await call('usuals', retailer);
+      const [products, removed] = await Promise.all([call('usuals', retailer), call('removedUsuals', retailer)]);
+      listing.removed = removed;
       result = { products, total: products.length, page: 1, hasMore: false };
     } else {
       const options = { page: more ? listing.page + 1 : 1, anyDiet: state.anyDiet };
@@ -285,6 +286,68 @@ async function load({ more = false } = {}) {
   renderTitle();
   renderFoot();
   if (again && ticket === state.ticket) load({ more: true });
+}
+
+/** Redraws the usuals where they are, so the reader keeps their place. */
+function showUsuals() {
+  renderShelves();
+  renderTitle();
+  renderFoot();
+}
+
+async function removeUsual(product) {
+  const { retailer, ticket, listing } = state;
+  try {
+    const removed = await call('removeUsual', retailer, product);
+    home.usualsChanged();
+    toast(`Removed ${product.name} from your usuals`, { label: 'Undo', run: () => restoreUsual(retailer, product.id) });
+    if (ticket !== state.ticket) return;
+    const products = listing.products.filter((entry) => entry.id !== product.id);
+    Object.assign(listing, { products, total: products.length, removed });
+    showUsuals();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function restoreUsual(retailer, id) {
+  try {
+    await call('restoreUsual', retailer, id);
+    home.usualsChanged();
+    if (retailer !== state.retailer || state.section?.kind !== 'usuals') return;
+    const { ticket, listing } = state;
+    // Asked for again, which puts it back where it was in the list.
+    const [products, removed] = await Promise.all([call('usuals', retailer), call('removedUsuals', retailer)]);
+    if (ticket !== state.ticket) return;
+    Object.assign(listing, { products, total: products.length, removed });
+    showUsuals();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+/** What has been taken off the usuals, so that it can be put back later. */
+function removedList() {
+  const { listing } = state;
+  if (state.section?.kind !== 'usuals' || !listing.removed?.length) return null;
+  return el(
+    'details',
+    { class: 'removed', open: listing.removedOpen, ontoggle: (event) => (listing.removedOpen = event.target.open) },
+    el('summary', {}, `Removed from your usuals (${listing.removed.length})`),
+    el(
+      'ul',
+      {},
+      listing.removed.map((product) =>
+        el(
+          'li',
+          {},
+          el('span', { class: 'ell', title: product.name }, product.name),
+          el('small', {}, product.size),
+          el('button', { type: 'button', class: 'link', onclick: () => restoreUsual(state.retailer, product.id), 'aria-label': `Put ${product.name} back in your usuals` }, 'Put back'),
+        ),
+      ),
+    ),
+  );
 }
 
 let ranking = null;
@@ -803,6 +866,8 @@ function shelfItem(product) {
   return el(
     'article',
     { class: `item ${product.inStock === false ? 'gone' : ''}` },
+    state.section?.kind === 'usuals' &&
+      el('button', { type: 'button', class: 'forget', onclick: () => removeUsual(product), 'aria-label': `Remove ${product.name} from your usuals`, title: 'Not a usual? Remove it from this list' }, icon('bin')),
     el('button', { class: 'ph', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 172)),
     el(
       'div',
@@ -881,12 +946,21 @@ function renderFoot() {
     );
   } else if (!products.length && !hasMore && section.kind === 'usuals') {
     const name = NAMES[state.retailer];
+    const removed = removedList();
+    const why = !signedIn()
+      ? `Sign in to ${name} to see what you have bought before.`
+      : removed
+        ? 'Anything you removed can be put back below.'
+        : `Things you have ordered from ${name} are listed here.`;
     foot.replaceChildren(
-      el('h2', {}, 'Nothing here yet'),
-      el('p', { class: 'note' }, signedIn() ? `Things you have ordered from ${name} are listed here.` : `Sign in to ${name} to see what you have bought before.`),
-      signedIn()
-        ? el('button', { class: 'solid', onclick: () => go({ kind: 'specials' }) }, 'See this week’s specials')
-        : el('button', { class: 'solid', onclick: () => trolley.signIn(state.retailer) }, `Sign in to ${name}`),
+      ...[
+        el('h2', {}, removed && signedIn() ? 'Nothing left here' : 'Nothing here yet'),
+        el('p', { class: 'note' }, why),
+        signedIn()
+          ? el('button', { class: 'solid', onclick: () => go({ kind: 'specials' }) }, 'See this week’s specials')
+          : el('button', { class: 'solid', onclick: () => trolley.signIn(state.retailer) }, `Sign in to ${name}`),
+        removed,
+      ].filter(Boolean),
     );
   } else if (!products.length && !hasMore) {
     foot.replaceChildren(el('h2', {}, 'No products found'), el('p', { class: 'note' }, 'Try a different word or aisle.'));
@@ -896,6 +970,7 @@ function renderFoot() {
       ...[
         cardFreeSpecials() && el('p', { class: 'note' }, `Showing only specials open to everyone. Ones that need ${CARDS[state.retailer].a} are left out.`),
         hasMore && el('button', { class: 'solid', onclick: () => load({ more: true }) }, 'Show more'),
+        removedList(),
       ].filter(Boolean),
     );
   }
