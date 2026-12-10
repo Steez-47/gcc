@@ -3,6 +3,7 @@
 import { baysFor, countOf } from '../core/bays.js';
 import { CARDS, hasCard } from '../core/cards.js';
 import { columnsFor } from '../core/layout.js';
+import { storeChosen } from '../core/storechoice.js';
 import { createAisle } from './aisle.js';
 import { createAssistantView } from './assistant.js';
 import { createDataDialog, createDetail, flagFor, metaFor, openPicker, showWelcome } from './dialogs.js';
@@ -80,6 +81,7 @@ const openDetail = createDetail({
     await switchRetailer(retailer);
     openDetail(product);
   },
+  storeNote: (retailer, after) => defaultPricesNote(retailer, after),
 });
 const assistant = createAssistantView({
   state,
@@ -169,6 +171,46 @@ async function loadStores(retailer) {
   } catch (error) {
     if (!isOutage(error.message)) toast(`${NAMES[retailer]} stores: ${error.message}`);
   }
+}
+
+/** The chosen store by name, or null while the chain is still on its default prices. */
+const chosenStoreName = (retailer) => (storeChosen(state.settings, retailer) ? storeLabel(retailer) || 'Store chosen' : null);
+
+/** Said wherever a price is compared with one from a store nobody chose. */
+function defaultPricesNote(retailer, after) {
+  if (storeChosen(state.settings, retailer)) return null;
+  return el(
+    'p',
+    { class: 'note defaultPrices' },
+    `These ${NAMES[retailer]} prices are for a default area. `,
+    el('button', { class: 'link', onclick: () => chooseStore(retailer, after) }, `Choose your ${NAMES[retailer]}`),
+  );
+}
+
+let noticePutOff = false; // "Not now", until GCC is next opened
+
+/** For anyone who has not said where they shop at one chain or the other. */
+function renderStoreNotice() {
+  const box = $('#storeNotice');
+  const missing = RETAILERS.filter((retailer) => !storeChosen(state.settings, retailer));
+  box.hidden = noticePutOff || !missing.length;
+  if (box.hidden) return box.replaceChildren();
+  const names = missing.map((retailer) => NAMES[retailer]).join(' and ');
+  box.replaceChildren(
+    el('p', {}, el('b', {}, `Choose your ${names} ${missing.length > 1 ? 'stores' : 'store'}. `), 'Until then prices are for a default area, which may not be yours.'),
+    ...missing.map((retailer) => el('button', { class: 'solid', 'data-retailer': retailer, onclick: () => chooseStore(retailer) }, `Choose ${NAMES[retailer]}`)),
+    el(
+      'button',
+      {
+        class: 'link',
+        onclick: () => {
+          noticePutOff = true;
+          renderStoreNotice();
+        },
+      },
+      'Not now',
+    ),
+  );
 }
 
 const loadingAisles = new Set();
@@ -440,6 +482,7 @@ function renderHeader() {
     }),
   );
   $('#query').placeholder = `Search ${NAMES[state.retailer]}`;
+  renderStoreNotice();
   renderAccount();
   rewards.renderButton(state.retailer);
 }
@@ -994,11 +1037,37 @@ async function start() {
     return;
   }
   renderFrame();
-  showWelcome(async (retailer) => {
-    state.settings = await call('setRetailer', retailer);
-    await enter(retailer);
-    chooseStore(retailer);
+  // One may already be chosen, if GCC was closed part way through.
+  await Promise.all(RETAILERS.filter((retailer) => storeChosen(state.settings, retailer)).map(loadStores));
+  showWelcome({
+    storeName: chosenStoreName,
+    pickStore: pickFirstStore,
+    async start(retailer) {
+      state.settings = await call('setRetailer', retailer);
+      await enter(retailer);
+    },
   });
+}
+
+/** The store list as first run shows it: nothing behind it needs reloading. */
+async function pickFirstStore(retailer, chosen) {
+  await loadStores(retailer);
+  openPicker({
+    retailer,
+    stores: state.stores[retailer],
+    selected: state.settings.stores[retailer],
+    anyStore: false,
+    async onPick(id) {
+      try {
+        state.settings = await call('setStore', retailer, id);
+      } catch (error) {
+        toast(error.message);
+        state.settings = await call('getSettings');
+      }
+      chosen();
+    },
+  });
+  return state.stores[retailer].length > 0;
 }
 
 createTitleBar();

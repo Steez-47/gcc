@@ -20,10 +20,12 @@ In Nightly builds, not yet in a release.
   store account's order history. Things only added to the trolley are weaker
   suggestions.
 - The other store's price sits just under a product's own price and name, and shows without scrolling in a small window.
+- First run asks for your Woolworths and your New World store before you start shopping. If either was never chosen, GCC says so and offers to set it.
 
 ### Fixed
 
 - The smallest window shows two products side by side instead of one.
+- The welcome screen no longer leaves the covered header reachable from the keyboard.
 
 ## [2.0.0] - 2026-12-10
 
