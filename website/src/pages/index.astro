@@ -1,0 +1,20 @@
+---
+import Base from '../layouts/Base.astro';
+import Shot from '../components/Shot.astro';
+---
+<Base description="Grocery Cart Compare (GCC) is a free, open-source desktop app for shopping at New Zealand Woolworths or New World, for Windows and Linux.">
+  <h1>Your grocery shop, on your desktop.</h1>
+  <p class="lead">Grocery Cart Compare (GCC) is a free, open-source app for shopping at New Zealand Woolworths or New World. Fill your trolley, find cheaper swaps and check out on the store's own page.</p>
+  <div class="actions">
+    <a class="button" href="/download/">Download for Windows or Linux</a>
+    <a class="button plain" href="/features/">See the features</a>
+  </div>
+  <Shot name="home" alt="GCC's home page, with the week's biggest price drops and a trolley of four items" caption="Home, with the trolley beside it." />
+  <div class="cards">
+    <div class="card"><h3>Both stores, one app</h3><p>Switch between Woolworths and New World, with your local store's prices, and see the same product at the other one.</p></div>
+    <div class="card"><h3>Pay less for the same</h3><p>Cheaper swaps compares what is in your trolley with the same kind of thing, per kilogram, litre or item.</p></div>
+    <div class="card"><h3>Shop faster</h3><p>Browse by aisle and shelf, paste a shopping list or recipe link, and save bundles you buy again and again.</p></div>
+    <div class="card"><h3>Your data stays yours</h3><p>GCC has no server and no analytics. Your trolley and settings are kept on your computer.</p></div>
+  </div>
+  <p class="notice"><strong>GCC is unofficial.</strong> It relies on services the stores' websites use, which can change or be blocked at any time. Check your trolley on the store's page before you pay.</p>
+</Base>

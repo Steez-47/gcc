@@ -1,0 +1,21 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base title="Install guide" description="How to install GCC on Windows and Linux.">
+  <h1>Install guide</h1>
+  <h2>Windows 10 and 11 (64-bit)</h2>
+  <ol>
+    <li><a href="/download/">Download</a> the installer, or the portable exe to run without installing.</li>
+    <li>Run it. If SmartScreen warns you, choose <strong>More info → Run anyway</strong>. The builds are not code-signed.</li>
+  </ol>
+  <h2>Linux (64-bit)</h2>
+  <ol>
+    <li><strong>AppImage:</strong> make it executable with <code>chmod +x</code>, then run it. It needs FUSE 2 (<code>libfuse2</code>).</li>
+    <li><strong>tar.gz:</strong> unpack it and run <code>gcc-desktop</code>.</li>
+  </ol>
+  <p>On distributions that restrict unprivileged user namespaces, such as recent Ubuntu, the Linux builds may refuse to start.</p>
+  <h2>First run</h2>
+  <p>Pick Woolworths or New World and your local store. Sign in when you want your account trolley or to check out.</p>
+  <h2>Build from source</h2>
+  <p>See the <a href="https://github.com/Steez-47/gcc#build-from-source">README</a>.</p>
+</Base>

@@ -1,0 +1,19 @@
+---
+import Base from '../layouts/Base.astro';
+const questions = [
+  ['Is GCC made by Woolworths or New World?', 'No. It is unofficial, and not affiliated with, endorsed by or supported by Woolworths, New World or Foodstuffs.'],
+  ['Does it cost anything?', 'GCC is free and open source under the MIT licence. Ask GCC, which is optional, needs a paid ChatGPT plan.'],
+  ['Can it break or be blocked?', 'Yes. It relies on the undocumented services the stores’ websites use. Check the stores’ terms before using it; you use it at your own risk.'],
+  ['Does GCC place orders or take payment?', 'No. You check out and pay on the store’s own page.'],
+  ['Do I need a store account?', 'Not to browse or fill a trolley. You need one to check out, and for your order history.'],
+  ['Which stores and countries?', 'Woolworths and New World in New Zealand.'],
+  ['Is there a Mac, phone or tablet version?', 'No. Only 64-bit Windows 10/11 and Linux.'],
+  ['Why does Windows warn me about it?', 'The builds are not code-signed. Choose More info, then Run anyway. You can check your download against SHA256SUMS.txt first.'],
+  ['How do updates work?', 'The Windows installer and the Linux AppImage update themselves. The portable exe and the tar.gz tell you, and open the download page.'],
+  ['Are the prices right?', 'They come from the store for the branch you choose, but GCC’s estimates, multibuy totals and matches can be wrong. Check your trolley on the store’s page before you pay.'],
+];
+---
+<Base title="FAQ" description="Common questions about GCC (Grocery Cart Compare).">
+  <h1>Questions</h1>
+  {questions.map(([question, answer]) => <details><summary>{question}</summary><p>{answer}</p></details>)}
+</Base>

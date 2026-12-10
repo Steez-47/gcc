@@ -1,0 +1,7 @@
+---
+const { name, alt, caption } = Astro.props;
+---
+<figure class="shot">
+  <a href={`/screenshots/${name}.webp`}><img src={`/screenshots/${name}.webp`} alt={alt} width="2880" height="1800" loading="lazy" /></a>
+  <figcaption>{caption} Made-up products and prices from GCC's test store.</figcaption>
+</figure>

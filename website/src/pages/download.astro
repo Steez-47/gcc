@@ -1,0 +1,49 @@
+---
+import Base from '../layouts/Base.astro';
+import { FILES, RELEASES_PAGE } from '../lib/download.js';
+---
+<Base title="Download" description="Download GCC for Windows or Linux from the latest GitHub release.">
+  <h1>Download GCC</h1>
+  <p class="lead" id="version">Free, for 64-bit Windows 10/11 and Linux.</p>
+  <div class="actions"><a class="button" id="primary" href={RELEASES_PAGE}>Get the latest release</a></div>
+  <p id="unsupported" class="notice" hidden>GCC only runs on Windows and Linux computers. You can still get the files below to move to one.</p>
+  <h2>All downloads</h2>
+  <table>
+    <thead><tr><th>System</th><th>File</th></tr></thead>
+    <tbody>
+      {Object.entries(FILES).map(([key, file]) => (
+        <tr><td>{file.label}</td><td><a href={RELEASES_PAGE} data-file={key}>…{file.suffix}</a></td></tr>
+      ))}
+    </tbody>
+  </table>
+  <p><code>SHA256SUMS.txt</code> on <a href={RELEASES_PAGE}>the release page</a> lets you check a download.</p>
+  <p class="notice">The builds are <strong>not code-signed</strong>, so Windows SmartScreen warns the first time. Read the <a href="/install/">install guide</a>.</p>
+</Base>
+<script>
+  import { FILES, LATEST_API, detectOs, findAsset, preferred } from '../lib/download.js';
+
+  const os = detectOs(navigator.userAgent);
+  document.getElementById('unsupported')!.hidden = os !== null;
+
+  // Without an answer (offline, or GitHub's rate limit) every link still goes to the release page.
+  fetch(LATEST_API, { headers: { Accept: 'application/vnd.github+json' } })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((release) => {
+      if (!release) return;
+      const version = release.tag_name.replace(/^v/, '');
+      document.getElementById('version')!.textContent = `Version ${version}, free, for 64-bit Windows 10/11 and Linux.`;
+      for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-file]')) {
+        const asset = findAsset(release.assets, link.dataset.file);
+        if (!asset) continue;
+        link.href = asset.browser_download_url;
+        link.textContent = asset.name;
+      }
+      const key = preferred(os);
+      const asset = key && findAsset(release.assets, key);
+      if (!asset) return;
+      const button = document.getElementById('primary') as HTMLAnchorElement;
+      button.href = asset.browser_download_url;
+      button.textContent = `Download ${FILES[key].label}`;
+    })
+    .catch(() => {});
+</script>

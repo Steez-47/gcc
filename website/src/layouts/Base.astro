@@ -1,0 +1,44 @@
+---
+import '../styles/site.css';
+const { title, description } = Astro.props;
+const nav = [
+  ['/features/', 'Features'],
+  ['/ask-gcc/', 'Ask GCC'],
+  ['/faq/', 'FAQ'],
+  ['/changelog/', 'Changelog'],
+  ['/download/', 'Download'],
+];
+const here = Astro.url.pathname.replace(/\/?$/, '/');
+---
+<!doctype html>
+<html lang="en-NZ">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title ? `${title} · GCC` : 'GCC · Grocery Cart Compare'}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title ? `${title} · GCC` : 'GCC · Grocery Cart Compare'} />
+    <meta property="og:description" content={description} />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32" />GCC</a>
+      <nav aria-label="Main">
+        {nav.map(([href, label]) => <a href={href} aria-current={here === href ? 'page' : undefined}>{label}</a>)}
+      </nav>
+    </header>
+    <main id="content"><slot /></main>
+    <footer>
+      <p>
+        <a href="/install/">Install guide</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/disclaimer/">Disclaimer</a>
+        <a href="/support/">Support</a>
+        <a href="https://github.com/Steez-47/gcc">Source on GitHub</a>
+      </p>
+      <p>GCC (Grocery Cart Compare) is unofficial. It is not affiliated with, endorsed by or supported by Woolworths, New World or Foodstuffs. Their names and trademarks belong to them. MIT licensed.</p>
+    </footer>
+  </body>
+</html>
