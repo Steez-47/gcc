@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, screen, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -241,11 +241,17 @@ function registerCalls(ready) {
 }
 
 function createWindow() {
+  // A scaled laptop screen can be shorter than the window we would like, and
+  // Windows then leaves its bottom edge, with the chat box, behind the taskbar.
+  const area = screen.getPrimaryDisplay().workAreaSize;
+  const width = Math.min(1320, area.width);
+  const height = Math.min(860, area.height);
   window = new BrowserWindow({
-    width: 1320,
-    height: 860,
+    width,
+    height,
     minWidth: 880,
-    minHeight: 560,
+    minHeight: Math.min(560, height),
+    center: true,
     title: 'GCC',
     // No system title bar on any platform: the header is the title bar.
     frame: false,

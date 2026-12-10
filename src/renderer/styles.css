@@ -537,6 +537,7 @@ button.brand:active:not(:disabled) { transform: none; }
 .arrows button { display: grid; place-items: center; width: 34px; height: 34px; background: var(--soft); }
 .arrows button:hover { background: var(--ink); color: #fff; }
 .arrows .ic { width: 16px; height: 16px; stroke-width: 2.2; }
+.more > .arrows { justify-content: flex-end; margin: -12px 0 10px; }
 .strip { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; scrollbar-width: none; }
 .strip > * { flex: none; scroll-snap-align: start; }
 /* The photo is pinned inside its box, so it can never spill over the price. */

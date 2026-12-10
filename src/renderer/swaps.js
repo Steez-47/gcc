@@ -1,11 +1,12 @@
 // The cheaper swaps panel: what you have above what you could have instead, with
 // the prices in one column to compare. It fills in as each item is checked.
 
+import { shownUnitPrice } from '../core/units.js';
 import { amount, call, dollars, el, picture, price } from './ui.js';
 
 const AT_ONCE = 4;
 const MOST = 60; // the most expensive lines are looked at, up to this many
-const PER = { kg: 'per kg', L: 'per litre', ea: 'each', '100 sheets': 'per sheet' };
+const PER = { kg: 'per kg', '100g': 'per 100g', L: 'per litre', ea: 'each', '100 sheets': 'per sheet' };
 
 const passed = new Set(); // swaps you said no to, remembered until GCC is closed
 
@@ -25,20 +26,23 @@ function difference(per, had, gets) {
 }
 
 /** How much of it, and what that costs per kg or litre. */
-const detail = (product, quantity) =>
-  [
+const detail = (product, quantity) => {
+  const unit = shownUnitPrice(product);
+  return [
     product.perKg ? `${amount(product, quantity)} loose` : quantity > 1 ? `${quantity} × ${product.size}` : product.size,
-    product.unitPrice && `${dollars(product.unitPrice.cents)} / ${product.unitPrice.per}`,
+    unit && `${dollars(unit.cents)} / ${unit.per}`,
   ]
     .filter(Boolean)
     .join(' · ');
+};
 
 /** The headline on an option, then in a few words what you get for it. */
 function offer(from, option) {
   const { kind, savedCents, percent } = option;
   const per = from.product.unitPrice.per;
   const change = difference(per, from.amount, option.amount);
-  const cheaper = `${percent}% cheaper ${PER[per] ?? `per ${per}`}`;
+  const shown = shownUnitPrice(from.product).per;
+  const cheaper = `${percent}% cheaper ${PER[shown] ?? `per ${shown}`}`;
   if (kind === 'save') return { badge: `Save ${dollars(savedCents)}`, why: [change || (from.amount && 'Same amount'), cheaper] };
   if (kind === 'less') return { badge: `Pay ${dollars(savedCents)} less`, why: [change, cheaper] };
   return { badge: savedCents ? `Pay ${dollars(-savedCents)} more` : 'Same price', why: [change, cheaper] };
