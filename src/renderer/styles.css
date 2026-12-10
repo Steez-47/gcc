@@ -420,7 +420,13 @@ pre { margin-top: 8px; max-height: 320px; overflow: auto; background: var(--ink)
 .download .note { margin-bottom: 10px; }
 #data .row { margin-top: 24px; }
 progress { width: 100%; accent-color: var(--store); }
+#settings { height: min(660px, calc(100vh - 92px)); }
 #settings .db { padding-bottom: 24px; }
+.tabs { flex: none; display: flex; gap: 4px; margin: 14px 24px 0; padding: 4px; background: var(--soft); border-radius: 999px; }
+.tabs button { flex: 1; height: 34px; color: var(--muted); font-weight: 700; }
+.tabs button[aria-selected='true'] { background: #fff; color: var(--ink); box-shadow: 0 2px 8px -3px rgb(16 16 20 / 30%); }
+.setting select { flex: none; max-width: 200px; height: 38px; padding: 0 12px; background: var(--soft); border-radius: 999px; font-weight: 650; cursor: pointer; }
+.aiSettings > .note:last-child { padding-top: 10px; border-top: 1px solid var(--line); }
 #settings h3 { margin: 22px 0 4px; }
 .setting { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 52px; padding: 7px 0; border-top: 1px solid var(--line); }
 .setting > span { display: flex; flex-direction: column; min-width: 0; font-weight: 600; }
@@ -906,3 +912,122 @@ textarea { font: inherit; color: inherit; border: 0; }
 /* The aisle list on the left says what each part is. */
 .railLabel { padding: 14px 16px 4px; margin-top: 8px; border-top: 1px solid var(--line); font-size: 11px; font-weight: 750; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 .foldLeft .railLabel { height: 1px; margin: 8px 10px; padding: 0; overflow: hidden; font-size: 0; }
+
+/* ------------------------------------------------------------ the assistant: a conversation down the middle */
+
+#main:has(> #assistant:not([hidden])) { padding-bottom: 12px; overflow: hidden; }
+#assistant { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.aiHead { flex: none; display: flex; align-items: center; gap: 8px; padding: 18px 0 8px; }
+.aiHead h1 { margin-right: auto; font-size: 26px; font-weight: 800; font-stretch: 85%; }
+.aiHead .plain { min-height: 34px; padding: 0 15px; font-size: 12.5px; }
+.aiGear { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--soft); }
+.aiGear:hover { background: #e6e6ec; }
+.aiGear .ic { width: 18px; height: 18px; }
+.aiBody { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 10px 2px 18px; }
+
+/* before the first question, and before signing in */
+.aiIntro { max-width: 580px; min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; text-align: center; }
+.aiIntro h2 { font-size: 26px; font-weight: 800; font-stretch: 85%; text-wrap: balance; }
+.aiIntro .row { justify-content: center; }
+.aiHero { position: relative; flex: none; display: grid; place-items: center; width: 64px; height: 64px; margin: 8px 0 4px; border-radius: 50%; background: var(--ink); color: var(--lime); }
+.aiHero .ic { width: 30px; height: 30px; }
+.aiHero::before { content: ''; position: absolute; inset: -7px; border-radius: 50%; background: conic-gradient(transparent 8%, var(--violet), var(--store), var(--lime)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); animation: aiSpin 1.4s var(--ease); }
+.aiHero.turning::before { animation: aiSpin 1.1s linear infinite; }
+.aiIdeas { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; width: 100%; margin-top: 6px; }
+.aiIdea { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 18px; text-align: left; transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s; }
+.aiIdea:hover { border-color: var(--store); box-shadow: var(--lift); transform: translateY(-2px); }
+.aiIdea > span:first-child { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--soft); color: var(--store); transition: background-color 0.18s, color 0.18s; }
+.aiIdea:hover > span:first-child { background: var(--store); color: #fff; }
+.aiIdea > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.aiIdea b { font-weight: 750; }
+.aiIdea small { color: var(--muted); font-size: 12px; }
+
+/* the conversation */
+.aiLog, .aiAnswer { display: flex; flex-direction: column; gap: 14px; }
+.aiLog { max-width: 720px; margin: 0 auto; }
+.aiAsk { align-self: flex-end; max-width: 85%; padding: 10px 16px; background: var(--ink); color: #fff; border-radius: 20px 20px 6px 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aiAnswer:empty { display: none; }
+.aiText { display: flex; flex-direction: column; gap: 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.aiText :is(ul, ol) { padding-left: 20px; }
+.aiText.live > p:last-child::after, .aiText.live > :is(ul, ol):last-child > li:last-child::after { content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 50%; background: var(--store); animation: aiBlink 0.9s ease-in-out infinite; }
+
+/* what it is doing: the step, each search, and what turns up */
+.aiWork { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.aiNow { display: flex; align-items: center; gap: 12px; min-height: 38px; }
+.aiOrb { position: relative; flex: none; display: grid; place-items: center; width: 38px; height: 38px; color: var(--store); }
+.aiOrb::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 12%, var(--store)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); animation: aiSpin 0.9s linear infinite; }
+.aiOrb .ic { width: 18px; height: 18px; animation: aiPop 0.35s var(--ease); }
+.aiSay { flex: 1; min-width: 0; font-size: 15px; font-weight: 750; }
+.aiSay span { display: inline-block; background: linear-gradient(100deg, var(--muted) 40%, var(--ink) 50%, var(--muted) 60%) 0 0 / 250% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: aiShimmer 1.7s linear infinite, aiSwap 0.3s var(--ease); }
+.aiSeen { flex: none; font-size: 12px; font-weight: 800; color: var(--store); white-space: nowrap; }
+.aiHunts { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; }
+.aiHunts:empty { display: none; }
+.aiHunt { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 12px 5px 9px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 650; transition: background-color 0.25s, color 0.25s; }
+.aiHunt .ic { width: 14px; height: 14px; stroke-width: 2.4; animation: aiSeek 0.9s ease-in-out infinite; }
+.aiHunt small { font-size: 11px; font-weight: 800; opacity: 0.7; }
+.aiHunt small:empty { display: none; }
+.aiHunt.done { background: color-mix(in srgb, var(--store) 12%, #fff); color: var(--store); }
+.aiHunt.failed { color: var(--muted); text-decoration: line-through; }
+.aiHunt:is(.done, .failed) .ic { animation: aiPop 0.4s var(--ease); }
+.aiShelf { position: relative; height: 82px; overflow: hidden; border-bottom: 3px solid #1d1d23; mask: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.aiShelf.rolling { mask: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.aiTrack { display: flex; align-items: flex-end; gap: 8px; width: max-content; height: 100%; padding-bottom: 7px; transition: transform 0.5s var(--ease); }
+.aiTile { flex: none; width: 66px; height: 66px; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.aiTile img { width: 100%; height: 100%; transition: opacity 0.25s; }
+.aiGhost { border-color: transparent; background: var(--soft); }
+.aiBeam, .aiLens { position: absolute; inset: 0; pointer-events: none; }
+.aiLens { z-index: 1; animation: aiScan 2.6s ease-in-out infinite alternate; }
+.aiBeam { opacity: 0; background: linear-gradient(100deg, transparent 38%, color-mix(in srgb, var(--store) 24%, transparent) 50%, transparent 62%); }
+.aiLens .ic { position: absolute; left: 0; top: 16px; width: 44px; height: 44px; stroke-width: 2; color: var(--ink); fill: rgb(255 255 255 / 40%); filter: drop-shadow(0 0 2px #fff) drop-shadow(0 4px 5px rgb(16 16 20 / 30%)); }
+.aiWork.busy .aiBeam { opacity: 1; animation: aiSweep 1.4s linear infinite; }
+
+/* suggestions */
+.aiCard { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 20px; }
+.aiCard h3 { font-size: 16px; font-weight: 800; }
+.aiCard .picks { margin: 0; }
+.aiCard .thumb { width: 54px; height: 54px; padding: 3px; border: 1px solid var(--line); background: #fff; }
+.aiCard .thumb img { width: 100%; height: 100%; }
+.aiCard .picks .solid { min-width: 76px; }
+.aiCard .picks .solid.added { opacity: 1; background: color-mix(in srgb, var(--store) 12%, #fff); color: var(--store); }
+.aiCost { font-size: 12.5px; }
+
+/* asking */
+.aiFoot { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; max-width: 720px; margin: 0 auto; }
+.aiBox { display: flex; align-items: flex-end; gap: 10px; width: 100%; padding: 6px 6px 6px 20px; background: var(--soft); border-radius: 26px; transition: box-shadow 0.16s; }
+.aiBox:focus-within { box-shadow: 0 0 0 3px #4527ff66; }
+.aiBox textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 120px; padding: 10px 0; field-sizing: content; background: none; resize: none; outline: 0; line-height: 1.4; }
+.aiBox textarea:focus-visible { outline: 0; }
+.aiSend { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); color: #fff; }
+.aiSend:hover:not(:disabled) { background: var(--violet); }
+.aiSend:disabled { opacity: 0.3; }
+.aiSend .ic { stroke-width: 2.4; }
+.aiSend.busy .ic { fill: currentColor; }
+.aiSend.busy::before { content: ''; position: absolute; inset: -4px; border-radius: 50%; background: conic-gradient(transparent 20%, var(--violet)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); animation: aiSpin 0.9s linear infinite; }
+.aiPlan { display: flex; align-items: center; gap: 5px; padding: 1px 10px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.aiPlan:hover { color: var(--ink); }
+.aiPlan .ic { width: 12px; height: 12px; }
+
+/* A short window has no room to spare above the questions. */
+@media (max-height: 640px) {
+  .aiHero { display: none; }
+  .aiIntro { gap: 10px; }
+  .aiIdea { padding: 9px 12px; }
+}
+
+#aiWelcome { width: min(440px, 92vw); }
+#aiWelcome .db { display: flex; flex-direction: column; gap: 16px; padding-top: 18px; }
+
+@keyframes aiSpin { to { transform: rotate(1turn); } }
+@keyframes aiPop { from { transform: scale(0.3) rotate(-30deg); opacity: 0; } }
+@keyframes aiSwap { from { transform: translateY(7px); opacity: 0; } }
+@keyframes aiShimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes aiBlink { 50% { opacity: 0.25; } }
+@keyframes aiSeek { 25% { transform: translate(1.5px, -1.5px) rotate(14deg); } 75% { transform: translate(-1.5px, 1px) rotate(-14deg); } }
+@keyframes aiSweep { from { transform: translateX(-65%); } to { transform: translateX(65%); } }
+@keyframes aiScan { from { transform: translate(4px, 0); } 25% { transform: translate(25%, -7px); } 50% { transform: translate(50%, 3px); } 75% { transform: translate(68%, -6px); } to { transform: translate(calc(100% - 60px), 0); } }
+
+/* The global rule stops the movement; these would be left looking wrong without it. */
+@media (prefers-reduced-motion: reduce) {
+  .aiSay span { background: none; color: var(--ink); }
+  .aiWork.busy .aiBeam, .aiLens { opacity: 0; }
+}

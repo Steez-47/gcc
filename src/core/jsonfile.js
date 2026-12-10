@@ -3,7 +3,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-export async function jsonFile(file, { delayMs = 0 } = {}) {
+/** `mode` limits who may read the file, for the one that holds a sign-in. */
+export async function jsonFile(file, { delayMs = 0, mode } = {}) {
   let data = null;
   try {
     data = JSON.parse(await readFile(file, 'utf8'));
@@ -28,7 +29,7 @@ export async function jsonFile(file, { delayMs = 0 } = {}) {
           await mkdir(path.dirname(file), { recursive: true });
           dirReady = true;
         }
-        await writeFile(`${file}.tmp`, JSON.stringify(value));
+        await writeFile(`${file}.tmp`, JSON.stringify(value), { mode });
         await rename(`${file}.tmp`, file);
       })
       .catch((error) => console.warn(`Could not save ${path.basename(file)}: ${error.message}`));
