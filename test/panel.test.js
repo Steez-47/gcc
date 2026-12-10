@@ -13,10 +13,16 @@ const page = createPage({
   priceHistory: async () => ({ summary: null, verdict: { tone: '', text: 'No history yet' }, watch: null }),
 });
 const { createDetail } = await import('../src/renderer/dialogs.js');
-const control = () => document.createElement('div');
+const control = (product) => {
+  const node = document.createElement('div');
+  node.className = `control ${product.retailer}`;
+  return node;
+};
+const read = [];
+const trolley = { control, ensure: async (retailer) => read.push(retailer) };
 
 test('the other store’s price comes straight after the product’s own name and price', async () => {
-  const open = createDetail({ trolley: { control }, shopAt: async () => {} });
+  const open = createDetail({ trolley, shopAt: async () => {} });
   const opening = open(mine);
   const order = () => page.find('#detail .db').children.map((node) => node.className.split(' ')[0] || node.tagName.toLowerCase());
 
@@ -29,4 +35,26 @@ test('the other store’s price comes straight after the product’s own name an
   assert.deepEqual(order().slice(0, 4), ['hero', 'compare', 'note', 'history']);
   assert.match(page.find('#detail .hero').textContent, /\$6.*Anchor Milk 2L/s);
   assert.match(page.find('#detail .compare').textContent, /\$5\.20/);
+});
+
+test('looking at the other store’s product does not change the store you are shopping at', async () => {
+  const switched = [];
+  const open = createDetail({ trolley, shopAt: async (...args) => switched.push(args), viewing: () => 'woolworths' });
+  await open(mine);
+  await settle();
+
+  assert.match(page.find('#detail .compare').textContent, /\$1\.20 cheaper at New World/);
+  // It can be added from here, to a trolley that has been read first.
+  assert.ok(page.find('#detail .match .control.newworld'));
+  assert.ok(read.includes('newworld'));
+
+  await page.find('#detail .matchOpen').click();
+  await settle();
+  assert.equal(page.find('#detail').dataset.retailer, 'newworld');
+  assert.match(page.find('#detail .elsewhere').textContent, /still shopping at Woolworths/);
+  assert.deepEqual(switched, []);
+
+  // Switching is its own button, and says what it does.
+  await page.find('#detail .elsewhere button').click();
+  assert.deepEqual(switched.map(([retailer, product]) => [retailer, product.id]), [['newworld', 'n1']]);
 });

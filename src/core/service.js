@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { standardSpecials } from './cards.js';
 import { createCatalogueStore } from './catalogue.js';
+import { pickMatch } from './compare.js';
 import { createHomeData } from './home.js';
 import { jsonFile } from './jsonfile.js';
 import { brandKey, matchScore, nameScore } from './match.js';
@@ -25,6 +26,7 @@ const byConfidence = (a, b) => b.sameBarcode - a.sameBarcode || b.score - a.scor
 const signedOutAccount = { status: async () => ({ signedIn: false, name: null }), setStore: async () => {}, forget() {} };
 
 const SWAP_LINES = 60;
+const COMPARE_LINES = 60;
 const PROTEIN_BATCH = 60;
 const LIST_CACHE_MAX = 120;
 const LIST_CACHE_TTL_MS = 3 * 60000;
@@ -507,8 +509,9 @@ export async function createService(
     /** Looks for `product` (with `barcode` if known) in the other store. */
     async counterpart(product, barcode) {
       const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
-      const nameWords = product.name.replace(new RegExp(`^${product.brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'i'), '').split(/\s+/);
-      const queries = [`${product.brand} ${nameWords.slice(0, 3).join(' ')}`, `${product.brand} ${nameWords[0] ?? ''}`];
+      const brand = product.brand ?? ''; // an account trolley line may not say
+      const nameWords = product.name.replace(new RegExp(`^${brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'i'), '').split(/\s+/);
+      const queries = [`${brand} ${nameWords.slice(0, 3).join(' ')}`, `${brand} ${nameWords[0] ?? ''}`];
       const seen = new Map();
       for (const query of queries) {
         const result = await adapter(other).list({ query: query.trim() });
@@ -542,6 +545,31 @@ export async function createService(
         ranked.sort(byConfidence);
       }
       return ranked;
+    },
+
+    /**
+     * What each line of `retailer`'s trolley costs there, and what the same thing
+     * is at the other store. `only` names the lines to look at, so each answer
+     * can be shown as it comes. Neither trolley is changed.
+     */
+    async compareTrolley(retailer, only) {
+      adapter(retailer);
+      await trolley.refreshPrices(retailer).catch((error) => console.warn(`Could not update prices: ${error.message}`));
+      const { lines } = await trolley.view(retailer);
+      const wanted = (only ? lines.filter((line) => only.includes(line.product.id)) : lines).slice(0, COMPARE_LINES);
+      const rows = await mapConcurrent(wanted, 4, async ({ product, quantity, totalCents: costCents }) => {
+        const row = { product, quantity, costCents };
+        try {
+          const current = { ...product, ...product.shelf, retailer };
+          // New World only says a barcode on the product's own page. It is the surest match there is.
+          const barcode = current.barcode ?? (retailer === 'newworld' ? (await this.detail(retailer, current.id).catch(() => null))?.barcode : null);
+          return { ...row, ...pickMatch(current, await this.counterpart(current, barcode)) };
+        } catch (error) {
+          return { ...row, match: null, kind: null, closest: null, failed: error.message };
+        }
+      });
+      if (rows.length && rows.every((row) => row.failed)) throw new Error(rows[0].failed);
+      return { rows };
     },
 
     async catalogueStatus() {

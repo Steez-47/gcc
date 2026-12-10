@@ -13,6 +13,7 @@ In Nightly builds, not yet in a release.
 - Ask GCC, an optional assistant that runs on your own ChatGPT plan. It suggests
   things to add or swap and cannot change your trolley or check out.
 - Home picks from what you have had in your trolley.
+- Compare your whole trolley with the other store: the total there, who is cheaper on each item, and what has no match.
 
 ### Changed
 
@@ -21,6 +22,7 @@ In Nightly builds, not yet in a release.
   suggestions.
 - The other store's price sits just under a product's own price and name, and shows without scrolling in a small window.
 - First run asks for your Woolworths and your New World store before you start shopping. If either was never chosen, GCC says so and offers to set it.
+- Opening the other store's product no longer switches stores. You can look at it and add it to that store's trolley, and switching is its own button.
 
 ### Fixed
 

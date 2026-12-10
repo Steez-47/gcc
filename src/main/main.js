@@ -51,6 +51,7 @@ const CALLS = [
   'saveBundle',
   'deleteBundle',
   'swaps',
+  'compareTrolley',
   'matchList',
   'protein',
 ];

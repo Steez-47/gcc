@@ -54,6 +54,7 @@ const trolley = createTrolleyPanel({
   toggleFold,
   extra: (retailer) => rewards.strip(retailer),
   onSwaps: () => tools.swaps(),
+  onCompare: () => tools.compare(),
   onBundles: () => tools.bundles(),
   onStoreChanged: async (retailer) => {
     state.settings = await call('getSettings');
@@ -77,6 +78,7 @@ state.onTrolley = () => {
 
 const openDetail = createDetail({
   trolley,
+  viewing: () => state.retailer,
   async shopAt(retailer, product) {
     await switchRetailer(retailer);
     openDetail(product);
@@ -102,6 +104,7 @@ const openSettings = createSettings({
 const tools = createTools({
   state,
   trolley,
+  storeNote: (retailer, after) => defaultPricesNote(retailer, after),
   openDetail: (product) => openDetail(product),
   async onDiet(tags) {
     state.settings = await call('setDiet', tags);

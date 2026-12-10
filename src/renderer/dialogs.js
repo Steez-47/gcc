@@ -1,5 +1,6 @@
 // Product page, store picker, first-run welcome and data export.
 
+import { priceGap, sameAs, unitGap } from '../core/compare.js';
 import { dealText } from '../core/pricing.js';
 import { showHistory } from './history.js';
 import { openDialog, syncInert } from './modal.js';
@@ -29,8 +30,40 @@ function rawData(raw) {
   return section;
 }
 
-/** `storeNote` warns when the other store's prices are not from the shopper's own. */
-export function createDetail({ trolley, shopAt, storeNote = () => null }) {
+/**
+ * One product at the other store: who is cheaper, a way to look at it and a way
+ * to add it. Neither changes the store you are shopping at.
+ */
+function matchRow(product, entry, { trolley, open }) {
+  const other = entry.product.retailer;
+  const same = sameAs(product, entry);
+  const [here, there] = [NAMES[product.retailer], NAMES[other]];
+  const gap = same ? priceGap(product.priceCents, entry.product.priceCents, here, there) : unitGap(product, entry.product, here, there);
+  return el(
+    'div',
+    { class: 'match', 'data-retailer': other },
+    el(
+      'button',
+      { class: 'matchOpen', onclick: () => open(entry.product) },
+      picture(entry.product.image, '', 52),
+      el(
+        'span',
+        {},
+        el('small', {}, entry.sameBarcode ? 'Same barcode' : same ? 'Same brand, size and name' : 'Similar, check the size'),
+        el('span', {}, entry.product.name),
+        el('small', {}, metaFor(entry.product)),
+      ),
+      el('b', {}, dollars(entry.product.priceCents)),
+    ),
+    el('div', { class: 'matchFoot' }, gap ? el('strong', { class: 'gap' }, gap.text) : el('span'), trolley.control(entry.product)),
+  );
+}
+
+/**
+ * `storeNote` warns when the other store's prices are not from the shopper's own.
+ * `viewing` is the store being shopped at, which a product need not be from.
+ */
+export function createDetail({ trolley, shopAt, storeNote = () => null, viewing = () => null }) {
   let ticket = 0;
 
   async function open(product) {
@@ -45,13 +78,27 @@ export function createDetail({ trolley, shopAt, storeNote = () => null }) {
     const history = el('section', { class: 'history' });
     const body = el('div', {}, el('p', { class: 'note' }, 'Loading details…'));
     const flag = flagFor(product);
+    const current = viewing();
+    const elsewhere = Boolean(current) && product.retailer !== current;
+    // A trolley not on screen is read first, so + adds to what is already in it.
+    const adder = el('div', { class: 'adder' });
+    if (elsewhere) trolley.ensure(product.retailer).then(() => adder.replaceChildren(trolley.control(product))).catch((error) => toast(error.message));
+    else adder.append(trolley.control(product));
 
     dialog.dataset.retailer = product.retailer;
+    dialog.dataset.elsewhere = elsewhere ? 'yes' : '';
     dialog.replaceChildren(
       el('div', { class: 'dh' }, el('b', {}, NAMES[product.retailer]), closeButton(dialog)),
       el(
         'div',
         { class: 'db' },
+        elsewhere &&
+          el(
+            'p',
+            { class: 'note elsewhere' },
+            `You’re still shopping at ${NAMES[current]}. `,
+            el('button', { class: 'link', onclick: () => shopAt(product.retailer, product) }, `Switch to ${NAMES[product.retailer]}`),
+          ),
         el(
           'div',
           { class: 'hero' },
@@ -85,7 +132,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null }) {
         'div',
         { class: 'addBar' },
         el('span', {}, price(product.priceCents, product.perKg ? ' /kg' : ''), el('small', { class: 'ell' }, metaFor(product))),
-        trolley.control(product),
+        adder,
       ),
     );
     openDialog(dialog);
@@ -129,26 +176,12 @@ export function createDetail({ trolley, shopAt, storeNote = () => null }) {
       if (mine !== ticket) return;
       const exact = found.filter((entry) => entry.sameBarcode);
       const shown = exact.length ? exact : found.slice(0, 2);
+      if (shown.length) await trolley.ensure(other);
+      if (mine !== ticket) return;
       compare.replaceChildren(
         // A heading with no warning leaves an empty slot, which must not be written out.
         ...heading().filter(Boolean),
-        ...(shown.length
-          ? shown.map((entry) =>
-              el(
-                'button',
-                { class: 'match', 'data-retailer': other, onclick: () => shopAt(other, entry.product) },
-                picture(entry.product.image, '', 52),
-                el(
-                  'span',
-                  {},
-                  el('small', {}, entry.sameBarcode ? 'Same barcode' : 'Similar, check the size'),
-                  el('span', {}, entry.product.name),
-                  el('small', {}, metaFor(entry.product)),
-                ),
-                el('b', {}, dollars(entry.product.priceCents)),
-              ),
-            )
-          : [el('p', { class: 'note' }, 'Nothing similar found.')]),
+        ...(shown.length ? shown.map((entry) => matchRow({ ...product, barcode: code }, entry, { trolley, open })) : [el('p', { class: 'note' }, 'Nothing similar found.')]),
       );
     } catch (error) {
       if (mine !== ticket) return;

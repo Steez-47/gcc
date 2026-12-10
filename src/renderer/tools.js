@@ -2,12 +2,13 @@
 // and dietary needs. Cheaper swaps has a file of its own.
 
 import { bestRateCents, totalCents } from '../core/pricing.js';
+import { createCompare } from './compare.js';
 import { metaFor } from './dialogs.js';
 import { openDialog } from './modal.js';
 import { createSwaps } from './swaps.js';
 import { $, NAMES, amount, call, dollars, el, icon, picture, toast } from './ui.js';
 
-export function createTools({ state, trolley, openDetail, onDiet }) {
+export function createTools({ state, trolley, openDetail, onDiet, storeNote }) {
   const dialog = $('#tools');
   const drafts = { woolworths: '', newworld: '' };
   let showing = 0; // so a slow answer never lands on a different panel
@@ -33,6 +34,7 @@ export function createTools({ state, trolley, openDetail, onDiet }) {
   const addAtLeast = (product, quantity) => trolley.set(product, Math.max(trolley.quantity(product), quantity));
 
   const swaps = createSwaps({ open, trolley, openDetail });
+  const compare = createCompare({ open, trolley, openDetail, storeNote });
 
   // ---------------------------------------------------------------- shopping list
 
@@ -287,5 +289,5 @@ export function createTools({ state, trolley, openDetail, onDiet }) {
     );
   }
 
-  return { shoppingList, bundles, watches, swaps, diet };
+  return { shoppingList, bundles, watches, compare, swaps, diet };
 }

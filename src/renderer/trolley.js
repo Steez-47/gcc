@@ -13,7 +13,7 @@ const nudgeText = ({ need, extraCents, deal }) => {
   return `${dealText(deal)}: add ${need} more for ${dollars(extraCents)}`;
 };
 
-export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChanged, onSwaps, onBundles, extra = () => null }) {
+export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChanged, onSwaps, onBundles, onCompare, extra = () => null }) {
   const views = { woolworths: null, newworld: null };
   const lineMaps = { woolworths: new Map(), newworld: new Map() };
   const latest = { woolworths: 0, newworld: 0 };
@@ -222,6 +222,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       rows: el('div'),
       notes: el('div'),
       label: el('span'),
+      compare: el('button', { class: 'compareStores', onclick: onCompare, title: 'What this trolley costs at the other store' }),
       total: el('span'),
       save: el('div', { class: 'save' }),
       extra: el('div'),
@@ -248,7 +249,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       open.status,
       el('div', { class: 'lines' }, open.rows, open.notes),
       open.tools,
-      el('div', { class: 'sum' }, el('div', { class: 'r' }, open.label, open.total), open.save, open.budget.node, open.extra, open.go),
+      el('div', { class: 'sum' }, el('div', { class: 'r' }, el('span', { class: 'sumLeft' }, open.label, open.compare), open.total), open.save, open.budget.node, open.extra, open.go),
     );
     folded.layer = el(
       'div',
@@ -423,6 +424,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     setText(open.label, signedIn ? 'Subtotal' : `Estimate${card}`);
     open.label.title = signedIn ? '' : 'Worked out from the prices shown here. The store confirms the final total at checkout.';
     setPrice(open.total, total);
+    setText(open.compare, `Compare with ${NAMES[retailer === 'woolworths' ? 'newworld' : 'woolworths']}`);
+    open.compare.hidden = !lines.length;
     setText(open.save, view?.savingsCents > 0 ? `You save ${dollars(view.savingsCents)}` : '');
     open.budget.update(total);
     open.tools.hidden = !lines.length;
@@ -471,6 +474,15 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     signOut,
     refresh,
     account: (retailer) => views[retailer]?.account ?? null,
+    shopping: () => state.retailer,
+    lines: (retailer) => views[retailer]?.lines ?? [],
+    /**
+     * Reads a trolley that has not been shown yet. Needed before offering to add
+     * to the other store's, or a press could set less than is already there.
+     */
+    async ensure(retailer) {
+      if (!views[retailer]) show(await call('trolley', retailer));
+    },
     set: setQuantity,
     quantity: quantityOf,
     /** Which products are in the trolley, for noticing additions and removals. */
