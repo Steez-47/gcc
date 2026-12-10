@@ -5,6 +5,7 @@ import { COLLECTIONS, pickForFeed, planFeed } from './feed.js';
 import { savingCents } from './pricing.js';
 import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickEssentials, pickPair, rankDeals, runningLow } from './recommend.js';
 
+const DAY = 86400000;
 const FRESH_FOR = 15 * 60000;
 const CACHE_LIMIT = 64;
 const SPECIAL_PAGES = { woolworths: [{ page: 1, size: 120 }, { page: 2, size: 120 }], newworld: [{ page: 1 }, { page: 2 }, { page: 3 }, { page: 4 }] };
@@ -172,6 +173,8 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       return {
         signedIn,
         fromAccount: history.buyAgain.length > 0 || history.purchases.length > 0,
+        // How often and how lately, for the assistant.
+        regulars: regular.slice(0, 30).map(({ product, times, last, quantity }) => ({ product, times, daysAgo: Math.max(0, Math.floor((Date.now() - last) / DAY)), quantity })),
         usualShop: usual.map((habit) => ({ product: habit.product, quantity: habit.product.perKg ? Math.max(habit.quantity, habit.product.qtyMin) : Math.max(1, Math.round(habit.quantity)) })),
         buyAgain: buyAgain.slice(0, 24),
         runningLow: runningLow(purchases).filter((entry) => entry.product && canSuggest(entry.product) && !have.has(entry.id)),

@@ -3,6 +3,7 @@
 import { baysFor, countOf } from '../core/bays.js';
 import { CARDS, hasCard } from '../core/cards.js';
 import { createAisle } from './aisle.js';
+import { createAssistantView } from './assistant.js';
 import { createDataDialog, createDetail, flagFor, metaFor, openPicker, showWelcome } from './dialogs.js';
 import { createHome } from './home.js';
 import { createRewards } from './rewards.js';
@@ -31,7 +32,7 @@ const state = {
   settings: null,
   stores: { woolworths: [], newworld: [] },
   categories: {},
-  section: null, // { kind: 'home' | 'usuals' | 'specials' | 'aisle' | 'search', department, aisle, shelf, query }
+  section: null, // { kind: 'home' | 'assistant' | 'usuals' | 'specials' | 'aisle' | 'search', department, aisle, shelf, query }
   plan: null, // the bays an aisle page is made of, or null when the page is one list
   waitingForAisles: false, // the page is an aisle that cannot be laid out until the aisles arrive
   listing: emptyListing(),
@@ -65,6 +66,7 @@ state.onTrolley = () => {
   renderAccount();
   rewards.sync(state.retailer);
   home.onTrolley();
+  assistant.onTrolley();
 };
 
 const openDetail = createDetail({
@@ -74,6 +76,12 @@ const openDetail = createDetail({
     openDetail(product);
   },
 });
+const assistant = createAssistantView({
+  state,
+  trolley,
+  openDetail: (product) => openDetail(product),
+  openSettings: () => openSettings('assistant'),
+});
 const openSettings = createSettings({
   state,
   storeLabel: (retailer) => storeLabel(retailer),
@@ -82,6 +90,7 @@ const openSettings = createSettings({
   changeCard: (retailer, on) => changeCard(retailer, on),
   toggleFold,
   openData: createDataDialog(),
+  assistantPanel: () => assistant.settingsPanel(),
 });
 const tools = createTools({
   state,
@@ -289,16 +298,19 @@ function go(section) {
   $('#main').scrollTop = 0;
   $('#query').value = section.kind === 'search' ? section.query : '';
   const atHome = section.kind === 'home';
-  for (const id of ['#title', '#shelves', '#listFoot']) $(id).hidden = atHome;
+  const asking = section.kind === 'assistant';
+  for (const id of ['#title', '#shelves', '#listFoot']) $(id).hidden = atHome || asking;
   $('#home').hidden = !atHome;
   if (!atHome) home.hide();
+  if (!asking) assistant.hide();
   bayView.hide();
   renderRail();
-  if (atHome) {
+  if (atHome || asking) {
     state.ticket++;
     state.listing = emptyListing();
     clearShelves();
-    home.show();
+    if (asking) assistant.show();
+    else home.show();
     return;
   }
   state.plan = planFor(section);
@@ -522,6 +534,7 @@ function buildRail() {
     railButton({ label: 'Home', glyph: icon('home'), 'data-kind': 'home', onclick: () => go({ kind: 'home' }) }),
     railButton({ label: 'Your usuals', hint: 'things you have added to your trolley before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
     railButton({ label: 'Specials', hint: 'everything marked down this week', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
+    railButton({ label: 'Ask GCC', hint: 'an assistant that runs on your ChatGPT plan', glyph: icon('spark'), 'data-kind': 'assistant', onclick: () => go({ kind: 'assistant' }) }),
     el('p', { class: 'railLabel' }, 'Plan & save'),
     el(
       'div',
@@ -593,7 +606,7 @@ function currentDepartment() {
 
 function renderTitle() {
   const section = state.section;
-  if (!section || section.kind === 'home') return;
+  if (!section || section.kind === 'home' || section.kind === 'assistant') return;
   const { products, total, capped, loading } = state.listing;
   const department = currentDepartment();
   const aisle = department?.children.find((entry) => entry.value === section.aisle);

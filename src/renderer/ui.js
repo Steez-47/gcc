@@ -38,6 +38,7 @@ export function el(tag, props, ...children) {
 
 const ICONS = {
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  spark: 'M11 3c1 5 3 7 8 8-5 1-7 3-8 8-1-5-3-7-8-8 5-1 7-3 8-8zM19 3v4M17 5h4',
   usual: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
   special: 'M19 5 5 19M7 4.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM17 14.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z',
   fruit: 'M3.5 20.5 12 8.5c2-1 4.5 1.5 3.5 3.5zM14 10l6-6M14 10l7-1M14 10l1-7',
@@ -68,6 +69,9 @@ const ICONS = {
   right: 'M9 5l7 7-7 7',
   down: 'M6 9l6 6 6-6',
   close: 'M5 5l14 14M19 5 5 19',
+  check: 'M5 12.5 9.5 17 19 7.5',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  stop: 'M8 8h8v8H8z',
   minimize: 'M5 12h14',
   maximize: 'M6 6h12v12H6z',
   restore: 'M9 9V5h10v10h-4M5 9h10v10H5z',

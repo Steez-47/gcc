@@ -58,8 +58,19 @@ Turning it off again keeps the build you have until a newer release is out.
 - **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
 - **Membership cards:** some prices only apply with Clubcard (New World) or an Everyday Rewards card (Woolworths). If you have no card, switch it off in **Settings → Membership cards** and GCC shows only the prices anyone pays, everywhere: shelves, specials, the trolley estimate and price history. Rewards are hidden too.
-- **Settings** (bottom left): store locations, membership cards, layout, data export and updates.
+- **Settings** (bottom left): store locations, membership cards, layout, data export and updates, with Ask GCC on its own tab.
 - **Data & export** (in Settings): download a store's product list as CSV or JSON.
+
+### Ask GCC (optional)
+
+An assistant that runs on **your own ChatGPT plan** (Go, Plus, Pro or Business), so GCC needs no API key and no server. Open **Ask GCC** beside the aisles and choose **Continue with ChatGPT**; OpenAI's sign-in page opens in your browser. The account, which model answers and your usage are under **Settings → Ask GCC** (the cog at the top of the page).
+
+- Ask things like *three cheap dinners*, *what am I about to run out of?*, *make my trolley cheaper*, or paste a recipe link.
+- It can search and browse the store you are shopping at, read product details and price history, look at what you buy often, your trolley, budget, dietary needs, bundles and price watches, and compare with the other store.
+- It **suggests**; you press **Add** or **Swap**. It cannot change your trolley, check out or place an order.
+- It can be wrong. Check what you add, and read the label for allergies.
+
+It uses OpenAI's [ChatGPT plan usage for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source), which OpenAI calls a preview. Usage and limits are managed in [ChatGPT settings](https://chatgpt.com/settings/usage).
 
 ### Saving money
 
@@ -84,6 +95,7 @@ Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to sear
 - You stay signed in after closing GCC, until the store ends the session. A New World sign-in lasts half an hour at a time, so GCC renews it by loading New World's site out of sight.
 - The New World location you pick is kept, and your account trolley is moved to it. A change made on New World's own checkout page is followed.
 - GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates. If you paste a recipe link, it fetches that one page from that website.
+- **Ask GCC is the exception, and only if you sign in with ChatGPT:** what you ask, your trolley, what you buy often (including your store purchase history, when signed in to the store), saved bundles and price watches, budget, dietary needs, your store location and the products it looks up are sent to OpenAI, as the question calls for them. Your store sign-ins and name are not. Conversations are not saved on your computer. The ChatGPT sign-in is kept in `chatgpt.json` beside your other data, encrypted where your system can; signing out ends it.
 
 ## Known limits
 
@@ -91,6 +103,7 @@ Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to sear
 - Multibuy totals are worked out by GCC and **have not been checked against a member's trolley**. Most need a Clubcard.
 - Price watches are only checked while GCC is open.
 - Swaps and shopping-list matches are best guesses from product names. Read them before accepting.
+- **Ask GCC needs a paid ChatGPT plan**, depends on a preview service from OpenAI, and has no way to answer offline.
 - Dietary filters rely on New World's own tags, which many suitable products (especially fresh food) lack. **For allergies, read the label.**
 - Not every product has a protein figure; fresh meat usually has none.
 - The Woolworths side of multibuys, swaps and protein sorting has not been tried against the live site.
@@ -118,6 +131,8 @@ npm run install:local                   # Linux: add the built AppImage to your 
 ```sh
 npm test        # offline tests
 npm run smoke   # real requests to both stores, to check they still behave
+node scripts/assistant-cli.mjs login            # try the assistant without the window
+node scripts/assistant-cli.mjs ask "Plan three cheap dinners"
 ```
 
 ### Publishing a release
@@ -132,7 +147,7 @@ Installed copies only see a published (not draft or pre-release) release in a
 
 | Path | Contents |
 | --- | --- |
-| `src/core/` | Store adapters, accounts, trolley, pricing, price history, recommendations. Plain Node, no Electron. |
+| `src/core/` | Store adapters, accounts, trolley, pricing, price history, recommendations, and the assistant (`chatgpt.js` signs in, `responses.js` calls the model, `shoptools.js` is what it can do, `assistant.js` runs it). Plain Node, no Electron. |
 | `src/main/` | Windows, store sign-in sessions and the bridge to the interface. |
 | `src/renderer/` | Interface in plain HTML, CSS and JavaScript. Typeface: Archivo (SIL OFL). |
 | `docs/research.md` | How the two sites work, what has been verified, and the legal status. |

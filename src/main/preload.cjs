@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('gcc', {
   onUpdate(listener) {
     ipcRenderer.on('gcc:update', (_event, state) => listener(state));
   },
+  onAssistant(listener) {
+    ipcRenderer.on('gcc:assistant', (_event, event) => listener(event));
+  },
   onWindowState(listener) {
     ipcRenderer.on('gcc:window', (_event, state) => listener(state));
   },

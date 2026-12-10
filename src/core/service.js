@@ -425,6 +425,9 @@ export async function createService(
       return { title, rows };
     },
 
+    /** The title and ingredients of a recipe page. */
+    recipe: (address) => readRecipe(address),
+
     // ---- protein per dollar
 
     /** Grams of protein per dollar, by product id. Null where the store does not say. */

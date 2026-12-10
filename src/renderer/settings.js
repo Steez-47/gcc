@@ -1,11 +1,12 @@
-// Settings: stores, membership cards, side panels, data export, updates and Nightly.
+// Settings: stores, membership cards, side panels, data export, updates and
+// Nightly, with the assistant on a tab of its own.
 
 import { CARDS, hasCard } from '../core/cards.js';
 import { closeButton } from './dialogs.js';
 import { openDialog } from './modal.js';
 import { $, NAMES, RETAILERS, call, el, toast } from './ui.js';
 
-export function createSettings({ state, storeLabel, loadStores, chooseStore, changeCard, toggleFold, openData }) {
+export function createSettings({ state, storeLabel, loadStores, chooseStore, changeCard, toggleFold, openData, assistantPanel }) {
   const dialog = $('#settings');
 
   // The update row outlives the dialog, so a check still running when it is
@@ -125,27 +126,59 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
       el('input', { type: 'checkbox', role: 'switch', checked: !state[key], onchange: () => toggleFold(key) }),
     );
 
-  return () => {
+  const TABS = [
+    ['general', 'General'],
+    ['assistant', 'Ask GCC'],
+  ];
+
+  /** The tab buttons and their pages, with `first` showing. */
+  function tabbed(pages, first) {
+    const buttons = TABS.map(([key, label]) =>
+      el('button', { role: 'tab', id: `tab-${key}`, 'aria-controls': `page-${key}`, onclick: () => choose(key) }, label),
+    );
+    const sheets = TABS.map(([key]) => el('div', { role: 'tabpanel', id: `page-${key}`, 'aria-labelledby': `tab-${key}` }, pages[key]));
+    const body = el('div', { class: 'db' }, sheets);
+    function choose(chosen) {
+      TABS.forEach(([key], index) => {
+        buttons[index].setAttribute('aria-selected', key === chosen);
+        buttons[index].tabIndex = key === chosen ? 0 : -1;
+        sheets[index].hidden = key !== chosen;
+      });
+      body.scrollTop = 0;
+    }
+    const list = el('div', { class: 'tabs', role: 'tablist' }, buttons);
+    list.addEventListener('keydown', (event) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!step) return;
+      const next = (buttons.indexOf(event.target) + step + buttons.length) % buttons.length;
+      choose(TABS[next][0]);
+      buttons[next].focus();
+    });
+    choose(first);
+    return [list, body];
+  }
+
+  /** `tab` is 'assistant' to open there; a click event, or nothing, opens General. */
+  return (tab) => {
+    const general = [
+      el('h3', {}, 'Your stores'),
+      RETAILERS.map(storeRow),
+      el('h3', {}, 'Membership cards'),
+      el('p', { class: 'note' }, 'Some prices only apply with a store’s card. Switch a card off if you do not have one, and GCC shows what anyone pays.'),
+      RETAILERS.map(cardRow),
+      el('h3', {}, 'Layout'),
+      panelRow('foldLeft', 'Aisle names', 'The list of aisles beside the shelves', '['),
+      panelRow('foldRight', 'Full trolley', 'Items and total, instead of a thin strip', ']'),
+      el('h3', {}, 'Your data'),
+      el('div', { class: 'setting' }, el('span', {}, 'Data & export', el('small', {}, 'Save a store’s product list as CSV or JSON')), el('button', { class: 'plain', onclick: openData }, 'Open')),
+      el('h3', {}, 'Updates'),
+      el('div', { class: 'setting' }, el('span', {}, version, status), checkButton),
+      news,
+      nightlyRow(),
+    ];
     dialog.replaceChildren(
       el('div', { class: 'dh' }, el('b', {}, 'Settings'), closeButton(dialog)),
-      el(
-        'div',
-        { class: 'db' },
-        el('h3', {}, 'Your stores'),
-        RETAILERS.map(storeRow),
-        el('h3', {}, 'Membership cards'),
-        el('p', { class: 'note' }, 'Some prices only apply with a store’s card. Switch a card off if you do not have one, and GCC shows what anyone pays.'),
-        RETAILERS.map(cardRow),
-        el('h3', {}, 'Layout'),
-        panelRow('foldLeft', 'Aisle names', 'The list of aisles beside the shelves', '['),
-        panelRow('foldRight', 'Full trolley', 'Items and total, instead of a thin strip', ']'),
-        el('h3', {}, 'Your data'),
-        el('div', { class: 'setting' }, el('span', {}, 'Data & export', el('small', {}, 'Save a store’s product list as CSV or JSON')), el('button', { class: 'plain', onclick: openData }, 'Open')),
-        el('h3', {}, 'Updates'),
-        el('div', { class: 'setting' }, el('span', {}, version, status), checkButton),
-        news,
-        nightlyRow(),
-      ),
+      ...tabbed({ general, assistant: assistantPanel() }, tab === 'assistant' ? 'assistant' : 'general'),
     );
     openDialog(dialog);
     call('appVersion').then(

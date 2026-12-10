@@ -13,6 +13,7 @@ applyAppTuning(app);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, '../renderer/index.html');
 const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz']);
+const USAGE_PAGE = 'https://chatgpt.com/settings/usage';
 const CALLS = [
   'getSettings',
   'homeDeals',
@@ -114,6 +115,31 @@ function accountCalls(service, accounts) {
   };
 }
 
+/** The assistant is only read in once it is used. */
+function assistantCalls(service) {
+  let loading = null;
+  const load = () =>
+    (loading ??= import('./assistant.js')
+      .then(({ createDesktopAssistant }) => createDesktopAssistant({ service, directory: app.getPath('userData'), send: (event) => window?.webContents.send('gcc:assistant', event) }))
+      .catch((error) => {
+        loading = null;
+        throw error;
+      }));
+  const on = (method) => async (...args) => (await load())[method](...args);
+  return {
+    assistantStatus: on('status'),
+    assistantSignIn: on('signIn'),
+    assistantCancelSignIn: on('cancelSignIn'),
+    assistantSignOut: on('signOut'),
+    assistantModels: on('models'),
+    assistantSetPrefs: on('setPrefs'),
+    assistantAsk: on('ask'),
+    assistantStop: on('stop'),
+    assistantReset: on('reset'),
+    openChatGptUsage: () => shell.openExternal(USAGE_PAGE),
+  };
+}
+
 const windowState = () => ({ maximized: Boolean(window?.isMaximized()) });
 
 /** The buttons of the app's own title bar. */
@@ -170,6 +196,7 @@ function buildCalls(service, accounts, updater) {
     applyUpdate: async () => (await updater).apply(),
     ...Object.fromEntries(CALLS.map((name) => [name, (...args) => service[name](...args)])),
     ...accountCalls(service, accounts),
+    ...assistantCalls(service),
     downloadCatalogue: async (retailer) => {
       const emit = throttleProgress((progress) => window?.webContents.send('gcc:progress', progress));
       try {
