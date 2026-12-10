@@ -7,6 +7,7 @@ import { pickMatch } from './compare.js';
 import { createHomeData } from './home.js';
 import { jsonFile } from './jsonfile.js';
 import { brandKey, matchScore, nameScore } from './match.js';
+import { multibuySpecials } from './multibuy.js';
 import { createNewWorld, DEFAULT_STORE, DIETS } from './newworld.js';
 import { createPriceHistory, priceVerdict } from './prices.js';
 import { totalCents } from './pricing.js';
@@ -127,9 +128,16 @@ export async function createService(
         return result;
       };
       const watched = Object.create(store);
-      // Neither store can leave card-only specials out, so without a card they are dropped here.
-      watched.list = (options = {}) =>
-        noting(hasCard(retailer) || !options.specials ? store.list(options) : standardSpecials((page) => store.list({ ...options, page }), { retailer, page: options.page ?? 1 }), (result) => result.products);
+      // Neither store can pick out multibuys, or leave card-only specials out, so both are sifted here.
+      watched.list = ({ multibuy, ...options } = {}) => {
+        const read = (page) => store.list({ ...options, page });
+        let work;
+        // Woolworths gives bigger pages when asked, so every special takes fewer requests.
+        if (options.specials && multibuy) work = multibuySpecials((page) => store.list({ ...options, page, size: 120 }));
+        else if (options.specials && !hasCard(retailer)) work = standardSpecials(read, { retailer, page: options.page ?? 1 });
+        else work = store.list(options);
+        return noting(work, (result) => result.products);
+      };
       watched.lookup = (ids) => noting(store.lookup(ids), (products) => products);
       return [retailer, watched];
     }),

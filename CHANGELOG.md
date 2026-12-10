@@ -13,6 +13,7 @@ In Nightly builds, not yet in a release.
 - Ask GCC, an optional assistant that runs on your own ChatGPT plan. It suggests
   things to add or swap and cannot change your trolley or check out.
 - Home picks from what you have had in your trolley.
+- A **Multi buy** filter on Specials, showing only what gets cheaper when you buy more than one.
 - Compare your whole trolley with the other store: the total there, who is cheaper on each item, and what has no match.
 
 ### Changed

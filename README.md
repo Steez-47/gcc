@@ -75,7 +75,7 @@ It uses OpenAI's [ChatGPT plan usage for open-source apps](https://developers.op
 
 ### Saving money
 
-- **Multibuys** are counted in your estimate, and the trolley says when one more item would complete one.
+- **Multibuys** are counted in your estimate, and the trolley says when one more item would complete one. The **Multi buy** button on Specials shows only those.
 - **Cheaper swaps:** looks for the same kind of thing at a lower price per kg, litre or item, for everything in your trolley. Each one shows yours above the swap, what you save and how much you get. Swap or keep them one by one, or take every saving at once.
 - **Price history:** GCC notes the prices it sees, so a product page can say whether a "special" really is one. History starts when you install this version.
 - **Price watch:** name your price and get a notification when it is reached.
@@ -109,6 +109,7 @@ Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to sear
 - Not every product has a protein figure; fresh meat usually has none.
 - The Woolworths side of multibuys, swaps and protein sorting has not been tried against the live site.
 - **Without a card, Specials is short.** Neither store can leave member-only specials out, so GCC reads several pages and drops them, and at New World nearly every discount needs a Clubcard. The count there is "at least", not a total. GCC's reading of Woolworths prices without a card (the regular price is taken to be the one shown struck through) has only been tried against a stand-in, as the site was down.
+- Neither store can be asked for just its multibuys, so **Multi buy** reads every special in the department or list and can take several seconds. At New World nearly every multibuy needs a Clubcard, and no more than 1,000 specials of a department can be read.
 - Without a card, "Lowest price" at New World sorts the items loaded so far, because the store sorts by its card prices.
 - The card setting changes what GCC shows. Signed in, the store still prices your account trolley itself.
 - A Woolworths account trolley is priced for the pickup or delivery choice on the account, which you change on Woolworths' pages.

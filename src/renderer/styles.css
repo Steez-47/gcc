@@ -757,6 +757,9 @@ textarea { font: inherit; color: inherit; border: 0; }
 .dietChip .ic { width: 15px; height: 15px; }
 .dietChip.off { background: var(--soft); color: var(--muted); }
 .cardChip { flex: none; padding: 6px 12px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 700; }
+.multiChip { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.multiChip .ic { width: 15px; height: 15px; }
+.multiChip.on { background: var(--ink); color: #fff; }
 .headline strong.deal { font-size: clamp(40px, 4vw, 64px); white-space: nowrap; }
 .strip > .manage { align-self: center; }
 

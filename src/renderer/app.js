@@ -34,7 +34,7 @@ const state = {
   settings: null,
   stores: { woolworths: [], newworld: [] },
   categories: {},
-  section: null, // { kind: 'home' | 'assistant' | 'usuals' | 'specials' | 'aisle' | 'search', department, aisle, shelf, query }
+  section: null, // { kind: 'home' | 'assistant' | 'usuals' | 'specials' | 'aisle' | 'search', department, aisle, shelf, query, multibuy }
   plan: null, // the bays an aisle page is made of, or null when the page is one list
   waitingForAisles: false, // the page is an aisle that cannot be laid out until the aisles arrive
   listing: emptyListing(),
@@ -132,13 +132,17 @@ const bayView = createAisle({
   serverSort: () => serverSort(),
   diet: () => dietNow(),
   showEverything: () => setAnyDiet(true),
-  emptySpecials: () => (cardFreeSpecials() ? noCardSpecials() : null),
+  emptySpecials: () => (multibuysOnly() ? noMultibuys() : cardFreeSpecials() ? noCardSpecials() : null),
+  // A short page of multibuys needs explaining, even when something is on it.
+  bayNote: () => (multibuysOnly() && cardFreeSpecials() ? [cardFreeNote()] : []),
   shopAt: (retailer) => switchRetailer(retailer),
 });
 
 const dietNow = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
+const multibuysOnly = () => state.section?.kind === 'specials' && Boolean(state.section.multibuy);
 // New World sorts the whole result itself; otherwise only what has loaded is sorted.
-const serverSort = () => state.retailer === 'newworld' && state.section?.kind !== 'usuals' && (state.sort === 'price' || state.sort === 'unit');
+// Multibuys all load at once, so sorting them here saves reading them again.
+const serverSort = () => state.retailer === 'newworld' && state.section?.kind !== 'usuals' && !multibuysOnly() && (state.sort === 'price' || state.sort === 'unit');
 // New World's own price order counts card prices, which are not the ones shown to someone without a card.
 const storeOrderFits = () => serverSort() && hasCard(state.settings, state.retailer);
 // Whether more products simply go on the end of what is showing.
@@ -259,7 +263,7 @@ async function load({ more = false } = {}) {
       const options = { page: more ? listing.page + 1 : 1, anyDiet: state.anyDiet };
       if (serverSort()) options.sort = state.sort;
       if (section.kind === 'search') options.query = section.query;
-      if (section.kind === 'specials') Object.assign(options, { specials: true, department: section.department });
+      if (section.kind === 'specials') Object.assign(options, { specials: true, department: section.department, multibuy: section.multibuy });
       if (section.kind === 'aisle') Object.assign(options, { department: section.department, aisle: section.aisle, shelf: section.shelf });
       result = await call('list', retailer, options);
     }
@@ -416,7 +420,7 @@ async function switchRetailer(retailer) {
   state.settings = await call('setRetailer', retailer);
   // A search follows you to the other store; aisles differ between stores, and so
   // does what can be asked of the specials.
-  await enter(retailer, previous?.kind === 'aisle' ? null : previous?.kind === 'specials' ? { kind: 'specials' } : previous);
+  await enter(retailer, previous?.kind === 'aisle' ? null : previous?.kind === 'specials' ? { kind: 'specials', multibuy: previous.multibuy } : previous);
 }
 
 /** After a change of store location: the same page again, unless it is an aisle the new one may not have. */
@@ -667,8 +671,8 @@ function renderTitle() {
   const above = section.kind === 'specials' && section.department ? { label: 'Specials', to: null } : section.shelf ? { label: aisle?.name, to: { aisle: section.aisle } } : aisle ? { label: department.name, to: {} } : null;
   const bays = state.plan;
   const failed = Boolean(state.listing.error) && !products.length;
-  // Without a card most departments turn out to have nothing, so their number would mislead.
-  const count = bays ? (cardFreeSpecials() ? '' : countOf(bays.bays.length, bays.noun)) : failed || (loading && !products.length) ? '' : `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'item' : 'items'}`;
+  // Without a card, or with only multibuys, departments turn out to have nothing, so their number would mislead.
+  const count = bays ? (cardFreeSpecials() || multibuysOnly() ? '' : countOf(bays.bays.length, bays.noun)) : failed || (loading && !products.length) ? '' : `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'item' : 'items'}`;
   const choose = (value) => {
     if (value === state.sort) return;
     const wasServer = serverSort();
@@ -693,7 +697,7 @@ function renderTitle() {
     // Reading nutrition is done a list at a time.
     !bays && ['protein', 'Protein', 'Most protein per $'],
   ].filter(Boolean);
-  const reach = bays ? 'Sorts the products on each shelf' : inStoreOrder() ? 'Sorts everything in this list' : 'Sorts the items loaded so far';
+  const reach = bays ? 'Sorts the products on each shelf' : inStoreOrder() || multibuysOnly() ? 'Sorts everything in this list' : 'Sorts the items loaded so far';
   const sort = el(
     'div',
     { class: 'sorts', role: 'group', 'aria-label': 'Sort by' },
@@ -701,15 +705,30 @@ function renderTitle() {
       el('button', { class: value === state.sort ? 'on' : '', 'aria-pressed': String(value === state.sort), title: `${hint}. ${reach}.`, onclick: () => choose(value) }, label),
     ),
   );
+  const multi = section.kind === 'specials' && (!failed || section.multibuy);
   // The buttons are made anew each time, so keyboard focus has to be handed on.
   const sorting = Boolean(document.activeElement?.closest?.('.sorts'));
+  const filtering = Boolean(document.activeElement?.closest?.('.multiChip'));
   const diet = section.kind === 'usuals' ? [] : dietNow();
   $('#title').replaceChildren(
     above?.label
-      ? el('button', { class: 'crumb', onclick: () => go(above.to ? { kind: 'aisle', department: section.department, ...above.to } : { kind: section.kind }) }, above.label, icon('right'))
+      ? el('button', { class: 'crumb', onclick: () => go(above.to ? { kind: 'aisle', department: section.department, ...above.to } : { kind: section.kind, multibuy: section.multibuy }) }, above.label, icon('right'))
       : '',
     el('h1', { class: 'ell' }, name),
     el('span', { class: 'count' }, count),
+    multi
+      ? el(
+          'button',
+          {
+            class: `multiChip ${section.multibuy ? 'on' : ''}`,
+            'aria-pressed': String(Boolean(section.multibuy)),
+            title: section.multibuy ? 'Show all specials' : 'Show only specials you get by buying more than one',
+            onclick: () => setMultibuy(!section.multibuy),
+          },
+          icon(section.multibuy ? 'check' : 'special'),
+          'Multi buy',
+        )
+      : '',
     cardFreeSpecials() ? el('span', { class: 'cardChip' }, `No ${CARDS[state.retailer].name} needed`) : '',
     diet.length
       ? el(
@@ -724,6 +743,18 @@ function renderTitle() {
     failed ? '' : sort,
   );
   if (sorting) $('#title .sorts .on')?.focus();
+  if (filtering) $('#title .multiChip')?.focus();
+}
+
+/** Narrows the specials on screen to multibuys, or widens them again. It is a filter, so Back does not undo it. */
+function setMultibuy(on) {
+  state.section = { ...state.section, multibuy: on || undefined };
+  $('#main').scrollTop = 0;
+  if (state.plan) {
+    state.plan = planFor(state.section);
+    bayView.show(state.plan);
+  } else if (!state.waitingForAisles) load();
+  renderTitle();
 }
 
 function setAnyDiet(on) {
@@ -853,13 +884,15 @@ function renderFoot() {
   } else if (error) {
     foot.replaceChildren(el('p', { class: 'warn' }, error), el('button', { class: 'solid', onclick: () => load({ more: products.length > 0 }) }, 'Try again'));
   } else if (loading) {
-    foot.replaceChildren(el('p', { class: 'note' }, products.length ? 'Loading more…' : ''));
+    foot.replaceChildren(el('p', { class: 'note' }, products.length ? 'Loading more…' : multibuysOnly() ? 'Looking through the specials for multi buys…' : ''));
   } else if (!products.length && section.kind !== 'usuals' && dietNow().length && !state.anyDiet) {
     foot.replaceChildren(
       el('h2', {}, `Nothing here is tagged ${dietNow().join(', ')}`),
       el('p', { class: 'note' }, 'That does not mean nothing is suitable: much fresh food has no tags at all.'),
       el('button', { class: 'solid', onclick: () => setAnyDiet(true) }, 'Show everything'),
     );
+  } else if (!products.length && !hasMore && multibuysOnly()) {
+    foot.replaceChildren(...noMultibuys());
   } else if (!products.length && !hasMore && cardFreeSpecials()) {
     foot.replaceChildren(...noCardSpecials());
   } else if (!products.length && !hasMore && section.kind === 'search') {
@@ -894,7 +927,7 @@ function renderFoot() {
     // replaceChildren writes a plain `false` as the word "false", so only real nodes go in.
     foot.replaceChildren(
       ...[
-        cardFreeSpecials() && el('p', { class: 'note' }, `Showing only specials open to everyone. Ones that need ${CARDS[state.retailer].a} are left out.`),
+        cardFreeSpecials() && cardFreeNote(),
         hasMore && el('button', { class: 'solid', onclick: () => load({ more: true }) }, 'Show more'),
       ].filter(Boolean),
     );
@@ -903,6 +936,17 @@ function renderFoot() {
 
 /** Specials, for someone with no card: most of what is on special needs one. */
 const cardFreeSpecials = () => state.section?.kind === 'specials' && !hasCard(state.settings, state.retailer);
+const cardFreeNote = () => el('p', { class: 'note' }, `Showing only ${multibuysOnly() ? 'multi buys' : 'specials'} open to everyone. Ones that need ${CARDS[state.retailer].a} are left out.`);
+
+function noMultibuys() {
+  const { a } = CARDS[state.retailer];
+  const without = cardFreeSpecials();
+  return [
+    el('h2', {}, without ? `No multi buys here without ${a}` : 'No multi buys here right now'),
+    el('p', { class: 'note' }, without ? 'Multi buys that need the card are left out. If you have one, switch it on in Settings.' : 'None of these specials is a multi buy.'),
+    el('button', { class: 'solid', onclick: () => setMultibuy(false) }, 'Show all specials'),
+  ];
+}
 
 function noCardSpecials() {
   const { a } = CARDS[state.retailer];

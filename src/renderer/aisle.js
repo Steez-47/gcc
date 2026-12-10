@@ -16,7 +16,7 @@ const items = (total, capped) => `${total.toLocaleString()}${capped ? '+' : ''} 
 
 const waitingRow = () => el('div', { class: 'bayWaiting', 'aria-label': 'Loading' }, Array.from({ length: 8 }, () => el('div', { class: 'skeleton' })));
 
-export function createAisle({ state, trolley, openDetail, go, order, serverSort, diet, showEverything, emptySpecials, shopAt }) {
+export function createAisle({ state, trolley, openDetail, go, order, serverSort, diet, showEverything, emptySpecials, bayNote, shopAt }) {
   const root = $('#bays');
   const { tile } = createTiles({ trolley, openDetail });
   const queue = [];
@@ -103,6 +103,7 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
       bay.state = 'empty';
       bay.node.hidden = true;
       bay.chip.hidden = true;
+      fitSign();
       return;
     }
     bay.state = 'ready';
@@ -181,7 +182,7 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
   /** When every bay has come back empty there is nothing to look at, so say why. */
   function settle() {
     if (unreachable()) return;
-    if (!bays.every((bay) => bay.state === 'empty')) return foot.replaceChildren();
+    if (!bays.every((bay) => bay.state === 'empty')) return foot.replaceChildren(...bayNote());
     const only = diet();
     if (only.length && !state.anyDiet) {
       foot.replaceChildren(
@@ -203,6 +204,8 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
    * A long one shows two rows, so the first shelf is not pushed off the screen.
    */
   function sign() {
+    // Empty bays drop off the sign, so it only counts what is left.
+    const all = () => `Show all ${bays.filter((bay) => bay.state !== 'empty').length}`;
     const chips = el('div', { class: 'chips tight' }, bays.map((bay) => bay.chip));
     const toggle = el(
       'button',
@@ -212,14 +215,16 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
         'aria-expanded': 'false',
         onclick: () => {
           const tight = chips.classList.toggle('tight');
-          toggle.textContent = tight ? `Show all ${bays.length}` : 'Show fewer';
+          toggle.textContent = tight ? all() : 'Show fewer';
           toggle.setAttribute('aria-expanded', String(!tight));
         },
       },
-      `Show all ${bays.length}`,
+      all(),
     );
     fitSign = () => {
-      if (chips.classList.contains('tight')) toggle.hidden = chips.scrollHeight <= chips.clientHeight + 2;
+      if (!chips.classList.contains('tight')) return;
+      toggle.textContent = all();
+      toggle.hidden = chips.scrollHeight <= chips.clientHeight + 2;
     };
     requestAnimationFrame(fitSign);
     return el('nav', { class: 'sign', 'aria-label': plan.label }, el('div', { class: 'signHead' }, el('b', {}, plan.label), toggle), chips);

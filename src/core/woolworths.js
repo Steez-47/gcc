@@ -252,6 +252,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
       products: items.map((item) => normalizeProduct(item, { card })),
       total,
       page,
+      pages: Math.ceil(total / size),
       hasMore: items.length > 0 && page * size < total,
       store: data.context?.fulfilment?.address ?? null,
     };
