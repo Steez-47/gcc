@@ -1,0 +1,93 @@
+# Pushing a tag such as v2.1.0 builds the installers and publishes a GitHub
+# release. The version comes from the tag, and the notes from its section in
+# CHANGELOG.md. Nightly tags belong to nightly.yml and are skipped.
+name: Release
+
+on:
+  push:
+    tags: ['v*', '!v*-nightly.*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: ${{ !contains(github.ref_name, '-nightly.') }}
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: pick
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not a version such as v1.2.3"
+            exit 1
+          fi
+          # Fail before the builds if the changelog has not been written.
+          node scripts/release-notes.js "${version%%-*}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            script: dist
+          - os: windows-latest
+            script: dist:win
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.script == 'dist'
+        run: npm test
+      - run: npm version "${{ needs.check.outputs.version }}" --no-git-tag-version --allow-same-version
+      - run: npm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            dist/GCC-*
+            dist/*.yml
+            !dist/builder-*.yml
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        run: |
+          (cd dist && sha256sum GCC-* > SHA256SUMS.txt)
+          node scripts/release-notes.js "${VERSION%%-*}" > "$RUNNER_TEMP/notes.md"
+          # A version with a suffix, such as 2.1.0-beta.1, must not become "Latest".
+          if [[ "$VERSION" == *-* ]]; then kind=(--prerelease --latest=false); else kind=(); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag "${kind[@]}" \
+            --title "GCC $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
