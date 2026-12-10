@@ -125,7 +125,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         node.hidden = false;
         if (node.dataset.shown === next) return;
         node.dataset.shown = next;
-        body.replaceChildren(build());
+        body.replaceChildren(build(arrows));
         measure();
       },
       loading(shape) {
@@ -245,12 +245,13 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     );
   }
 
-  const spread = (top) =>
+  const spread = (top, arrows) =>
     el(
       'div',
       {},
       el('div', { class: 'spread' }, headline(top[0]), el('div', { class: 'quad' }, top.slice(1, 5).map((product) => tile(product)))),
-      top.length > 5 && el('div', { class: 'strip' }, top.slice(5).map((product) => tile(product))),
+      // The arrows only scroll the last row, so they sit with it and not up by the heading.
+      top.length > 5 && el('div', { class: 'more' }, arrows, el('div', { class: 'strip' }, top.slice(5).map((product) => tile(product)))),
     );
 
   /** One of only a few specials: a card that holds its own without the rest. */
@@ -476,7 +477,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     else {
       bands.deals.title(!few ? 'Biggest drops this week' : without ? `No ${CARDS[state.retailer].name} needed` : 'This week’s specials');
       bands.deals.note(few && without ? 'Specials open to everyone this week' : '');
-      bands.deals.fill(deals.top, () => (few ? el('div', { class: 'dealCards' }, deals.top.map(dealCard)) : spread(deals.top)));
+      bands.deals.fill(deals.top, (arrows) => (few ? el('div', { class: 'dealCards' }, deals.top.map(dealCard)) : spread(deals.top, arrows)));
     }
     // One or two tiles on their own look like something failed to load.
     if (deals.aisles.length >= 3) bands.aisles.fill(deals.aisles, () => el('div', { class: 'aisleGrid' }, deals.aisles.map(aisleTile)));

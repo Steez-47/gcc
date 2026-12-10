@@ -50,6 +50,9 @@ test('it says which store is cheaper, and by how much', () => {
   const per = (cents) => ({ unitPrice: { cents, per: 'kg' } });
   assert.equal(unitGap(per(1200), per(1000), 'New World', 'Woolworths').text, '$2.00 per kg cheaper at Woolworths');
   assert.equal(unitGap(per(1200), { unitPrice: { cents: 90, per: 'L' } }, 'New World', 'Woolworths'), null);
+  const pack = (cents, size) => ({ ...per(cents), size });
+  assert.equal(unitGap(pack(3460, '150g'), pack(3000, '200g'), 'New World', 'Woolworths').text, '$0.46 per 100g cheaper at Woolworths');
+  assert.equal(unitGap(pack(3460, '150g'), pack(3000, '1kg'), 'New World', 'Woolworths').text, '$4.60 per kg cheaper at Woolworths');
 });
 
 /** Two pretend stores, and a service over them with an empty data folder. */

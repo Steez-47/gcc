@@ -2,6 +2,7 @@
 
 import { priceGap, sameAs, unitGap } from '../core/compare.js';
 import { dealText } from '../core/pricing.js';
+import { shownUnitPrice } from '../core/units.js';
 import { showHistory } from './history.js';
 import { openDialog, syncInert } from './modal.js';
 import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, toast } from './ui.js';
@@ -16,8 +17,10 @@ export const flagFor = (product) => {
   return product.special ? 'Special' : '';
 };
 
-export const metaFor = (product) =>
-  [product.perKg ? 'Loose' : product.size, product.unitPrice && `${dollars(product.unitPrice.cents)} / ${product.unitPrice.per}`].filter(Boolean).join(' · ');
+export const metaFor = (product) => {
+  const unit = shownUnitPrice(product);
+  return [product.perKg ? 'Loose' : product.size, unit && `${dollars(unit.cents)} / ${unit.per}`].filter(Boolean).join(' · ');
+};
 
 export const closeButton = (dialog) => el('button', { class: 'close', onclick: () => dialog.close(), 'aria-label': 'Close' }, icon('close'));
 

@@ -2,6 +2,7 @@
 // too, so it must stay free of Node.
 
 import { priceLines } from './pricing.js';
+import { shownUnitPrice } from './units.js';
 
 /** How much of two names must be shared for them to be taken as the same product. */
 const SAME_NAME = 0.6;
@@ -39,12 +40,15 @@ export function priceGap(hereCents, thereCents, here, there) {
   return { cheaper, cents, text: `${money(cents)} cheaper at ${cheaper}` };
 }
 
-/** For things that are only alike: the price per kg, litre or item, if both give one. */
+/** For things that are only alike: the price per kg (or 100g), litre or item, if both give one. */
 export function unitGap(mine, theirs, here, there) {
   const [a, b] = [mine.unitPrice, theirs.unitPrice];
   if (!a || !b || a.per !== b.per) return null;
-  const gap = priceGap(Math.round(a.cents), Math.round(b.cents), here, there);
-  return gap.cheaper && { ...gap, text: `${money(gap.cents)} per ${a.per} cheaper at ${gap.cheaper}` };
+  // Per 100g only when both are shown that way.
+  const shown = [shownUnitPrice(mine), shownUnitPrice(theirs)];
+  const [x, y] = shown.every((unit) => unit.per === '100g') ? shown : [a, b];
+  const gap = priceGap(Math.round(x.cents), Math.round(y.cents), here, there);
+  return gap.cheaper && { ...gap, text: `${money(gap.cents)} per ${x.per} cheaper at ${gap.cheaper}` };
 }
 
 /**

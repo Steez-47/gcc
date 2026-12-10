@@ -44,4 +44,17 @@ export function standardUnitPrice(cents, measure) {
   return { cents: label === 'ea' ? Math.round(each * 100) / 100 : Math.round(each), per: label };
 }
 
+const SMALL_PACK = 500; // grams
+
+/**
+ * The unit price to show: per 100g for a pack of 500g or less, which is nearer
+ * to what is bought. Sorting and savings still work from the price per kg.
+ */
+export function shownUnitPrice(product) {
+  const unit = product.unitPrice ?? null;
+  if (product.perKg || unit?.per !== 'kg') return unit;
+  const size = parseSize(product.size) ?? parseSize(product.name);
+  return size?.unit === 'g' && size.total <= SMALL_PACK ? { cents: Math.round(unit.cents / 10), per: '100g' } : unit;
+}
+
 export const toCents = (dollars) => (Number.isFinite(dollars) ? Math.round(dollars * 100) : null);

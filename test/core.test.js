@@ -10,7 +10,7 @@ import { matchScore } from '../src/core/match.js';
 import { createNewWorld, normalizeProduct as newWorld } from '../src/core/newworld.js';
 import { createService } from '../src/core/service.js';
 import { createTrolley } from '../src/core/trolley.js';
-import { parseSize, standardUnitPrice } from '../src/core/units.js';
+import { parseSize, shownUnitPrice, standardUnitPrice } from '../src/core/units.js';
 import { normalizeProduct as woolworths, plainText } from '../src/core/woolworths.js';
 
 test('pack sizes and unit prices', () => {
@@ -19,6 +19,18 @@ test('pack sizes and unit prices', () => {
   assert.equal(parseSize('assorted'), null);
   assert.deepEqual(standardUnitPrice(51, '100g'), { cents: 510, per: 'kg' });
   assert.deepEqual(standardUnitPrice(405, '1L'), { cents: 405, per: 'L' });
+});
+
+test('packs of 500g or less are priced per 100g', () => {
+  const shown = (size, extra = {}) => shownUnitPrice({ size, unitPrice: { cents: 3460, per: 'kg' }, ...extra });
+  const small = { cents: 346, per: '100g' };
+  const large = { cents: 3460, per: 'kg' };
+  for (const size of ['150g', '500g', '0.5kg', '12 x 25g']) assert.deepEqual(shown(size), small, size);
+  for (const size of ['501g', '1kg', '4 x 150g', 'ea', '']) assert.deepEqual(shown(size), large, size);
+  assert.deepEqual(shown('', { name: 'Anchor Butter 500g' }), small);
+  assert.deepEqual(shown('per kg', { perKg: true }), large);
+  assert.deepEqual(shownUnitPrice({ size: '330ml', unitPrice: { cents: 500, per: 'L' } }), { cents: 500, per: 'L' });
+  assert.equal(shownUnitPrice({ size: '150g', unitPrice: null }), null);
 });
 
 test('Woolworths card price', () => {
