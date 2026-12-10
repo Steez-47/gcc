@@ -9,7 +9,7 @@ const DAY = 86400000;
 const FRESH_FOR = 15 * 60000;
 const CACHE_LIMIT = 64;
 const SPECIAL_PAGES = { woolworths: [{ page: 1, size: 120 }, { page: 2, size: 120 }], newworld: [{ page: 1 }, { page: 2 }, { page: 3 }, { page: 4 }] };
-const LOOKUPS = 24; // saved products repriced per visit
+const LOOKUPS = 24; // products repriced per visit, of those bought and of those only added
 const FEED_BATCH = 4; // sections handed over at a time
 const FEED_FEWEST = 4; // a thinner shelf is not worth a section
 
@@ -56,21 +56,71 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
   const popular = (retailer) =>
     remember(`popular:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}:${cardOf(retailer)}`, async () => (await adapters[retailer].list({ diet: dietOf(retailer) })).products);
 
-  async function feedFor(retailer) {
+  async function feedFor(retailer, fromTop) {
     const key = `${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`;
-    if (!feeds.has(key)) {
-      const [tree, best] = await Promise.all([
+    // Signing in or out changes what is known to have been bought. The order only
+    // changes for someone starting from the top, never part of the way down.
+    const signedIn = () => trolley.status(retailer).signedIn;
+    const stale = () => !feeds.has(key) || (fromTop && feeds.get(key).signedIn !== signedIn());
+    if (stale()) {
+      const knownAs = signedIn(); // what this order is about to be worked out from
+      const [tree, best, mine] = await Promise.all([
         remember(`tree:${retailer}:${storeOf(retailer)}`, () => adapters[retailer].categories()),
-        // Only the order depends on this, so the feed carries on without it.
+        // Only the order depends on these, so the feed carries on without them.
         popular(retailer).catch((error) => (console.warn(`No best sellers to order the feed by: ${error.message}`), [])),
+        bought(retailer),
       ]);
-      const bought = [...trolley.history(retailer).map((entry) => entry.product), ...(await inTrolley(retailer))];
+      const added = [...trolley.added(retailer).map((entry) => entry.product), ...(await inTrolley(retailer))];
       const shelves = (products) => new Set(products.map((product) => product.subcategory).filter(Boolean));
-      const plan = planFeed(tree, { familiar: shelves(bought), popular: shelves(pickEssentials(best, { count: 40 })), random });
+      const plan = planFeed(tree, { bought: shelves(mine.products), added: shelves(added), popular: shelves(pickEssentials(best, { count: 40 })), random });
       // Two requests can get here together; both must see the same order.
-      if (!feeds.has(key)) feeds.set(key, { plan, claimed: new Map() });
+      if (stale()) feeds.set(key, { plan, signedIn: knownAs, claimed: new Map() });
     }
     return feeds.get(key);
+  }
+
+  /** Today's prices for some products, or none of them if the store will not say. */
+  async function repriced(retailer, ids, errors) {
+    const wanted = ids.slice(0, LOOKUPS);
+    if (!wanted.length) return [];
+    try {
+      return await remember(`prices:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}:${wanted.join()}`, () => adapters[retailer].lookup(wanted));
+    } catch (error) {
+      errors.push(`Today’s prices: ${error.message}`);
+      return [];
+    }
+  }
+
+  /**
+   * What has actually been bought, going by the store account's own records, so
+   * nothing when signed out. Putting something in the trolley is not buying it.
+   * `products` has the most often bought first.
+   */
+  async function bought(retailer) {
+    let history = { buyAgain: [], purchases: [] };
+    const errors = [];
+    if (trolley.status(retailer).signedIn) {
+      const key = `history:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}`;
+      try {
+        history = await remember(key, () => accounts[retailer].history({ card: cardOf(retailer), lookup: (ids) => adapters[retailer].lookup(ids) }));
+        errors.push(...(history.errors ?? []));
+        // Nothing but errors is worth asking for again.
+        if (history.errors?.length && !history.buyAgain.length && !history.purchases.length) cache.delete(key);
+      } catch (error) {
+        errors.push(error.message);
+      }
+    }
+    const priced = new Map(history.buyAgain.map((product) => [product.id, product]));
+    const counted = habits(history.purchases).sort((a, b) => b.times - a.times || b.last - a.last).map((habit) => habit.id);
+    for (const product of await repriced(retailer, counted.filter((id) => !priced.has(id)), errors)) priced.set(product.id, product);
+    return {
+      ids: new Set([...priced.keys(), ...counted]),
+      priced,
+      products: [...new Set([...counted, ...priced.keys()])].map((id) => priced.get(id)).filter(Boolean),
+      buyAgain: history.buyAgain,
+      purchases: history.purchases,
+      errors,
+    };
   }
 
   /** The products for one place in the feed, before any are ruled out. */
@@ -99,18 +149,29 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     /** Basics to start a shop with, leaving out what the shopper already buys. */
     async essentials(retailer) {
       // The specials are asked for at the same time, and are on screen above these.
-      const [best, shown] = await Promise.all([
+      const [best, shown, mine] = await Promise.all([
         popular(retailer),
         specials(retailer).then(({ products }) => rankDeals(products), () => []),
+        bought(retailer),
       ]);
-      return pickEssentials(best, { have: trolley.history(retailer).map((entry) => entry.product), shown });
+      // Something bought rules out its whole kind. Something only added is shown
+      // among the picks, so just that one product is left out here.
+      const added = trolley.added(retailer).map((entry) => entry.product);
+      return pickEssentials(best, { have: mine.products, shown: [...shown, ...added] });
+    },
+
+    /** Everything known to have been bought, for the list of usuals. */
+    async usuals(retailer) {
+      const { products, errors } = await bought(retailer);
+      if (!products.length && errors.length) throw new Error(errors[0]);
+      return products;
     },
 
     /** The next few sections from `cursor`. `next` is null at the very end. */
     async feed(retailer, cursor = 0) {
-      const { plan, claimed } = await feedFor(retailer);
-      const groups = [];
       let next = Math.max(0, Math.trunc(cursor) || 0);
+      const { plan, claimed } = await feedFor(retailer, next === 0);
+      const groups = [];
       // Empty shelves are passed over, but only so far in one go.
       for (let round = 0; round < 3 && groups.length < FEED_BATCH && next < plan.length; round++) {
         const entries = plan.slice(next, next + FEED_BATCH - groups.length);
@@ -127,58 +188,45 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       return { groups, next: next < plan.length ? next : null };
     },
 
-    /** Built from the account's purchases when signed in, plus what was added here. */
+    /**
+     * Anything called the shopper's own comes from what the account says they
+     * have bought. What was only put in the trolley is offered back as a pick.
+     */
     async personal(retailer) {
       const signedIn = trolley.status(retailer).signedIn;
-      const errors = [];
-      let history = { buyAgain: [], purchases: [] };
-      if (signedIn) {
-        try {
-          history = await remember(`history:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}`, () => accounts[retailer].history({ card: cardOf(retailer), lookup: (ids) => adapters[retailer].lookup(ids) }));
-          errors.push(...(history.errors ?? []));
-        } catch (error) {
-          errors.push(error.message);
-        }
-      }
+      const mine = await bought(retailer);
+      const errors = [...mine.errors];
 
-      // Saved products need today's prices before they are shown.
-      const saved = trolley.history(retailer);
-      const priced = new Map(history.buyAgain.map((product) => [product.id, product]));
-      const wanted = [...new Set([...habits(history.purchases).sort((a, b) => b.times - a.times).map((habit) => habit.id), ...saved.map((entry) => entry.product.id)])]
-        .filter((id) => !priced.has(id))
-        .slice(0, LOOKUPS);
-      if (wanted.length) {
-        try {
-          const found = await remember(`prices:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}:${wanted.join()}`, () => adapters[retailer].lookup(wanted));
-          for (const product of found) priced.set(product.id, product);
-        } catch (error) {
-          errors.push(`Today’s prices: ${error.message}`);
-        }
-      }
-      for (const entry of saved) if (!priced.has(entry.product.id)) priced.set(entry.product.id, entry.product);
-
-      const purchases = [
-        ...history.purchases,
-        ...saved.flatMap((entry) => (entry.dates ?? [entry.last]).map((date) => ({ id: entry.product.id, date, quantity: entry.quantity }))),
-      ].map((purchase) => ({ ...purchase, product: priced.get(purchase.id) }));
-      const known = habits(purchases).filter((habit) => habit.product && canSuggest(habit.product));
-      const regular = [...known].sort((a, b) => b.times - a.times || b.last - a.last);
+      const purchases = mine.purchases.map((purchase) => ({ ...purchase, product: mine.priced.get(purchase.id) }));
+      const regular = habits(purchases)
+        .filter((habit) => habit.product && canSuggest(habit.product))
+        .sort((a, b) => b.times - a.times || b.last - a.last);
+      const buyAgain = [...new Map([...mine.buyAgain, ...regular.map((habit) => habit.product)].filter(canSuggest).map((product) => [product.id, product])).values()];
+      // With a longer record, only repeat buys count; otherwise whatever there
+      // is. Without order dates, the store's own list has to do.
+      const repeats = regular.filter((habit) => habit.times >= 2);
+      const usual = (regular.length ? (repeats.length >= 4 ? repeats : regular) : buyAgain.map((product) => ({ product, quantity: 1 }))).slice(0, 12);
 
       const have = new Set((await inTrolley(retailer)).map((product) => product.id));
-      const buyAgain = [...new Map([...history.buyAgain, ...regular.map((habit) => habit.product)].filter(canSuggest).map((product) => [product.id, product])).values()];
-      // With a longer record, only repeat buys count; otherwise whatever there is.
-      const repeats = regular.filter((habit) => habit.times >= 2);
-      const usual = (repeats.length >= 4 ? repeats : regular).slice(0, 12);
+      // Most often added first. Already in the trolley needs no suggesting.
+      const added = trolley.added(retailer).filter((entry) => !mine.ids.has(entry.product.id) && !have.has(entry.product.id));
+      // Saved products need today's prices before they are shown.
+      const priced = new Map((await repriced(retailer, added.map((entry) => entry.product.id), errors)).map((product) => [product.id, product]));
+      const picks = added
+        .map((entry) => priced.get(entry.product.id) ?? entry.product)
+        .filter(canSuggest)
+        // A special on one of them is the best reason to bring it up.
+        .sort((a, b) => (percentOff(b) > 0) - (percentOff(a) > 0));
 
       return {
         signedIn,
-        fromAccount: history.buyAgain.length > 0 || history.purchases.length > 0,
         // How often and how lately, for the assistant.
         regulars: regular.slice(0, 30).map(({ product, times, last, quantity }) => ({ product, times, daysAgo: Math.max(0, Math.floor((Date.now() - last) / DAY)), quantity })),
         usualShop: usual.map((habit) => ({ product: habit.product, quantity: habit.product.perKg ? Math.max(habit.quantity, habit.product.qtyMin) : Math.max(1, Math.round(habit.quantity)) })),
         buyAgain: buyAgain.slice(0, 24),
         runningLow: runningLow(purchases).filter((entry) => entry.product && canSuggest(entry.product) && !have.has(entry.id)),
         onSpecial: buyAgain.filter((product) => percentOff(product) > 0).sort((a, b) => savingCents(b) - savingCents(a)).slice(0, 10),
+        picks: picks.slice(0, 24),
         errors,
       };
     },

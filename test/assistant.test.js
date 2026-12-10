@@ -77,8 +77,10 @@ test('searches, then puts real products in front of the shopper without touching
   assert.equal((await service.trolley('newworld')).lines.length, 0);
 });
 
-test('habits come from what has been bought here, and a swap names what it replaces', async () => {
+test('adding to the trolley is not a habit, and a swap names what it replaces', async () => {
   const service = await shop();
+  await service.setQuantity('newworld', SHELF[1], 1);
+  await service.setQuantity('newworld', SHELF[1], 0);
   await service.setQuantity('newworld', SHELF[0], 2);
   const model = scripted(
     [call('c1', 'shopping_habits', {}), call('c2', 'view_trolley', {})],
@@ -88,8 +90,9 @@ test('habits come from what has been bought here, and a swap names what it repla
   const events = [];
   await createAssistant({ service, model }).ask('newworld', 'What do I like?', { onEvent: (event) => events.push(event) });
   const [habits, view] = outputs(model.requests[1]);
-  assert.deepEqual([habits.regulars[0].id, habits.regulars[0].times_bought, habits.regulars[0].usual_quantity], ['p1', 1, 2]);
-  assert.match(habits.note, /very little history/);
+  assert.deepEqual([habits.regulars, habits.also_bought_before], [[], []]);
+  assert.deepEqual(habits.only_added_to_trolley.map((entry) => entry.id), ['p2']); // p1 is in the trolley now
+  assert.match(habits.note, /very little purchase history/);
   assert.deepEqual([view.items[0].quantity, view.subtotal, view.budget], [2, '$4.00', 'none set']);
   assert.equal(events.find((event) => event.type === 'suggestion').items[1].replaces.name, 'Spaghetti');
 });

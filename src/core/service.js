@@ -273,11 +273,7 @@ export async function createService(
 
     trolley: (retailer) => trolley.view(retailer),
     refreshPrices: (retailer) => (adapter(retailer), trolley.refreshPrices(retailer)),
-    async usuals(retailer) {
-      adapter(retailer);
-      await trolley.refreshPrices(retailer).catch((error) => console.warn(`Could not update your usuals: ${error.message}`));
-      return trolley.usuals(retailer);
-    },
+    usuals: async (retailer) => (adapter(retailer), home.usuals(retailer)),
 
     // ---- budget and diet
 
@@ -403,8 +399,11 @@ export async function createService(
       }
       if (!entries.length) throw new Error('Nothing to look for. Put one item on each line.');
 
-      const usuals = trolley.usuals(retailer);
+      // What has been bought counts for far more than what was only added here.
+      const usuals = await home.usuals(retailer).catch((error) => (console.warn(`Could not read your usuals: ${error.message}`), []));
       const usualIds = new Set(usuals.map((product) => product.id));
+      const added = trolley.added(retailer).map((entry) => entry.product).filter((product) => !usualIds.has(product.id));
+      const addedIds = new Set(added.map((product) => product.id));
       const results = await mapConcurrent(entries, 5, async (entry) => {
         try {
           return { status: 'fulfilled', value: await adapter(retailer).list({ query: entry.query, diet: dietOf(retailer) }) };
@@ -416,10 +415,10 @@ export async function createService(
       const rows = entries.map((entry, index) => {
         const found = results[index].value?.products ?? [];
         const ids = new Set(found.map((product) => product.id));
-        // Something you buy may not be on the first page of results.
+        // Something you have had before may not be on the first page of results.
         const words = entry.query.toLowerCase().split(/\s+/).map((word) => word.replace(/s$/, ''));
-        const mine = dietOf(retailer).length ? [] : usuals.filter((product) => !ids.has(product.id) && words.every((word) => product.name.toLowerCase().includes(word)));
-        const options = rankChoices(entry, [...mine, ...found], usualIds).map(({ product, usual }) => ({ product, usual, quantity: quantityFor(entry, product) }));
+        const mine = dietOf(retailer).length ? [] : [...usuals, ...added].filter((product) => !ids.has(product.id) && words.every((word) => product.name.toLowerCase().includes(word)));
+        const options = rankChoices(entry, [...mine, ...found], usualIds, { addedIds }).map(({ product, usual }) => ({ product, usual, quantity: quantityFor(entry, product) }));
         return { text: entry.text, staple: Boolean(entry.staple), failed: results[index].status === 'rejected', options };
       });
       return { title, rows };

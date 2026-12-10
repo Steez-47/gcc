@@ -15,7 +15,7 @@ const IDEAS = [
   { ask: 'Put my usual shop together', note: 'The things you always get', glyph: 'usual' },
 ];
 const LIMIT_CODE = 'subscription_sharing_usage_limit_exceeded';
-const PRIVACY = 'What you ask, your trolley, what you buy often and the products looked up are sent to OpenAI. GCC never places an order.';
+const PRIVACY = 'What you ask, your trolley and what you have added to it before, what you buy often and the products looked up are sent to OpenAI. GCC never places an order.';
 
 const bold = (line) => line.split(/\*\*(.+?)\*\*/).map((part, index) => (index % 2 ? el('b', {}, part) : part));
 

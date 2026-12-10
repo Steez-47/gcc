@@ -50,8 +50,9 @@ Turning it off again keeps the build you have until a newer release is out.
 
 ## What it does
 
-- **Home:** what needs a look today, your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, everyday essentials from the store's best sellers, deals by aisle and a button for every aisle, then a feed that carries on as you scroll: one shelf of the store after another, the popular ones first, with collections of specials in between.
+- **Home:** what needs a look today, your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, everyday essentials from the store's best sellers, picks from what you have had in your trolley, deals by aisle and a button for every aisle, then a feed that carries on as you scroll: one shelf of the store after another, the popular ones first, with collections of specials in between.
 - **Browse** the store the way you would walk it. A department opens as its aisles and an aisle as its shelves, each one a labelled row of like products with the size and price per kg or litre, so *Dried Pasta* is all pasta. A sign at the top lists what is down the aisle. Sorting applies within each shelf, not across the whole department. At New World, Specials are grouped by department too.
+- **Bought, or only added:** your usual shop, your usuals, running low and buy again come only from your store account's order history, so they stay empty until you are signed in and have bought something. Putting something in the trolley only brings it up as a suggestion, with far less weight.
 - **Lists:** a single shelf, search results and your usuals are lists, sorted by price, price per kg or litre, or protein per dollar.
 - **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley. The bin on a line removes it, with Undo.
 - **Check out** on the store's own page. GCC never places an order itself.
@@ -66,7 +67,7 @@ Turning it off again keeps the build you have until a newer release is out.
 An assistant that runs on **your own ChatGPT plan** (Go, Plus, Pro or Business), so GCC needs no API key and no server. Open **Ask GCC** beside the aisles and choose **Continue with ChatGPT**; OpenAI's sign-in page opens in your browser. The account, which model answers and your usage are under **Settings → Ask GCC** (the cog at the top of the page).
 
 - Ask things like *three cheap dinners*, *what am I about to run out of?*, *make my trolley cheaper*, or paste a recipe link.
-- It can search and browse the store you are shopping at, read product details and price history, look at what you buy often, your trolley, budget, dietary needs, bundles and price watches, and compare with the other store.
+- It can search and browse the store you are shopping at, read product details and price history, look at what you buy often and what you have added before, your trolley, budget, dietary needs, bundles and price watches, and compare with the other store.
 - It **suggests**; you press **Add** or **Swap**. It cannot change your trolley, check out or place an order.
 - It can be wrong. Check what you add, and read the label for allergies.
 
@@ -95,7 +96,7 @@ Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to sear
 - You stay signed in after closing GCC, until the store ends the session. A New World sign-in lasts half an hour at a time, so GCC renews it by loading New World's site out of sight.
 - The New World location you pick is kept, and your account trolley is moved to it. A change made on New World's own checkout page is followed.
 - GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates. If you paste a recipe link, it fetches that one page from that website.
-- **Ask GCC is the exception, and only if you sign in with ChatGPT:** what you ask, your trolley, what you buy often (including your store purchase history, when signed in to the store), saved bundles and price watches, budget, dietary needs, your store location and the products it looks up are sent to OpenAI, as the question calls for them. Your store sign-ins and name are not. Conversations are not saved on your computer. The ChatGPT sign-in is kept in `chatgpt.json` beside your other data, encrypted where your system can; signing out ends it.
+- **Ask GCC is the exception, and only if you sign in with ChatGPT:** what you ask, your trolley and what you have added to it before, what you buy often (from your store purchase history, when signed in to the store), saved bundles and price watches, budget, dietary needs, your store location and the products it looks up are sent to OpenAI, as the question calls for them. Your store sign-ins and name are not. Conversations are not saved on your computer. The ChatGPT sign-in is kept in `chatgpt.json` beside your other data, encrypted where your system can; signing out ends it.
 
 ## Known limits
 

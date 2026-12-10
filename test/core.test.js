@@ -177,7 +177,7 @@ test('signed-out trolley is saved, and moves into the account on sign-in without
   await trolley.set('woolworths', item('bread', 400), 1);
   trolley = await make(); // restart
   assert.equal((await trolley.view('woolworths')).subtotalCents, 1400);
-  assert.deepEqual(trolley.usuals('woolworths').map((p) => p.id).sort(), ['bread', 'milk']);
+  assert.deepEqual(trolley.added('woolworths').map((entry) => entry.product.id).sort(), ['bread', 'milk']);
 
   await account.setQuantity(item('milk', 500), 3); // already in the account
   account.signedIn = true;
