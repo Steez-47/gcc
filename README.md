@@ -60,7 +60,7 @@ Turning it off again keeps the build you have until a newer release is out.
 - **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
 - **Membership cards:** some prices only apply with Clubcard (New World) or an Everyday Rewards card (Woolworths). If you have no card, switch it off in **Settings → Membership cards** and GCC shows only the prices anyone pays, everywhere: shelves, specials, the trolley estimate and price history. Rewards are hidden too.
-- **Settings** (bottom left): store locations, membership cards, layout, data export and updates, with Ask GCC on its own tab.
+- **Settings** (bottom left): store locations, membership cards, layout (including the **Classic** or **Glass** look), data export and updates, with Ask GCC on its own tab.
 - **Data & export** (in Settings): download a store's product list as CSV or JSON.
 
 ### Clearance tab (experimental)
@@ -190,7 +190,7 @@ The product site is in [`website/`](website/README.md).
 
 ## Licence
 
-[MIT](LICENSE). The Archivo typeface is under the SIL Open Font License.
+[MIT](LICENSE). The Archivo and Inter typefaces are under the SIL Open Font License.
 
 ## Code layout
 
@@ -198,7 +198,7 @@ The product site is in [`website/`](website/README.md).
 | --- | --- |
 | `src/core/` | Store adapters, accounts, trolley, pricing, price history, recommendations, and the assistant (`chatgpt.js` signs in, `responses.js` calls the model, `shoptools.js` is what it can do, `assistant.js` runs it). Plain Node, no Electron. |
 | `src/main/` | Windows, store sign-in sessions and the bridge to the interface. |
-| `src/renderer/` | Interface in plain HTML, CSS and JavaScript. Typeface: Archivo (SIL OFL). |
+| `src/renderer/` | Interface in plain HTML, CSS and JavaScript. Typefaces: Archivo and Inter (SIL OFL). |
 | `docs/research.md` | How the two sites work, what has been verified, and the legal status. |
 | `docs/performance.md` | Memory, start-up and smoothness figures, what was done about them, and how to measure again (`npm run bench`). |
 | `scripts/bench/` | The benchmark: the real app in headless Electron against a stand-in New World. |

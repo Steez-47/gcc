@@ -10,6 +10,7 @@ In Nightly builds, not yet in a release.
 
 ### Added
 
+- A **Glass** look, chosen under **Settings → Layout**: lighter and rounder, with floating panels on a soft wallpaper and the Inter typeface. It draws with no blur, filters or animated layout, so it is as easy on an old laptop as Classic, which stays the default. Both can be folded the same way.
 - A **kg / ea** switch on loose food that the store also sells by the item, such as onions at New World. By the item the price is for one of average weight, and the store charges what it weighs.
 - Ask GCC, an optional assistant that runs on your own ChatGPT plan. It suggests
   things to add or swap and cannot change your trolley or check out.
