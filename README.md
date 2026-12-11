@@ -84,7 +84,9 @@ Things to know:
 - From CrackerJack you get its grocery and confectionery shelves, including the seasonal sweets. Its household, health, pet and other goods are left out.
 - All of Reduced to Clear's online shop can be searched, but only its food is in the aisles. It is placed there by what its name says, so some of it will be on the wrong shelf.
 - Each item says which shop it is from. Reduced to Clear's show their best-before date where the shop gives one, and many are **past it** (“Past BB”).
-- The trolley is kept on your computer, split by shop. GCC cannot sign in to either or fill their carts: **Open on …** takes you to the item on the shop's own site.
+- The trolley is kept on your computer, split by shop. **Check out at CrackerJack** and **Check out at Reduced to Clear** each put that shop's items in its cart, in a GCC window like a supermarket's checkout, where you can sign in or check out as a guest. You pay on their pages, once for each shop.
+- Pressing the button again makes that cart match your list, so anything else in it is taken out. What you change or buy in the window does not come back to GCC's trolley.
+- GCC tells you what a shop could not take: sold out, fewer in stock than you asked for, or only available in CrackerJack's own shops. CrackerJack sometimes asks you to prove you are a person; answer it in its window, then press the button again.
 - With no account there are no usuals or order history (**Add again** offers what you have had in this trolley) and no comparing with the supermarkets. Neither shop gives allergen or nutrition information.
 
 ### Ask GCC (optional)

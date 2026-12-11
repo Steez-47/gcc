@@ -149,6 +149,11 @@ export function createClearance({ fetchImpl, crackerjack = createCrackerJack({ f
   const fresh = async ({ diet } = {}) => (await reduced({ shops: narrowed(diet) })).filter((product) => product.inStock !== false).slice(0, NEWEST);
 
   return {
+    /**
+     * Puts one shop's part of the trolley in that shop's own cart. `fetchImpl` is
+     * the browser the shopper will see it in. Gives the page to show them.
+     */
+    fillCart: (shop, wanted, fetchImpl) => (shop === 'crackerjack' ? crackerjack.fillCart(wanted, fetchImpl) : reducedtoclear.cartLink(wanted)),
     setStore() {},
     setCard() {},
     stores: async () => [],

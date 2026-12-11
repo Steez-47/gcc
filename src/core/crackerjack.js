@@ -21,6 +21,10 @@ const SHOP_ONLINE = 83; // everything it sells, for browsing without a search
 export const PRICE_DROP = 619;
 export const PAGE_SIZE = 24;
 
+/** Their bot protection sends a page with this title where an answer should be. */
+const CHECKING = /<title>\s*Client Challenge/i;
+const personNeeded = new Error('CrackerJack wants to check that a person is there');
+
 /** Their photos are over a megabyte unless asked for smaller. */
 const photo = (url) => `${url}?width=400&height=400&fit=bounds`;
 
@@ -174,7 +178,93 @@ export function createCrackerJack({ fetchImpl, client = createClient({ burst: 3,
     { ttlMs: 5 * 60000, max: 100 },
   );
 
+  /**
+   * Makes the cart of the browser behind `fetchImpl` hold `wanted` and nothing
+   * else, with the requests the site's own buttons send. The cart goes with that
+   * browser's cookies, so that is where the shopper has to see it. `wanted` is
+   * `{ id, name, quantity }`. `missed` names what could not be put in, `short`
+   * what there was less of than asked, and `shopsOnly` what is in the cart but
+   * can only be had from one of their shops. With `check`, the site wants proof
+   * of a person first: that is theirs to answer, in the window, and nothing here
+   * tries to get past it.
+   */
+  async function fillCart(wanted, fetchImpl) {
+    try {
+      return await fill(wanted, fetchImpl);
+    } catch (error) {
+      if (error !== personNeeded) throw error;
+      return { url: `${SITE}/checkout`, missed: [], short: [], shopsOnly: [], check: true };
+    }
+  }
+
+  async function fill(wanted, fetchImpl) {
+    const cart = createClient({ fetchImpl, userAgent: null, burst: 4, retries: 0 });
+    const send = async (action, fields) => {
+      const text = await cart.request(`${SITE}/checkout-api/${action}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8', 'x-requested-with': 'XMLHttpRequest' },
+        body: String(new URLSearchParams({ handle: 'sitepeppercheckout', pagename: 'undefined', ...fields })),
+        idempotent: false,
+        as: 'text',
+      });
+      if (CHECKING.test(text)) throw personNeeded;
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new Error('CrackerJack’s cart sent something unexpected (its site may have changed)');
+      }
+    };
+    /** What is in the cart now, leaving alone anything they have thrown in free. */
+    const inCart = async () => {
+      const answer = await send('loadcartslider');
+      if (!answer.status || !answer.data?.cartitems) throw new Error('CrackerJack’s cart could not be read (its site may have changed)');
+      return Object.values(answer.data.cartitems).filter((line) => !line.giftitem);
+    };
+
+    const missed = [];
+    const stocked = [];
+    for (const item of wanted) {
+      const product = (await pages.get(item.id.slice(3)))?.product;
+      if (product?.inStock && product.barcode) stocked.push({ ...item, barcode: String(product.barcode) });
+      else missed.push(item.name);
+    }
+    // Checked before anything is taken out of their cart.
+    if (!stocked.length) throw new Error('Nothing in your list is still for sale there');
+
+    const held = new Map();
+    for (const line of await inCart()) {
+      const barcode = String(line.barcode);
+      if (stocked.some((item) => item.barcode === barcode) && !held.has(barcode)) held.set(barcode, line);
+      else await send('removecartitem', { k: line.cartitemkey });
+    }
+    // One after another: it is one cart.
+    for (const { barcode, quantity } of stocked) {
+      const line = held.get(barcode);
+      if (!line) await send('addproducttocart', { i: barcode, q: String(quantity), e: '' });
+      else if (Number(line.quantity) !== quantity) await send('updatequantity', { k: line.cartitemkey, v: String(quantity) });
+    }
+
+    // It cuts a quantity down to its stock without saying, so look at what is there.
+    const after = await inCart();
+    const short = [];
+    const shopsOnly = [];
+    for (const { barcode, name, quantity } of stocked) {
+      const lines = after.filter((line) => String(line.barcode) === barcode);
+      const got = lines.reduce((sum, line) => sum + Number(line.quantity), 0);
+      if (!got) {
+        missed.push(name);
+        continue;
+      }
+      // Nothing for delivery: their cart sets it aside until a shop that has it is picked.
+      if (lines.every((line) => line.available === false)) shopsOnly.push(name);
+      if (got < quantity) short.push({ name, got });
+    }
+    return { url: `${SITE}/checkout`, missed, short, shopsOnly }; // its cart and checkout are one page
+  }
+
   return {
+    fillCart,
+
     /**
      * `categories` are CrackerJack's own numbers; any one of them will do. `within`
      * is one list that all of them must also be in. `page` starts at 1.

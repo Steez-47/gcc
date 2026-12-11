@@ -80,6 +80,7 @@ export function normalizeProduct(item, now = new Date()) {
     retailer: CLEARANCE,
     shop: 'reducedtoclear',
     id: `rtc:${item.handle}`,
+    variantId: variant.id, // what its cart knows this by
     barcode: null, // only a product's own record has it
     name: titleCase(item.title),
     brand: '',
@@ -141,6 +142,24 @@ export function createReducedToClear({ fetchImpl, client = createClient({ burst:
   return {
     /** Everything that matches, newest first. */
     list: async ({ query = '' } = {}) => search(await catalogue.get(), query),
+
+    /**
+     * A link that fills the cart of whichever browser opens it, replacing what was
+     * there. `wanted` is `{ id, name, quantity }`; `missed` names what is no longer
+     * for sale, which the link would otherwise put in the cart all the same.
+     */
+    async cartLink(wanted) {
+      const listed = new Map((await catalogue.get()).map((product) => [product.id, product]));
+      const stocked = [];
+      const missed = [];
+      for (const { id, name, quantity } of wanted) {
+        const product = listed.get(id);
+        if (product && product.inStock !== false) stocked.push(`${product.variantId}:${quantity}`);
+        else missed.push(name);
+      }
+      if (!stocked.length) throw new Error('Nothing in your list is still for sale there');
+      return { url: `${SITE}/cart/${stocked.join(',')}?storefront=true`, missed, short: [], shopsOnly: [] };
+    },
 
     /** The product page, or null when it is no longer listed. */
     async detail(handle) {

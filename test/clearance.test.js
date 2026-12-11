@@ -340,3 +340,101 @@ test('clearance photos are asked for at the size they are shown', () => {
   assert.equal(photoFor('https://www.crackerjack.co.nz/content/products/a.jpg?width=400&height=400&fit=bounds', 172), 'https://www.crackerjack.co.nz/content/products/a.jpg?width=200&height=200&fit=bounds');
   assert.equal(photoFor('https://cdn.shopify.com/s/files/1/a.jpg?v=2&width=400', 48), 'https://cdn.shopify.com/s/files/1/a.jpg?v=2&width=100');
 });
+
+/** CrackerJack's cart as its site keeps it: one per browser, quantities cut to its stock. */
+function crackerCart(stock, lines = [], notOnline = []) {
+  const did = [];
+  let key = 1;
+  const reply = (body) => ({ ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify(body) });
+  const fetchImpl = async (url, options) => {
+    const action = new URL(url).pathname.replace('/checkout-api/', '');
+    const asked = Object.fromEntries(new URLSearchParams(options.body));
+    if (action !== 'loadcartslider') did.push([action, asked.i ?? asked.k, asked.q ?? asked.v].filter(Boolean).join(' '));
+    const found = () => lines.find((line) => String(line.cartitemkey) === asked.k);
+    if (action === 'addproducttocart') lines.push({ cartitemkey: 100 + key++, barcode: Number(asked.i), quantity: Math.min(Number(asked.q), stock[asked.i]) });
+    if (action === 'updatequantity') found().quantity = Math.min(Number(asked.v), stock[found().barcode]);
+    if (action === 'removecartitem') lines.splice(lines.indexOf(found()), 1);
+    return reply({ http: 200, status: true, data: { cartitems: Object.fromEntries(lines.map((line) => [line.cartitemkey, { ...line, available: !notOnline.includes(line.barcode) }])) } });
+  };
+  return { fetchImpl, lines, did };
+}
+
+/** The product pages those items have, by address. */
+const productPages = (items) => client(web((url) => {
+  const item = items[url.pathname.slice(1)];
+  return item && `<script>window.product = ${JSON.stringify(entry(url.pathname.slice(1), item))};\n</script>`;
+}));
+
+const wantedFrom = (names, quantities) => names.map((name, index) => ({ id: `cj:${name}`, name, quantity: quantities[index] }));
+
+test('CrackerJack’s cart is made to match the list, however often the button is pressed', async () => {
+  const shop = createCrackerJack({ client: productPages({ keep: { barcode: '111' }, more: { barcode: '222' }, few: { barcode: '333' }, sold: { barcode: '444', availablestorestock: 0 } }) });
+  const theirs = crackerCart({ 111: 50, 222: 50, 333: 2, 999: 50 }, [
+    { cartitemkey: 7, barcode: 222, quantity: 1 },
+    { cartitemkey: 8, barcode: 999, quantity: 1 }, // no longer on the list
+    { cartitemkey: 9, barcode: 555, quantity: 1, giftitem: true },
+  ]);
+  const wanted = wantedFrom(['keep', 'more', 'few', 'sold', 'gone'], [2, 3, 5, 1, 1]);
+
+  const first = await shop.fillCart(wanted, theirs.fetchImpl);
+  assert.equal(first.url, 'https://www.crackerjack.co.nz/checkout');
+  assert.deepEqual(first.missed, ['sold', 'gone']);
+  assert.deepEqual(first.short, [{ name: 'few', got: 2 }]);
+  assert.deepEqual(theirs.did, ['removecartitem 8', 'addproducttocart 111 2', 'updatequantity 7 3', 'addproducttocart 333 5']);
+
+  theirs.did.length = 0;
+  await shop.fillCart(wantedFrom(['keep', 'more'], [2, 3]), theirs.fetchImpl);
+  assert.deepEqual(theirs.did, ['removecartitem 102']);
+  assert.deepEqual(theirs.lines.map((line) => [line.barcode, line.quantity]), [[222, 3], [555, 1], [111, 2]]);
+
+  // Sold in their shops only, it goes in the cart but they are told.
+  const inShops = await shop.fillCart(wantedFrom(['keep'], [2]), crackerCart({ 111: 50 }, [], [111]).fetchImpl);
+  assert.deepEqual([inShops.shopsOnly, inShops.missed], [['keep'], []]);
+
+  // With nothing left to buy, their cart is not touched.
+  theirs.did.length = 0;
+  await assert.rejects(shop.fillCart(wantedFrom(['gone'], [1]), theirs.fetchImpl), /still for sale/);
+  assert.deepEqual(theirs.did, []);
+});
+
+test('when CrackerJack wants a person, the shopper is sent to answer it', async () => {
+  const shop = createCrackerJack({ client: productPages({ keep: { barcode: '111' } }) });
+  const page = '<!doctype html><html><head><title>Client Challenge</title></head></html>';
+  let asked = 0;
+  const challenged = async () => (asked++, { ok: true, status: 200, headers: new Headers(), text: async () => page });
+  const result = await shop.fillCart(wantedFrom(['keep'], [1]), challenged);
+  assert.deepEqual(result, { url: 'https://www.crackerjack.co.nz/checkout', missed: [], short: [], shopsOnly: [], check: true });
+  assert.equal(asked, 1); // not tried again
+
+  const changed = async () => ({ ok: true, status: 200, headers: new Headers(), text: async () => '<html>Something new</html>' });
+  await assert.rejects(shop.fillCart(wantedFrom(['keep'], [1]), changed), /unexpected/);
+});
+
+test('Reduced to Clear’s cart is filled by a link, without what has sold out', async () => {
+  const stocked = (handle, id, available = true) => shopify(handle, '2.00', { variants: [{ id, price: '2.00', available, compare_at_price: null }] });
+  const shop = createReducedToClear({ client: client(web(() => ({ products: [stocked('chips', 11), stocked('soup', 22), stocked('jam', 33, false)] }))) });
+  const wanted = ['chips', 'soup', 'jam', 'gone'].map((handle) => ({ id: `rtc:${handle}`, name: handle, quantity: handle === 'soup' ? 3 : 1 }));
+  assert.deepEqual(await shop.cartLink(wanted), { url: 'https://reducedtoclearonline.co.nz/cart/11:1,22:3?storefront=true', missed: ['jam', 'gone'], short: [], shopsOnly: [] });
+  await assert.rejects(shop.cartLink(wanted.slice(2)), /still for sale/);
+});
+
+test('each shop is sent only its own part of the trolley', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'gcc-'));
+  const sent = [];
+  const clearance = {
+    setStore() {},
+    lookup: async () => [],
+    fillCart: async (shop, wanted) => (sent.push([shop, wanted.map((item) => `${item.id}x${item.quantity}`)]), { url: 'https://example.test/cart', missed: [], short: [], shopsOnly: [] }),
+  };
+  const idle = { setStore() {} };
+  const service = await createService(dir, { adapters: { woolworths: idle, newworld: idle, clearance } });
+  await service.setClearance(true);
+  const item = (id, shop) => ({ id, retailer: 'clearance', shop, name: id, priceCents: 100, qtyMin: 1, qtyStep: 1 });
+  service.setQuantity('clearance', item('cj:a', 'crackerjack'), 2);
+  service.setQuantity('clearance', item('rtc:b', 'reducedtoclear'), 1);
+  // Not awaited above: the cart waits behind the saves.
+  await service.fillShopCart('crackerjack');
+  await service.fillShopCart('reducedtoclear');
+  assert.deepEqual(sent, [['crackerjack', ['cj:ax2']], ['reducedtoclear', ['rtc:bx1']]]);
+  await assert.rejects(service.fillShopCart('newworld'), /Unknown shop/);
+});

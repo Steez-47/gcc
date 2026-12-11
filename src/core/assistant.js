@@ -49,7 +49,7 @@ function instructions({ stores, locations, settings, today }) {
 - Reduced to Clear gives best-before dates and much of its stock is past them. Say so whenever you suggest something past its date.
 - Only CrackerJack shows specials. Reduced to Clear gives no former prices, though everything it sells is marked down, so a specials lookup lists some of its stock separately, as reduced_to_clear. Asked what is cheap or worth getting, pick from both shops.
 - Neither shop lists allergens or nutrition.
-- There is no account there, which they know: do not bring it up unless asked. The Clearance trolley is kept in GCC, and they buy each item on that shop’s own site.${filters.length ? `\n- They have chosen to see only: ${filters.join(', ')}.` : ''}`;
+- There is no account there, which they know: do not bring it up unless asked. The Clearance trolley is kept in GCC; its Check out buttons put each shop’s part in that shop’s own cart.${filters.length ? `\n- They have chosen to see only: ${filters.join(', ')}.` : ''}`;
 
   const many = several && `Using more than one store:
 - Pass \`store\` to say which one. Ask the stores in the same turn, and compare like for like by price per kg, litre or item.

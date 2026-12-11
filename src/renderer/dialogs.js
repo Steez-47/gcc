@@ -18,6 +18,13 @@ export const flagFor = (product) => {
   return product.special ? 'Special' : '';
 };
 
+/**
+ * What is flagged on a shelf. Reduced to Clear dates nearly everything, so only
+ * a date that has passed, or a use-by, is worth saying there; the product page
+ * has the rest.
+ */
+export const shelfFlag = (product) => (product.inStock !== false && product.shop === 'reducedtoclear' && product.promo?.startsWith('Best before') ? '' : flagFor(product));
+
 export const metaFor = (product) => {
   const unit = shownUnitPrice(product);
   return [product.perKg ? 'Loose' : product.size, unit && `${dollars(unit.cents)} / ${unit.per}`].filter(Boolean).join(' · ');

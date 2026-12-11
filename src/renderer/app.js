@@ -7,7 +7,7 @@ import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
 import { storeChosen } from '../core/storechoice.js';
 import { createAisle } from './aisle.js';
 import { createAssistantView } from './assistant.js';
-import { createDataDialog, createDetail, flagFor, metaFor, openPicker, showWelcome } from './dialogs.js';
+import { createDataDialog, createDetail, metaFor, openPicker, shelfFlag, showWelcome } from './dialogs.js';
 import { createHome } from './home.js';
 import { createRewards } from './rewards.js';
 import { createSettings } from './settings.js';
@@ -955,13 +955,12 @@ function fitColumns() {
 }
 
 function shelfItem(product) {
-  const flag = flagFor(product);
+  const flag = shelfFlag(product);
   const grams = state.sort === 'protein' ? state.protein.get(proteinKey(product)) : undefined;
   const protein = grams === undefined ? '' : grams === null ? 'No protein figure' : `${grams}g protein per $`;
   return el(
     'article',
     { class: `item ${product.inStock === false ? 'gone' : ''}` },
-    product.shop && el('span', { class: 'shopTag', 'data-shop': product.shop }, SHOP_NAMES[product.shop]),
     state.section?.kind === 'usuals' &&
       el('button', { type: 'button', class: 'forget', onclick: () => removeUsual(product), 'aria-label': `Remove ${product.name} from your usuals`, title: 'Not a usual? Remove it from this list' }, icon('bin')),
     el('button', { class: 'ph', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 172)),
@@ -971,6 +970,8 @@ function shelfItem(product) {
       trolley.control(product),
       el('div', { class: 'flag ell' }, flag),
       el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : ''), product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents))),
+      // Which of the two clearance shops sells it.
+      product.shop && el('small', { class: 'from' }, SHOP_NAMES[product.shop]),
       el('button', { class: 'nm', onclick: () => openDetail(product), title: product.name }, product.name),
       el('div', { class: 'meta ell', title: metaFor(product) }, protein ? [el('b', {}, protein), product.size ? ` · ${product.size}` : ''] : metaFor(product)),
     ),

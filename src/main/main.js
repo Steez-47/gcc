@@ -6,7 +6,7 @@ import { toCsv } from '../core/catalogue.js';
 import { bestRateCents } from '../core/pricing.js';
 import { createService, RETAILERS } from '../core/service.js';
 import { SHOP_NAMES } from '../core/shops.js';
-import { clearStoreSession, createAccounts, openStoreWindow } from './stores.js';
+import { clearStoreSession, createAccounts, openStoreWindow, storeFetch } from './stores.js';
 import { applyAppTuning } from './tuning.js';
 
 applyAppTuning(app);
@@ -107,6 +107,14 @@ function accountCalls(service, accounts) {
   };
   return {
     signIn,
+    /** The clearance shops' carts, in the same kind of window the supermarkets get. */
+    async shopCheckout(shop) {
+      if (!Object.hasOwn(SHOP_NAMES, shop)) throw new Error(`Unknown shop: ${shop}`);
+      const { url, ...leftOut } = await service.fillShopCart(shop, storeFetch(shop));
+      // Not waited for: nothing of GCC's changes when the window closes.
+      openStoreWindow(shop, url, { parent: window, reload: true });
+      return leftOut;
+    },
     async signOut(retailer) {
       check(retailer);
       await clearStoreSession(retailer);

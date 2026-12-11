@@ -1,6 +1,7 @@
 // Each store gets its own persistent browser session. You sign in and pay on the
 // store's own pages inside those windows; the app only reads the account and
-// trolley through the same session. Passwords never pass through app code.
+// trolley through the same session. Passwords never pass through app code. The
+// two clearance shops get the same, for their carts.
 
 import { BrowserWindow, session } from 'electron';
 import { createNewWorldAccount, createWoolworthsAccount, PAGES } from '../core/accounts.js';
@@ -24,9 +25,12 @@ function storeSession(retailer) {
   return sessions.get(retailer);
 }
 
+/** Asks as the shop's own window would, cookies and all. */
+export const storeFetch = (retailer) => (url, options) => storeSession(retailer).fetch(url, { ...options, credentials: 'include' });
+
 export function createAccounts() {
   const client = (retailer) =>
-    createClient({ userAgent: null, fetchImpl: (url, options) => storeSession(retailer).fetch(url, { ...options, credentials: 'include' }) });
+    createClient({ userAgent: null, fetchImpl: storeFetch(retailer) });
   const newWorldSignIn = createNewWorldSignIn({ cookies: storeSession('newworld').cookies, renew: renewNewWorld });
   return {
     woolworths: createWoolworthsAccount({ client: client('woolworths') }),
@@ -95,13 +99,22 @@ function guard(window, retailer) {
 const open = new Map();
 
 /**
- * Opens one of the store's own pages. Resolves when the window closes. With
- * `closeWhen`, it is checked on each store page and closes the window once true.
+ * Opens one of the store's own pages, named in `PAGES` or given as an address.
+ * Resolves when the window closes. With `closeWhen`, it is checked on each store
+ * page and closes the window once true. A window already open is brought to the
+ * front, and taken to the page again with `reload`.
  */
-export function openStoreWindow(retailer, page, { parent, closeWhen } = {}) {
+export function openStoreWindow(retailer, page, { parent, closeWhen, reload = false } = {}) {
+  const address = PAGES[retailer]?.[page] ?? page;
+  const load = (window) =>
+    window.loadURL(address).catch((error) => {
+      if (!window.isDestroyed()) console.warn(`Could not load ${retailer} ${page}: ${error.message}`);
+    });
   if (open.has(retailer)) {
-    open.get(retailer).window.focus();
-    return open.get(retailer).closed;
+    const { window, closed } = open.get(retailer);
+    if (reload) load(window);
+    window.focus();
+    return closed;
   }
   const window = new BrowserWindow({ parent, width: 1120, height: 860, autoHideMenuBar: true, title: 'Loading…', webPreferences: webPreferences(retailer) });
   guard(window, retailer);
@@ -118,9 +131,7 @@ export function openStoreWindow(retailer, page, { parent, closeWhen } = {}) {
     });
   });
   open.set(retailer, { window, closed });
-  window.loadURL(PAGES[retailer][page]).catch((error) => {
-    if (!window.isDestroyed()) console.warn(`Could not load ${retailer} ${page}: ${error.message}`);
-  });
+  load(window);
   return closed;
 }
 

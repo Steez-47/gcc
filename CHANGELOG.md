@@ -18,7 +18,7 @@ In Nightly builds, not yet in a release.
 - Clear trolley, which empties the whole trolley at once, with Undo.
 - Remove anything from Your usuals that is not a usual of yours, and put it back later.
 - Choose which stores Ask GCC may use. It uses only the one you are shopping at until you add others, with **+** beside the question box or in **Settings → Ask GCC**.
-- An experimental Clearance tab, turned on in Settings, that shops CrackerJack (food only) and Reduced to Clear as one. It has its own home page and aisles, CrackerJack's specials and multi buys, filters by shop and best-before date, shopping lists, bundles, price watches and cheaper swaps. It keeps its own trolley on your computer, with a link to each item on the shop's site. Ask GCC works there too.
+- An experimental Clearance tab, turned on in Settings, that shops CrackerJack (food only) and Reduced to Clear as one. It has its own home page and aisles, CrackerJack's specials and multi buys, filters by shop and best-before date, shopping lists, bundles, price watches and cheaper swaps. It keeps its own trolley on your computer, with a button for each shop that fills that shop's cart in a GCC window for you to check out. Ask GCC works there too.
 
 ### Changed
 

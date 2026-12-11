@@ -329,6 +329,15 @@ export async function createService(
     },
 
     clearTrolley: (retailer) => (adapter(retailer), trolley.clear(retailer)),
+    /** Fills one clearance shop's own cart with its part of the trolley. `fetchImpl` carries that shop's cookies. */
+    async fillShopCart(shop, fetchImpl) {
+      if (!Object.hasOwn(SHOP_NAMES, shop)) throw new Error(`Unknown shop: ${shop}`);
+      // Behind any change still being saved.
+      const { lines } = await trolley.exclusive(CLEARANCE, () => trolley.view(CLEARANCE));
+      const wanted = lines.filter((line) => line.product.shop === shop).map(({ product, quantity }) => ({ id: product.id, name: product.name, quantity }));
+      if (!wanted.length) throw new Error(`Nothing from ${SHOP_NAMES[shop]} is in your trolley`);
+      return clearanceShops.fillCart(shop, wanted, fetchImpl);
+    },
     trolley: (retailer) => trolley.view(retailer),
     refreshPrices: (retailer) => (adapter(retailer), trolley.refreshPrices(retailer)),
     usuals: async (retailer) => (supermarket(retailer), home.usuals(retailer)),

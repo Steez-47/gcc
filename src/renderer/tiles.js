@@ -3,7 +3,7 @@
 
 import { dealText, percentOff as off } from '../core/pricing.js';
 import { SHOP_NAMES } from '../core/shops.js';
-import { flagFor, metaFor } from './dialogs.js';
+import { metaFor, shelfFlag } from './dialogs.js';
 import { dollars, el, picture, price } from './ui.js';
 
 export const badgeFor = (product) => (product.multibuy ? dealText(product.multibuy) : off(product) ? `−${off(product)}%` : '');
@@ -18,7 +18,7 @@ export function createTiles({ trolley, openDetail }) {
    */
   function tile(product, badge = badgeFor(product), { meta = false } = {}) {
     // A multibuy badge already says the deal, so only the card is left to say.
-    const flag = product.multibuy ? (product.memberOnly ? flagFor({ ...product, multibuy: null }) : '') : product.memberOnly || product.promo ? flagFor(product) : '';
+    const flag = product.multibuy ? (product.memberOnly ? shelfFlag({ ...product, multibuy: null }) : '') : product.memberOnly || product.promo ? shelfFlag(product) : '';
     return el(
       'article',
       { class: `tile ${product.inStock === false ? 'gone' : ''}` },

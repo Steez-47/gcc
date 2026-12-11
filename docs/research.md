@@ -154,7 +154,12 @@ The rules are in `src/core/recommend.js`:
 - Best-before dates are typed into the description, day first, in a dozen shapes (`BBD: 23-01-27`, `BBD - 08-2026`, `USE BY DATE - 17-10-2027`).
 - From the same computer, with the same headers, it answered **Electron's Node** `fetch` with HTTP 429 (4 of 4 tries) and Chromium's `net.fetch` with 200 (4 of 4). The app therefore asks both clearance shops through `net.fetch`.
 
-Neither shop's cart is filled by GCC, and neither shop's terms have been read.
+GCC fills both carts, in a window with its own cookies for each shop. Neither shop's terms have been read. Tried 11 December 2026; never taken to payment.
+
+- Reduced to Clear: `/cart/{variant}:{qty},{variant}:{qty}?storefront=true` fills the cart of whichever browser opens it, **replacing** what was there. It adds sold-out variants all the same, so GCC leaves those out.
+- CrackerJack: `POST /checkout-api/{action}` with form fields `handle=sitepeppercheckout`, `pagename=undefined` and: `loadcartslider` (read), `addproducttocart` (`i` barcode, `q`, `e`), `updatequantity` (`k` line key, `v`), `removecartitem` (`k`). The cart belongs to the browser's cookies. Its cart and checkout are one page, `/checkout`; `/cart` is a 404.
+- A quantity over stock is cut down without saying. A line with `available: false` has no stock for delivery, only in some of their shops, though GCC's `inStock` counts both.
+- **Bot check:** after one fill, once its checkout page had run in the headless test window, that session's requests were answered with a page titled `Client Challenge`, then a CAPTCHA, while a new session still got data. GCC shows it to the shopper to answer and does not try to get past it. Not seen how often this happens on a real desktop.
 
 ## Matching products across stores
 

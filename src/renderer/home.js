@@ -146,15 +146,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   function usualCard(personal) {
     const have = (product) => trolley.quantity(product) > 0;
     const entries = personal.usualShop;
-    if (!entries.length && clearance()) {
-      return el(
-        'div',
-        { class: 'usual empty' },
-        el('small', { class: 'kicker' }, 'Add again'),
-        el('b', {}, 'What you add will appear here'),
-        el('p', {}, 'Things you put in your Clearance trolley are one click away next time. Stock here comes and goes.'),
-      );
-    }
+    // The clearance shops have no past orders to promise: with nothing added yet, there is no card.
+    if (!entries.length && clearance()) return null;
     if (!entries.length) {
       return el(
         'div',
@@ -494,7 +487,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (none) bands.deals.hide();
     else {
       bands.deals.title(!few ? 'Biggest drops this week' : without ? `No ${CARDS[state.retailer].name} needed` : 'This week’s specials');
-      bands.deals.note(few && without ? 'Specials open to everyone this week' : clearance() ? `At ${SHOP_NAMES.crackerjack}, the one that shows former prices` : '');
+      bands.deals.note(few && without ? 'Specials open to everyone this week' : '');
       bands.deals.fill(deals.top, (arrows) => (few ? el('div', { class: 'dealCards' }, deals.top.map(dealCard)) : spread(deals.top, arrows)));
     }
     // One or two tiles on their own look like something failed to load.
@@ -522,7 +515,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const shop = signature([personal.usualShop, personal.signedIn]);
     if (slot.dataset.shown !== shop) {
       slot.dataset.shown = shop;
-      slot.replaceChildren(usualCard(personal));
+      const card = usualCard(personal);
+      slot.hidden = !card;
+      slot.replaceChildren(...(card ? [card] : []));
     }
     highlight('low', personal.runningLow.length && { glyph: 'usual', title: `${several(personal.runningLow.length, 'regular is', 'regulars are')} running low`, detail: names(personal.runningLow.map((entry) => entry.product)) });
     highlight('yours', personal.onSpecial.length && { glyph: 'special', title: `${several(personal.onSpecial.length, 'thing you buy is', 'things you buy are')} cheaper this week`, detail: `Save up to ${dollars(personal.onSpecial.reduce((sum, product) => sum + saving(product), 0))}` });

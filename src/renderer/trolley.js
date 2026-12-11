@@ -22,6 +22,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   const busy = { woolworths: null, newworld: null, [CLEARANCE]: null };
   // Keyed by `${retailer}:${id}` for O(1) control updates instead of scanning every product on screen.
   const controls = new Map();
+  const filling = new Set(); // clearance shops whose cart is being filled
+  const reports = new Map(); // and what each could not take, until the trolley changes
   let justAdded = null; // the product whose stepper should spring into view
   let panel = null;
   let panelScheduled = false;
@@ -88,6 +90,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const retailer = product.retailer;
     const key = keyOf(product);
     const view = views[retailer];
+    if (retailer === CLEARANCE) reports.delete(product.shop);
     const ticket = ++latest[retailer];
     pending[retailer]++;
     if (view) {
@@ -215,6 +218,28 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   const checkout = (retailer) => run(retailer, 'Checkout is open in its own window…', 'checkout');
   const refresh = (retailer, options) => run(retailer, 'Checking your account…', 'refreshTrolley', options);
 
+  /** Fills one clearance shop's cart and shows it, in a window like a supermarket's checkout. */
+  async function checkoutAt(shop) {
+    filling.add(shop);
+    reports.delete(shop);
+    renderPanel();
+    try {
+      const { missed, short, shopsOnly, check } = await call('shopCheckout', shop);
+      const said = [
+        missed.length && `Not added: ${missed.join(', ')}.`,
+        ...short.map(({ name, got }) => `Only ${got} of ${name} added.`),
+        shopsOnly.length && `Not for delivery, only in their shops: ${shopsOnly.join(', ')}.`,
+      ].filter(Boolean);
+      // Kept by the button: the cart's window is over the top of this one.
+      if (check) reports.set(shop, `${SHOP_NAMES[shop]} wants to check you’re a person. Do that in its window, then press its button again.`);
+      else if (said.length) reports.set(shop, `${SHOP_NAMES[shop]}: ${said.join(' ')}`);
+    } catch (error) {
+      toast(`${SHOP_NAMES[shop]}: ${error.message}`);
+    }
+    filling.delete(shop);
+    renderPanel();
+  }
+
   /** Everything out at once, with Undo rather than a question first. */
   async function clear(retailer) {
     const view = await run(retailer, 'Clearing your trolley…', 'clearTrolley');
@@ -241,6 +266,10 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       save: el('div', { class: 'save' }),
       extra: el('div'),
       go: el('button', { class: 'go' }),
+      // Each clearance shop has a cart and checkout of its own.
+      // What a cart could not take, said beside the buttons so it cannot scroll away.
+      report: el('p', { class: 'warn', role: 'status', hidden: true }),
+      carts: Object.entries(SHOP_NAMES).map(([shop, name]) => ({ shop, name, button: el('button', { type: 'button', class: 'go cart', hidden: true, onclick: () => checkoutAt(shop) }) })),
       budget: budgetMeter(),
       // The Clearance trolley is two shops' worth, so each has its own list.
       shops: Object.entries(SHOP_NAMES).map(([shop, name]) => {
@@ -269,7 +298,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       open.status,
       el('div', { class: 'lines' }, open.rows, open.shops.map((group) => group.node), open.notes),
       open.tools,
-      el('div', { class: 'sum' }, el('div', { class: 'r' }, el('span', { class: 'sumLeft' }, open.label, open.compare), open.total), open.save, open.budget.node, open.extra, open.go),
+      el('div', { class: 'sum' }, el('div', { class: 'r' }, el('span', { class: 'sumLeft' }, open.label, open.compare), open.total), open.save, open.budget.node, open.extra, open.go, open.report, open.carts.map((cart) => cart.button)),
     );
     folded.layer = el(
       'div',
@@ -348,12 +377,9 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     let nudge = null;
     const hint = el('button', { class: 'nudge', hidden: true, onclick: () => setQuantity(row.product, quantityOf(row.product) + nudge.need) });
     const old = el('small', { class: 'stale', hidden: true }, 'Price may be out of date');
-    // Clearance stock is bought on the shop's own site, and can sell out for good.
+    // Clearance stock can sell out for good.
     const shop = line.product.shop;
     const gone = shop && el('small', { class: 'stale', hidden: true }, 'Sold out or no longer listed');
-    const visit =
-      shop &&
-      el('button', { type: 'button', class: 'link visit', onclick: () => call('openShopPage', row.product.url).catch((error) => toast(error.message)) }, `Open on ${SHOP_NAMES[shop]} ↗`);
     const remove = el('button', {
       type: 'button',
       class: 'bin',
@@ -373,7 +399,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       },
     }, icon('bin'));
     const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) }, image);
-    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, el('span', { class: 'lnTools' }, steps, remove), old, gone, hint, visit), total);
+    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, el('span', { class: 'lnTools' }, steps, remove), old, gone, hint), total);
     row.update = (next) => {
       nudge = next.nudge;
       hint.hidden = !nudge;
@@ -428,15 +454,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     setText(open.title, `Trolley (${count})`);
     open.clear.hidden = !lines.length;
     open.clear.disabled = Boolean(busy[retailer]);
-    setText(
-      open.status,
+    // The clearance shops have no account for the trolley to be in or out of.
+    const status =
       busy[retailer] ??
-        (signedIn
-          ? `In your ${NAMES[retailer]} account${view.account.name ? `, ${view.account.name}` : ''}`
-          : clearance
-            ? 'Saved on this computer. Buy these on each shop’s own site.'
-            : 'Saved on this computer. Sign in when you are ready to check out.'),
-    );
+      (signedIn ? `In your ${NAMES[retailer]} account${view.account.name ? `, ${view.account.name}` : ''}` : clearance ? '' : 'Saved on this computer. Sign in when you are ready to check out.');
+    setText(open.status, status);
+    open.status.hidden = !status;
     open.status.className = `status ${busy[retailer] ? 'busy' : signedIn ? 'in' : ''}`;
 
     const nudges = new Map(multibuyNudges(lines).map((nudge) => [nudge.productId, nudge]));
@@ -455,7 +478,6 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       view?.unavailable.length && ['warn', `Not available here: ${view.unavailable.join(', ')}`],
       ...(view?.problems ?? []).map((problem) => ['warn', problem]),
       elsewhere && ['warn', `Your account trolley is priced for ${view.store.name}. Change that at checkout.`],
-      clearance && lines.length && ['empty', 'GCC can’t fill these shops’ carts. Open each item to add it on their site.'],
     ].filter(Boolean);
     const noteKey = JSON.stringify(notes);
     if (open.notes.dataset.key !== noteKey) {
@@ -481,8 +503,16 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       open.extra.replaceChildren(...(perks ? [perks] : []));
     }
 
-    // No account or checkout of its own: each item links to its shop.
+    const report = clearance ? [...reports.values()].join(' ') : '';
+    setText(open.report, report);
+    open.report.hidden = !report;
+    // The Clearance tab has a button for each shop instead.
     open.go.hidden = clearance;
+    for (const { shop, name, button } of open.carts) {
+      button.hidden = !clearance || !lines.some((line) => line.product.shop === shop);
+      button.disabled = filling.has(shop);
+      setText(button, filling.has(shop) ? `Filling your ${name} cart…` : `Check out at ${name}`);
+    }
     // Saving does not dim the button: checkout waits its turn behind the save.
     open.go.disabled = Boolean(busy[retailer]) || (signedIn && !lines.length);
     setText(open.go, signedIn ? 'Check out' : lines.length ? 'Sign in & check out' : 'Sign in');
