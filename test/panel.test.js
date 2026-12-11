@@ -9,7 +9,7 @@ const mine = { ...theirs, retailer: 'woolworths', id: 'w1', priceCents: 640 };
 
 const page = createPage({
   detail: async () => ({ images: [], sections: [], nutrition: null, raw: {}, barcode: '9400000000000' }),
-  counterpart: async () => [{ product: theirs, sameBarcode: true, score: 1, similarity: 1 }],
+  compareProduct: async () => ({ entries: [{ product: theirs, kind: 'barcode' }] }),
   priceHistory: async () => ({ summary: null, verdict: { tone: '', text: 'No history yet' }, watch: null }),
 });
 const { createDetail } = await import('../src/renderer/dialogs.js');

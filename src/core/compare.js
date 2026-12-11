@@ -1,11 +1,9 @@
 // Setting one store's prices against the other's. The interface imports this
 // too, so it must stay free of Node.
 
-import { priceLines } from './pricing.js';
+import { priceLines, totalCents } from './pricing.js';
+import { matchKind, packOf } from './sameitem.js';
 import { shownUnitPrice } from './units.js';
-
-/** How much of two names must be shared for them to be taken as the same product. */
-const SAME_NAME = 0.6;
 
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
 
@@ -14,22 +12,53 @@ const money = (cents) => `$${(cents / 100).toFixed(2)}`;
  * else null. `entry` is one of the service's `counterpart` results.
  */
 export function sameAs(product, entry) {
-  if (entry.sameBarcode) return 'barcode';
-  if (product.perKg !== entry.product.perKg) return null;
-  // Brand, pack size and name. Loose food mostly has no brand or size to go on.
-  if (entry.score >= SAME_NAME) return 'name';
-  return product.perKg && !product.brand && !entry.product.brand && entry.similarity >= SAME_NAME ? 'name' : null;
+  const kind = 'kind' in entry ? entry.kind : entry.sameBarcode ? 'barcode' : matchKind(product, entry.product);
+  return kind === 'size' ? null : kind;
 }
 
-/**
- * The product to price `product` against, from the other store's candidates.
- * Anything merely similar is only offered as the `closest`, and never counted.
- */
-export function pickMatch(product, candidates) {
+export const available = (product) => product.inStock !== false && product.priceCents > 0 && !product.stalePrice;
+
+/** Prefer verified matches, then the cheapest listing for the quantity being bought. */
+export function pickMatch(product, candidates, quantity = 1) {
   const same = candidates.filter((entry) => sameAs(product, entry));
-  const found = same.find((entry) => entry.product.inStock !== false && entry.product.priceCents > 0);
+  const cost = (entry) => totalCents([{ product: entry.product, quantity }]);
+  const [found] = same.filter((entry) => available(entry.product)).sort((a, b) =>
+    Number(sameAs(product, b) === 'barcode') - Number(sameAs(product, a) === 'barcode') || cost(a) - cost(b));
   if (found) return { match: found.product, kind: sameAs(product, found), closest: null, outOfStock: false };
-  return { match: null, kind: null, closest: candidates[0]?.product ?? null, outOfStock: same.length > 0 };
+  return { match: null, kind: null, closest: (same[0] ?? candidates[0])?.product ?? null, outOfStock: same.some((entry) => entry.product.inStock === false) };
+}
+
+export const sourceAvailable = ({ product, costCents }) =>
+  !product.stalePrice && product.inStock !== false && (costCents ?? product.priceCents) > 0;
+
+// A different pack is never added to the totals. Prefer the best unit rate
+// for roughly the same amount, taking account of multibuys.
+function bestSize(product, quantity, here, candidates) {
+  const mine = packOf(product);
+  let best = null;
+  for (const { product: other, kind } of candidates) {
+    if (kind !== 'size' || !available(other)) continue;
+    const theirs = packOf(other);
+    const measure = mine.total && theirs.total ? 'total' : 'count';
+    const ratio = theirs[measure] / mine[measure];
+    if (!(ratio > 0)) continue;
+    const packs = Math.max(1, Math.round(quantity / ratio));
+    const cost = totalCents([{ product: other, quantity: packs }]);
+    const rate = (cost * quantity) / (packs * ratio * here);
+    if (!best || rate < best.rate) best = { product: other, packs, cost, rate };
+  }
+  return best;
+}
+
+// Shared by the trolley panel and Ask GCC.
+export function compareLine(row, store) {
+  const { product, quantity } = row;
+  if (!sourceAvailable(row)) return { product, quantity, costCents: row.costCents ?? 0, match: null, sourceUnavailable: true };
+  const candidates = row.found.filter((entry) => entry.store === store);
+  const costCents = row.costCents ?? totalCents([{ product, quantity }]);
+  const choice = pickMatch(product, candidates, quantity);
+  const otherSize = choice.match ? null : bestSize(product, quantity, costCents, candidates);
+  return { product, quantity, costCents, ...choice, otherSize };
 }
 
 /** Which of two prices is lower, in words. `here` and `there` are store names. */
@@ -40,8 +69,20 @@ export function priceGap(hereCents, thereCents, here, there) {
   return { cheaper, cents, text: `${money(cents)} cheaper at ${cheaper}` };
 }
 
-/** For things that are only alike: the price per kg (or 100g), litre or item, if both give one. */
+// A store may omit the unit price even when the pack gives enough information.
+function withUnit(product) {
+  if (product.unitPrice || !product.priceCents) return product;
+  const { total, unit, count } = packOf(product);
+  const per = { g: 'kg', ml: 'L', sheet: '100 sheets' }[unit];
+  if (!total && !count) return product;
+  const cents = total ? product.priceCents * (unit === 'sheet' ? 100 : 1000) / total : product.priceCents / count;
+  return { ...product, unitPrice: { per: per ?? 'ea', cents } };
+}
+
+/** For different sizes, compare only on a common measure. */
 export function unitGap(mine, theirs, here, there) {
+  mine = withUnit(mine);
+  theirs = withUnit(theirs);
   const [a, b] = [mine.unitPrice, theirs.unitPrice];
   if (!a || !b || a.per !== b.per) return null;
   // Per 100g only when both are shown that way.

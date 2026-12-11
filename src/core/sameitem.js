@@ -21,19 +21,29 @@ const SPELLINGS = [
   [/\bwhole[ -]?meal\b/g, 'wholemeal'],
   [/\bwhole[ -]?grain\b/g, 'wholegrain'],
   [/\bn\b/g, 'and'], // "cookies n cream"
-  // What kind of thing it is, which one store adds after the name and another leaves off.
-  [/\b(potato|corn) (chips|crisps|snacks)\b/g, ' '],
+  [/\bice[ -]?cream\b/g, 'icecream'],
+  [/\bsoft[ -]?drinks?\b/g, 'softdrink'],
+  [/\bcrisps?\b/g, 'chips'],
+  [/\bpotato chips\b/g, 'chips'],
+  [/\btoilet (rolls?|paper|tissues?)\b/g, 'toiletpaper'],
 ];
 
 /** Words that never tell one product from another. Anything not here has to be in both names. */
 const SAYS_NOTHING = new Set(`
   the and a an of with in x style flavour flavoured pack packet pk bag share confectionery lolly snack
-  company co ltd nz new zealand original classic
+  company co ltd nz new zealand
 `.trim().split(/\s+/));
 
 // Pack sizes are compared as sizes, not as words. Milligrams are left in: they
 // are the strength of a medicine, which has to match like any other word.
-const SIZES = /(\d+\s*x\s*)?\d+(\.\d+)?\s*(kg|ml|g|l|pk|pack|sheets|sheet|each|ea)\b/g;
+const SIZES = /(?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|ml|g|l|pk|pack|sheets?|each|ea)\b/g;
+
+// Use the same spelling for stripping sizes from names and measuring the pack.
+const measures = (text) => String(text ?? '').toLowerCase()
+  .replace(/×/g, 'x')
+  .replace(/(\d)\s*[- ]?\s*(kilograms?|kgs?|grams?|gms?|millilitres?|mls?|litres?|ltrs?|packs?|pks?|sheets?)\b/g,
+    (_, n, unit) => n + (unit.startsWith('k') ? 'kg' : { g: 'g', m: 'ml', l: 'l', p: 'pk', s: 'sheets' }[unit[0]]))
+  .replace(/(\d+(?:\.\d+)?)\s*(kg|ml|g|l|sheets?)\s*x\s*(\d+)\s*(?:pk|pack)?\b/g, '$3 x $1$2');
 
 const names = new WeakMap();
 
@@ -41,7 +51,7 @@ const names = new WeakMap();
 function wordsOf(product) {
   let found = names.get(product);
   if (found) return found;
-  const name = plain(product.name);
+  const name = measures(plain(product.name));
   const brand = plain(product.brand).trim();
   let text = brand && !name.includes(brand) ? `${brand} ${name}` : name;
   for (const [pattern, to] of SPELLINGS) text = text.replace(pattern, to);
@@ -57,43 +67,43 @@ function wordsOf(product) {
   return found;
 }
 
-const WEIGHT = /(\d+(?:\.\d+)?)\s*(kg|ml|g|l)\b/gi;
-const TIMES = /(\d+)\s*x\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|l)\b/i; // "8 x 17g"
-const TIMES_AFTER = /(\d+(?:\.\d+)?)\s*(kg|ml|g|l)\s*x\s*(\d+)\b/i; // "17g x 8"
-const COUNT = /\b(\d+)\s*(?:pk|pack|each|ea)\b/i;
+const WEIGHT = /(\d+(?:\.\d+)?)\s*(kg|ml|g|l|sheets?)\b/g;
+const TIMES = /(\d+)\s*x\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|l|sheets?)\b/;
+const COUNT = /\b(\d+)\s*(?:pk|pack|each|ea)\b/;
 
 /** What is in the pack: `{ total, unit, count }`, any of which may be unknown. */
 export function packOf(product) {
-  let weight = null;
-  let count = null;
-  for (const text of [String(product.size ?? ''), String(product.name ?? '')]) {
-    const times = TIMES.exec(text);
-    const after = times ? null : TIMES_AFTER.exec(text);
-    const each = times ? [times[1], times[2], times[3]] : after ? [after[3], after[1], after[2]] : null;
-    const last = each ? null : [...text.matchAll(WEIGHT)].at(-1);
-    weight ??= each ? parseSize(`${each[0]} x ${each[1]}${each[2]}`) : last ? parseSize(last[0]) : null;
-    count ??= Number(each?.[0] ?? COUNT.exec(text)?.[1]) || null;
-  }
-  return { total: weight?.total ?? null, unit: weight?.unit ?? null, count: weight || count > 1 ? count : null };
+  const texts = [measures(product.size), measures(product.name)];
+  // A separate size field can describe one can while the title says "6 x 330ml".
+  const multi = texts.map((text) => TIMES.exec(text)).find(Boolean);
+  const single = texts.map((text) => [...text.matchAll(WEIGHT)].at(-1)).find(Boolean);
+  const weight = parseSize((multi ?? single)?.[0]);
+  const count = multi ? Number(multi[1]) : texts.map((text) => Number(COUNT.exec(text)?.[1])).find((n) => n > 1);
+  return { total: weight?.total ?? null, unit: weight?.unit ?? null, count: count || null };
 }
 
-const near = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.015; // 4 x 37.3g is sold as 149g
+// Permit rounding the total of a multipack (4 x 37.3g sold as 149g), not a different pack.
+const near = (a, b) => a.total === b.total || ((a.count || b.count) && Math.abs(a.total - b.total) <= 0.5);
 
 /** 'same' or 'other' for two pack sizes, or null when it cannot be told. */
 function packs(a, b) {
   if (a.perKg) return 'same';
   const [x, y] = [packOf(a), packOf(b)];
   if (x.total && y.total) {
-    if (x.unit !== y.unit) return null;
-    return near(x.total, y.total) && !(x.count && y.count && x.count !== y.count) ? 'same' : 'other';
+    if (x.unit !== y.unit) return 'incompatible';
+    return near(x, y) && !(x.count && y.count && x.count !== y.count) ? 'same' : 'other';
   }
+  // "6pk" alone does not tell us whether the cans are 250ml or 330ml.
+  if (x.total || y.total) return null;
   if (x.count && y.count) return x.count === y.count ? 'same' : 'other';
-  // Loose fruit and the like, sold by the one: no brand, and no size on either.
-  const bare = (product, pack) => !product.brand && !pack.total && !pack.count;
-  return bare(a, x) && bare(b, y) ? 'same' : null;
+  const each = (product, pack) => !product.brand && !pack.total && !pack.count && /^(?:1\s*)?(?:ea|each)$/i.test(product.size?.trim());
+  return each(a, x) && each(b, y) ? 'same' : null;
 }
 
-const code = (barcode) => String(barcode ?? '').replace(/^0+/, '');
+const code = (barcode) => {
+  const digits = String(barcode ?? '').replace(/[\s-]/g, '').replace(/^0+/, '');
+  return /^\d+$/.test(digits) ? digits : '';
+};
 
 const sameWords = (a, b) => {
   const [x, y] = [wordsOf(a), wordsOf(b)];
@@ -107,8 +117,14 @@ const sameWords = (a, b) => {
 export function matchKind(a, b) {
   if (Boolean(a.perKg) !== Boolean(b.perKg)) return null;
   const pack = packs(a, b);
+  if (pack === 'incompatible') return null;
   // Two barcodes settle it, unless the sizes say a listing has it wrong.
-  if (code(a.barcode) && code(b.barcode) && pack !== 'other') return code(a.barcode) === code(b.barcode) ? 'barcode' : null;
+  const [left, right] = [code(a.barcode), code(b.barcode)];
+  if (left && right) {
+    if (left === right) return pack === 'other' ? null : 'barcode';
+    if (pack !== 'other') return null;
+  }
+  if (a.brand && b.brand && a.brand !== b.brand && !sameWords({ name: a.brand }, { name: b.brand })) return null;
   if (!sameWords(a, b)) return null;
   return pack === 'same' ? 'name' : pack === 'other' ? 'size' : null;
 }
@@ -130,9 +146,11 @@ export function worthChecking(a, b) {
 /** Searches likely to turn `product` up in another store, the narrowest first. */
 export function searchesFor(product) {
   const brand = String(product.brand ?? '').trim();
-  const name = String(product.name ?? '').replace(new RegExp(SIZES.source, 'gi'), ' ');
-  const words = name.split(/\s+/).filter((word) => /[a-z0-9]/i.test(word));
-  const own = brand && name.toLowerCase().startsWith(brand.toLowerCase()) ? name.slice(brand.length).split(/\s+/).filter((word) => /[a-z0-9]/i.test(word)) : words;
-  const queries = brand ? [`${brand} ${own.slice(0, 2).join(' ')}`, brand] : [words.slice(0, 3).join(' '), words.slice(0, 2).join(' ')];
-  return [...new Set(queries.map((query) => query.trim()).filter(Boolean))];
+  const name = measures(product.name).replace(SIZES, ' ').trim();
+  const own = brand && name.startsWith(brand.toLowerCase()) ? name.slice(brand.length) : name;
+  const words = own.split(/\s+/).filter((word) => /[a-z0-9]/i.test(word) && !['and', 'the', 'of'].includes(word));
+  const first = brand ? 3 : 4;
+  const queries = [words.slice(0, first), words.slice(0, first - 2), []].map((part) => [brand, ...part].join(' ').trim());
+  if (/^\d{8,14}$/.test(product.barcode ?? '')) queries.push(String(product.barcode));
+  return [...new Set(queries.filter(Boolean))];
 }

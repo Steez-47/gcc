@@ -17,3 +17,8 @@ export function storesFor(retailer, settings = {}) {
   const added = SHOPS.filter((shop) => shop !== retailer && settings.askStores?.includes(shop) && (shop !== CLEARANCE || settings.clearance));
   return [retailer, ...added];
 }
+
+/** The other tabs available for a product or trolley comparison. Ask GCC has its own permissions. */
+export function comparisonStores(retailer, settings) {
+  return SHOPS.filter((shop) => shop !== retailer && (shop !== CLEARANCE || settings?.clearance));
+}

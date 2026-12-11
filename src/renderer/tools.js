@@ -38,7 +38,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
   };
 
   const swaps = createSwaps({ open, trolley, openDetail });
-  const compare = createCompare({ open, trolley, openDetail, storeNote });
+  const compare = createCompare({ open, trolley, openDetail, storeNote, state });
 
   // ---------------------------------------------------------------- shopping list
 

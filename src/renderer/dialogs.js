@@ -1,8 +1,8 @@
 // Product page, store picker, first-run welcome and data export.
 
-import { priceGap, sameAs, unitGap } from '../core/compare.js';
+import { available, priceGap, unitGap } from '../core/compare.js';
 import { dealText } from '../core/pricing.js';
-import { CLEARANCE } from '../core/shops.js';
+import { CLEARANCE, comparisonStores } from '../core/shops.js';
 import { inUnit, shownUnitPrice } from '../core/units.js';
 import { showHistory } from './history.js';
 import { openDialog, syncInert } from './modal.js';
@@ -47,9 +47,14 @@ function rawData(raw) {
  */
 function matchRow(product, entry, { trolley, open }) {
   const other = entry.product.retailer;
-  const same = sameAs(product, entry);
-  const [here, there] = [NAMES[product.retailer], NAMES[other]];
-  const gap = same ? priceGap(product.priceCents, entry.product.priceCents, here, there) : unitGap(product, entry.product, here, there);
+  const size = entry.kind === 'size';
+  const [here, there] = [shopName(product), shopName(entry.product)];
+  const canBuy = available(entry.product);
+  const flag = flagFor(entry.product);
+  const gap = canBuy && available(product) && (size
+    ? unitGap(product, entry.product, here, there)
+    : priceGap(product.priceCents, entry.product.priceCents, here, there));
+  const label = entry.kind === 'barcode' ? 'Same barcode' : size ? 'Different pack size' : 'Matched by name and size';
   return el(
     'div',
     { class: 'match', 'data-retailer': other },
@@ -60,13 +65,14 @@ function matchRow(product, entry, { trolley, open }) {
       el(
         'span',
         {},
-        el('small', {}, entry.sameBarcode ? 'Same barcode' : same ? 'Same brand, size and name' : 'Similar, check the size'),
+        el('small', {}, [entry.product.shop && there, label].filter(Boolean).join(' · ')),
         el('span', {}, entry.product.name),
         el('small', {}, metaFor(entry.product)),
+        flag && el('small', { class: entry.product.pastDate ? 'warn' : '' }, flag),
       ),
-      el('b', {}, dollars(entry.product.priceCents)),
+      el('b', {}, dollars(entry.product.priceCents), entry.product.perKg && '/kg'),
     ),
-    el('div', { class: 'matchFoot' }, gap ? el('strong', { class: 'gap' }, gap.text) : el('span'), trolley.control(entry.product)),
+    el('div', { class: 'matchFoot' }, gap ? el('strong', { class: 'gap' }, gap.text) : el('span'), canBuy && trolley && trolley.control(entry.product)),
   );
 }
 
@@ -74,21 +80,21 @@ function matchRow(product, entry, { trolley, open }) {
  * `storeNote` warns when the other store's prices are not from the shopper's own.
  * `viewing` is the store being shopped at, which a product need not be from.
  */
-export function createDetail({ trolley, shopAt, storeNote = () => null, viewing = () => null }) {
+export function createDetail({ trolley, shopAt, storeNote = () => null, viewing = () => null, settings = () => null }) {
   let ticket = 0;
 
   async function open(product) {
     const mine = ++ticket;
     const dialog = $('#detail');
-    // Clearance stock has no match to compare with.
     const clearance = product.retailer === CLEARANCE;
-    const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
     const gallery = el('div', { class: 'gallery' }, picture(product.image, product.name));
     const barcode = el('span', {}, product.barcode ? `Barcode ${product.barcode}` : '');
     const size = el('p', { class: 'note' });
-    // Held from the start, so the other store's price has its place while it is looked for.
-    const heading = () => [el('h3', {}, `At ${NAMES[other]}`), storeNote(other, () => open(product))];
-    const compare = !clearance && el('section', { class: 'compare' }, heading(), el('p', { class: 'note' }, 'Looking…'));
+    const comparisons = comparisonStores(product.retailer, settings()).map((other) => {
+      const results = el('div', { role: 'status' }, el('p', { class: 'note' }, 'Looking…'));
+      const section = el('section', { class: 'compare' }, el('h3', {}, `At ${NAMES[other]}`), storeNote(other, () => open(product)), results);
+      return { other, results, section };
+    });
     const history = el('section', { class: 'history' });
     const body = el('div', {}, el('p', { class: 'note' }, 'Loading details…'));
     const flag = flagFor(product);
@@ -131,7 +137,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
             size,
           ),
         ),
-        compare,
+        comparisons.map(({ section }) => section),
         el(
           'p',
           { class: 'note row' },
@@ -156,6 +162,33 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
     dialog.querySelector('.db').scrollTop = 0;
     if (history) showHistory(history, weighed);
 
+    // Start every lookup now. The service shares the source detail request for its barcode.
+    async function check({ other, results }) {
+      try {
+        const { entries, notice } = await call('compareProduct', weighed, other);
+        if (mine !== ticket) return;
+        const matches = entries.filter((entry) => entry.kind);
+        const same = matches.filter((entry) => entry.kind !== 'size' && available(entry.product));
+        const shown = (same.length ? same : matches).slice(0, 2);
+        // Keep prices visible if the trolley cannot be read. Adding would risk
+        // overwriting a quantity the shopper already has there.
+        const needsTrolley = shown.some((entry) => available(entry.product));
+        const ready = !needsTrolley || await trolley.ensure(other).then(() => true, () => false);
+        if (mine !== ticket) return;
+        const notes = [notice, !ready && `Couldn’t read your ${NAMES[other]} trolley.`].filter(Boolean);
+        const cards = shown.map((entry) => matchRow(weighed, entry, { trolley: ready && trolley, open }));
+        if (!cards.length) cards.push(el('p', { class: 'note' }, 'No matching product found.'));
+        results.replaceChildren(...notes.map((text) => el('p', { class: 'warn' }, text)), ...cards);
+      } catch (error) {
+        if (mine !== ticket) return;
+        const message = isOutage(error.message) ? `${NAMES[other]} isn’t answering right now.` : `Could not check ${NAMES[other]}: ${error.message}`;
+        results.replaceChildren(el('p', { class: 'note' }, message, ' ', el('button', { class: 'link', onclick: () => {
+          results.replaceChildren(el('p', { class: 'note' }, 'Looking…'));
+          return check({ other, results });
+        } }, 'Try again')));
+      }
+    }
+    const comparing = Promise.all(comparisons.map(check));
     let code = product.barcode;
     try {
       const detail = await call('detail', product.retailer, product.id);
@@ -188,28 +221,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
       body.replaceChildren(el('p', { class: 'warn' }, `Details unavailable: ${error.message}`));
     }
 
-    if (clearance) return;
-    try {
-      const found = await call('counterpart', weighed, code);
-      if (mine !== ticket) return;
-      const exact = found.filter((entry) => entry.sameBarcode);
-      const shown = exact.length ? exact : found.slice(0, 2);
-      if (shown.length) await trolley.ensure(other);
-      if (mine !== ticket) return;
-      compare.replaceChildren(
-        // A heading with no warning leaves an empty slot, which must not be written out.
-        ...heading().filter(Boolean),
-        ...(shown.length ? shown.map((entry) => matchRow({ ...weighed, barcode: code }, entry, { trolley, open })) : [el('p', { class: 'note' }, 'Nothing similar found.')]),
-      );
-    } catch (error) {
-      if (mine !== ticket) return;
-      compare.replaceChildren(
-        ...heading().filter(Boolean),
-        isOutage(error.message)
-          ? el('p', { class: 'note' }, `${NAMES[other]} isn’t answering right now, so prices can’t be compared.`)
-          : el('p', { class: 'warn' }, `Could not check ${NAMES[other]}: ${error.message}`),
-      );
-    }
+    await comparing;
   }
 
   return open;

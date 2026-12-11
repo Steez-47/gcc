@@ -372,3 +372,21 @@ test('the Clearance tab can ask too, and is left out everywhere while turned off
   assert.deepEqual(habits.only_added_to_trolley.map((entry) => entry.id), ['rtc:cola']);
   assert.match(habits.note, /no account/);
 });
+
+test('the assistant sends the actual paired listings and matched totals for a named product', async () => {
+  const { service } = await town();
+  await service.setAskStores(['woolworths']);
+  const model = scripted(
+    [search('c1', { store: 'newworld' })],
+    [call('c2', 'compare_stores', { store: 'newworld', product_ids: ['n1', 'n1'] })],
+    [says('Woolworths is 20 cents cheaper.')],
+  );
+  const events = [];
+  await createAssistant({ service, model }).ask('newworld', 'Compare this 500g spaghetti', { onEvent: (event) => events.push(event) });
+  const card = events.find((event) => event.type === 'comparison');
+  assert.deepEqual([card.store, card.checked, card.hereCents, card.thereCents], ['woolworths', 1, 200, 180]);
+  assert.deepEqual(card.compared.map(({ product, match, kind }) => [product.id, match.id, kind]), [['n1', 'w1', 'name']]);
+  const result = outputs(model.requests[2]).at(-1);
+  assert.deepEqual(result.totals_by_store, [{ store: 'Woolworths', matched: 1, here: '$2.00', there: '$1.80' }]);
+  assert.equal(result.would_save, '$0.20');
+});

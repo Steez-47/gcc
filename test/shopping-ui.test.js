@@ -100,13 +100,13 @@ test('the empty trolley keeps budgeting available and only shows checkout and to
   assert.ok(!empty.hidden && checkout.hidden && tools.hidden && subtotal.hidden);
 });
 
-test('clearance has checkout for the relevant shop and no supermarket comparison', () => {
+test('clearance has checkout for the relevant shop and can compare with supermarkets', () => {
   const state = { retailer: 'clearance', settings: {} };
   const trolley = createTrolleyPanel({ state });
   const product = { retailer: 'clearance', shop: 'crackerjack', id: 'tea', name: 'Tea', priceCents: 200 };
   trolley.show({ retailer: 'clearance', lines: [{ product, quantity: 1, totalCents: 200 }], account: {}, unavailable: [], subtotalCents: 200 });
   const visible = (selector) => page.findAll(selector).filter((button) => !button.hidden).map((button) => button.textContent);
-  assert.deepEqual(visible('#cart .cartTools button'), ['Swaps', 'Bundle']);
+  assert.deepEqual(visible('#cart .cartTools button'), ['Swaps', 'Compare', 'Bundle']);
   assert.deepEqual(visible('#cart .go'), ['Check out at CrackerJack']);
 });
 

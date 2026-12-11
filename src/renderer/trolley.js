@@ -4,7 +4,7 @@
 // and only the text that differs is rewritten, so photos and buttons stay still.
 
 import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
-import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
+import { CLEARANCE, comparisonStores, SHOP_NAMES } from '../core/shops.js';
 import { hasEach, inUnit, nearestQuantity, quantityIn } from '../core/units.js';
 import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, photoAt, picture, price, setText, toast } from './ui.js';
 
@@ -605,12 +605,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     setText(open.label, signedIn ? 'Subtotal' : `Estimate${card}`);
     open.label.title = signedIn ? '' : 'Worked out from the prices shown here. The store confirms the final total at checkout.';
     setPrice(open.total, total);
-    const compareLabel = `Compare with ${NAMES[retailer === 'woolworths' ? 'newworld' : 'woolworths']}`;
+    const compareLabel = `Compare with ${comparisonStores(retailer, state.settings).map((shop) => NAMES[shop]).join(' and ')}`;
     if (open.compare.title !== compareLabel) {
       open.compare.title = compareLabel;
       open.compare.setAttribute('aria-label', compareLabel);
     }
-    open.compare.hidden = clearance || !lines.length;
+    open.compare.hidden = !lines.length;
     setText(open.save, view?.savingsCents > 0 ? `You save ${dollars(view.savingsCents)}` : '');
     open.budget.update(total);
     open.tools.hidden = !lines.length;

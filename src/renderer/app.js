@@ -80,6 +80,7 @@ state.onTrolley = () => {
 const openDetail = createDetail({
   trolley,
   viewing: () => state.retailer,
+  settings: () => state.settings,
   async shopAt(retailer, product) {
     await switchRetailer(retailer);
     openDetail(product);
@@ -220,7 +221,7 @@ const chosenStoreName = (retailer) => (storeChosen(state.settings, retailer) ? s
 
 /** Said wherever a price is compared with one from a store nobody chose. */
 function defaultPricesNote(retailer, after) {
-  if (storeChosen(state.settings, retailer)) return null;
+  if (retailer === CLEARANCE || storeChosen(state.settings, retailer)) return null;
   return el(
     'p',
     { class: 'note defaultPrices' },
@@ -582,6 +583,7 @@ async function changeClearance(on) {
   // Turned off while looking at it: back to the supermarket.
   if (!on && onClearance()) await enter(state.settings.retailer);
   else renderHeader();
+  trolley.renderPanel();
   // Whether Ask GCC may be given the clearance shops goes with it.
   assistant.onSettings();
 }

@@ -57,7 +57,8 @@ Turning it off again keeps the build you have until a newer release is out.
 - **Lists:** a single shelf, search results and your usuals are lists, sorted by price, price per kg or litre, or protein per dollar.
 - **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley. The bin on a line removes it, and **Clear trolley** empties the lot, both with Undo.
 - **Check out** on the store's own page. GCC never places an order itself.
-- **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
+- **Product pages** show photos, ingredients, allergens, nutrition and prices at the other enabled stores. Open a match to check the label or add it to that store’s trolley.
+- **Compare** in the trolley checks up to 60 lines against each other enabled store. Select a store to see both totals for the items it could supply, including multibuys. Check the matched count before comparing totals, as each store may carry a different set of items. If one store is down, the others still work and you can retry that store separately.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
 - **Membership cards:** some prices only apply with Clubcard (New World) or an Everyday Rewards card (Woolworths). If you have no card, switch it off in **Settings → Shopping → Membership cards** and GCC shows only the prices anyone pays, everywhere: shelves, specials, the trolley estimate and price history. Rewards are hidden too.
 - **Settings** (bottom left): store locations, membership cards, layout (including the **Classic** or **Glass** look), data export and updates, with Ask GCC on its own tab.
@@ -87,7 +88,7 @@ Things to know:
 - The trolley is kept on your computer, split by shop. **Check out at CrackerJack** and **Check out at Reduced to Clear** each put that shop's items in its cart, in a GCC window like a supermarket's checkout, where you can sign in or check out as a guest. You pay on their pages, once for each shop.
 - Pressing the button again makes that cart match your list, so anything else in it is taken out. What you change or buy in the window does not come back to GCC's trolley.
 - GCC tells you what a shop could not take: sold out, fewer in stock than you asked for, or only available in CrackerJack's own shops. CrackerJack sometimes asks you to prove you are a person; answer it in its window, then press the button again.
-- With no account there are no usuals or order history (**Add again** offers what you have had in this trolley) and no **Compare** button or other-store price on a product (Ask GCC can still compare, once you add a store). Neither shop gives allergen or nutrition information.
+- With no account there are no usuals or order history (**Add again** offers what you have had in this trolley) and neither shop gives allergen or nutrition information. **Compare** works in both directions and respects your Clearance shop and date filters.
 
 ### Ask GCC (optional)
 
@@ -96,7 +97,7 @@ An assistant that runs on **your own ChatGPT plan** (Go, Plus, Pro or Business),
 - Ask things like *three cheap dinners*, *what am I about to run out of?*, *make my trolley cheaper*, or paste a recipe link.
 - It can search and browse the store you are shopping at, read product details and price history, and look at what you buy often and what you have added before, your trolley, budget, dietary needs, bundles and price watches.
 - **It uses only that store unless you say otherwise.** Press **+** beside the question box to add Woolworths, New World or Clearance (once its tab is on), or switch them on under **Settings → Ask GCC**. A store you add stays added until you remove it. With more than one it can search them all; suggestions are grouped by store and each **Add** goes into that store's trolley.
-- **Is it cheaper somewhere else?** With another store added (Clearance counts), it checks your trolley there for the very same products: the same barcode, or the same brand, name and pack size. The same product in another size is said to be so and compared by unit price. Something merely similar is never offered as the same thing, so expect some items to have no match.
+- **Is it cheaper somewhere else?** With another store added, ask about one product or the trolley. Open the comparison in the answer to see each pair of listings, sizes, prices and how GCC matched them. GCC checks barcodes where available and otherwise looks for the same brand, name and pack size. It reports other pack sizes separately by unit price. Only available same-size matches count toward savings or qualify for a cross-store swap.
 - It **suggests**; you press **Add** or **Swap**. It cannot change your trolley, check out or place an order.
 - It can be wrong. Check what you add, and read the label for allergies.
 

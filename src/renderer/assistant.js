@@ -6,6 +6,7 @@
 import { totalCents } from '../core/pricing.js';
 import { CLEARANCE, SHOP_NAMES, SHOPS, storesFor } from '../core/shops.js';
 import { createActivity, enter } from './activity.js';
+import { comparedCard } from './compare.js';
 import { metaFor } from './dialogs.js';
 import { openDialog } from './modal.js';
 import { $, NAMES, amount, call, dollars, el, icon, picture, setText, toast } from './ui.js';
@@ -384,6 +385,16 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
     if (added) enter(row.button, 0, 'scale(1.3)');
   }
 
+  // Show the actual paired listings returned by the tool, even if the model only summarises them.
+  function comparisonCard({ store, compared, hereCents, thereCents, checked, notice }) {
+    const here = NAMES[compared[0].product.retailer];
+    return el('details', { class: 'aiComparison', open: compared.length <= 3 },
+      el('summary', {}, `${here} ${dollars(hereCents)} · ${NAMES[store]} ${dollars(thereCents)} · ${compared.length} of ${checked} matched`),
+      notice && el('p', { class: 'warn' }, notice),
+      compared.map((row) => comparedCard(row, openDetail)),
+    );
+  }
+
   function suggestionCard({ title, items, retailer }) {
     const all = el('button', { class: 'solid wide', onclick: () => items.forEach(take) });
     const mine = items.map((item, index) => {
@@ -513,11 +524,11 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
       turn.work.found(event);
     } else if (event.type === 'done') {
       turn.work.done(event);
-    } else if (event.type === 'suggestion') {
+    } else if (event.type === 'suggestion' || event.type === 'comparison') {
       turn.text?.classList.remove('live');
       turn.text = null;
       turn.work.settle();
-      turn.answer.append(suggestionCard(event));
+      turn.answer.append(event.type === 'comparison' ? comparisonCard(event) : suggestionCard(event));
     }
     if (following) toEnd();
   }
