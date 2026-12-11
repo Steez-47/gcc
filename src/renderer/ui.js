@@ -41,6 +41,9 @@ export function el(tag, props, ...children) {
 }
 
 const ICONS = {
+  pin: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0zM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  swap: 'M3 7h17l-4-4M21 17H4l4 4',
+  compare: 'M4 20V10h6v10zM14 20V4h6v16z',
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
   spark: 'M11 3c1 5 3 7 8 8-5 1-7 3-8 8-1-5-3-7-8-8 5-1 7-3 8-8zM19 3v4M17 5h4',
   usual: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',

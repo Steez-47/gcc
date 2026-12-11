@@ -32,7 +32,7 @@ namespaces, such as recent Ubuntu, the Linux builds may refuse to start.
 ### Updates
 
 GCC looks at GitHub for a newer release shortly after starting and every few
-hours. **Settings → Check for updates** looks straight away.
+hours. **Settings → Data & updates → Check for updates** looks straight away.
 
 - **Windows installer and AppImage:** the update downloads in the background and
   installs when you quit, or straight away with **Restart to update**. An AppImage
@@ -43,7 +43,7 @@ Version 1.0.0 has no updater, so move from it to a later version by hand.
 
 ### Nightly builds
 
-Turn on **Settings → Try new versions early (Nightly)** (1.2.1 or later) to get changes before they
+Turn on **Settings → Data & updates → Try new versions early (Nightly)** (1.2.1 or later) to get changes before they
 are released. Every change pushed to `main` is built by the
 [Nightly workflow](.github/workflows/nightly.yml) and published as a GitHub
 *pre-release*, which GCC ignores unless Nightly is on. The last five are kept.
@@ -51,7 +51,7 @@ Turning it off again keeps the build you have until a newer release is out.
 
 ## What it does
 
-- **Home:** what needs a look today, your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, everyday essentials from the store's best sellers, picks from what you have had in your trolley, deals by aisle and a button for every aisle, then a feed that carries on as you scroll: one shelf of the store after another, the popular ones first, with collections of specials in between.
+- **Home:** what needs a look today, your usual shop in one click, things you are about to run out of, the week's biggest price drops, things you buy that are on special, ideas that go with your trolley, everyday essentials from the store's best sellers, picks from what you have had in your trolley, deals by aisle and, when the sidebar is folded, a button for every aisle, then a feed that carries on as you scroll: one shelf of the store after another, the popular ones first, with collections of specials in between.
 - **Browse** the store the way you would walk it. A department opens as its aisles and an aisle as its shelves, each one a labelled row of like products with the size and price per kg or litre, so *Dried Pasta* is all pasta. A sign at the top lists what is down the aisle. Sorting applies within each shelf, not across the whole department. At New World, Specials are grouped by department too.
 - **Bought, or only added:** your usual shop, your usuals, running low and buy again come only from your store account's order history, so they stay empty until you are signed in and have bought something. Putting something in the trolley only brings it up as a suggestion, with far less weight. The bin on an item in **Your usuals** takes it off, there and wherever else GCC calls it yours, and you can put it back from the bottom of that page. Your store's order history is not changed.
 - **Lists:** a single shelf, search results and your usuals are lists, sorted by price, price per kg or litre, or protein per dollar.
@@ -59,13 +59,13 @@ Turning it off again keeps the build you have until a newer release is out.
 - **Check out** on the store's own page. GCC never places an order itself.
 - **Product pages:** photos, ingredients, allergens, nutrition and the same product at the other store.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
-- **Membership cards:** some prices only apply with Clubcard (New World) or an Everyday Rewards card (Woolworths). If you have no card, switch it off in **Settings → Membership cards** and GCC shows only the prices anyone pays, everywhere: shelves, specials, the trolley estimate and price history. Rewards are hidden too.
+- **Membership cards:** some prices only apply with Clubcard (New World) or an Everyday Rewards card (Woolworths). If you have no card, switch it off in **Settings → Shopping → Membership cards** and GCC shows only the prices anyone pays, everywhere: shelves, specials, the trolley estimate and price history. Rewards are hidden too.
 - **Settings** (bottom left): store locations, membership cards, layout (including the **Classic** or **Glass** look), data export and updates, with Ask GCC on its own tab.
 - **Data & export** (in Settings): download a store's product list as CSV or JSON.
 
 ### Clearance tab (experimental)
 
-Turn on **Settings → Experimental → Clearance tab** for a third tab that shops
+Turn on **Settings → Shopping → Experimental → Clearance tab** for a third tab that shops
 [CrackerJack](https://www.crackerjack.co.nz) and
 [Reduced to Clear](https://reducedtoclearonline.co.nz) together, as though they
 were one shop. It is off unless you turn it on, and may break.

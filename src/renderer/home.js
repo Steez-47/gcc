@@ -12,7 +12,7 @@ import { metaFor } from './dialogs.js';
 import { createTiles } from './tiles.js';
 import { $, NAMES, aisleIcon, amount, call, departmentIcon, dollars, el, icon, isOutage, keepIn, picture, price, setText, storeDown, toast } from './ui.js';
 
-const SPREAD_FROM = 5; // fewer specials than this cannot fill the big layout
+const SPREAD_FROM = 5; // one featured offer and a row of at least four others
 const CHIPS_UP_TO = 3; // a short usual shop has room to say what is in it
 const PART_NAMES = { homeDeals: 'deals', homePersonal: 'personal', homePairs: 'pairs', homeEssentials: 'essentials', homeFresh: 'fresh' };
 
@@ -104,7 +104,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const body = el('div', { class: 'bandBody' });
     const scroll = (direction) => {
       const strip = body.querySelector('.strip');
-      strip?.scrollBy({ left: direction * strip.clientWidth * 0.85, behavior: 'smooth' });
+      strip?.scrollBy({ left: direction * strip.clientWidth * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     };
     const arrows = el(
       'div',
@@ -146,24 +146,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   function usualCard(personal) {
     const have = (product) => trolley.quantity(product) > 0;
     const entries = personal.usualShop;
-    // The clearance shops have no past orders to promise: with nothing added yet, there is no card.
-    if (!entries.length && clearance()) return null;
-    if (!entries.length) {
-      return el(
-        'div',
-        { class: 'usual empty' },
-        el('small', { class: 'kicker' }, 'Your usual shop'),
-        el('b', {}, 'What you buy will appear here'),
-        el(
-          'p',
-          {},
-          personal.signedIn
-            ? `Nothing from your past orders yet. Once you have ordered from ${NAMES[state.retailer]}, your regular items are one click away.`
-            : `Sign in to ${NAMES[state.retailer]} and the things you have ordered before are one click away.`,
-        ),
-        !personal.signedIn && el('button', { class: 'light', onclick: () => trolley.signIn(state.retailer) }, `Sign in to ${NAMES[state.retailer]}`),
-      );
-    }
+    if (!entries.length) return null;
     const title = el('b', {}, clearance() ? 'Add again' : 'Your usual shop');
     const detail = el('p');
     const add = el('button', { class: 'light' });
@@ -249,7 +232,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         el('button', { class: 'title', onclick: () => openDetail(product) }, product.name),
         el('p', {}, metaFor(product)),
         cost(product),
-        el('p', { class: 'keep' }, `You keep ${dollars(saving(product))}${deal ? ` on ${deal.qty}` : ''}${card}`),
+        el('p', { class: 'keep' }, `Save ${dollars(saving(product))}${deal ? ` on ${deal.qty}` : ''}${card}`),
         trolley.control(product),
       ),
     );
@@ -258,10 +241,10 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   const spread = (top, arrows) =>
     el(
       'div',
-      {},
-      el('div', { class: 'spread' }, headline(top[0]), el('div', { class: 'quad' }, top.slice(1, 5).map((product) => tile(product)))),
-      // The arrows only scroll the last row, so they sit with it and not up by the heading.
-      top.length > 5 && el('div', { class: 'more' }, arrows, el('div', { class: 'strip' }, top.slice(5).map((product) => tile(product)))),
+      { class: 'spread' },
+      headline(top[0]),
+      el('div', { class: 'more' }, el('button', { class: 'seeAll', onclick: () => go({ kind: 'specials' }) }, 'All specials', icon('right')), arrows),
+      el('div', { class: 'strip' }, top.slice(1).map((product) => tile(product))),
     );
 
   /** One of only a few specials: a card that holds its own without the rest. */
@@ -279,7 +262,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         el('button', { class: 'title ell', title: product.name, onclick: () => openDetail(product) }, product.name),
         el('p', { class: 'ell' }, metaFor(product)),
         cost(product),
-        el('p', { class: 'keep' }, `You keep ${dollars(saving(product))}${deal ? ` on ${deal.qty}` : ''}${card}`),
+        el('p', { class: 'keep' }, `Save ${dollars(saving(product))}${deal ? ` on ${deal.qty}` : ''}${card}`),
       ),
       trolley.control(product),
     );
@@ -376,15 +359,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const sub = el('p', { class: 'lead' });
     const cardNote = el('p', { class: 'note cardNote', hidden: true });
     const perks = el('button', { class: 'perk', hidden: true, onclick: () => rewards.open() });
-    const slot = el('div', { class: 'usualSlot' }, el('div', { class: 'usual skeleton' }));
+    const slot = el('div', { class: 'usualSlot', hidden: true });
     const aisles = el('nav', { class: 'shopAisles', 'aria-label': 'Shop by aisle', hidden: true });
-    const shortcuts = el(
-      'div',
-      { class: 'shortcuts' },
-      el('button', { onclick: openList }, icon('list'), 'Add from a list or recipe'),
-      el('button', { onclick: () => go({ kind: 'specials' }) }, icon('special'), 'All specials'),
-      !clearance() && el('button', { onclick: () => go({ kind: 'usuals' }) }, icon('usual'), 'Your usuals'),
-    );
+    const list = el('button', { class: 'fromList', onclick: openList }, icon('list'), 'Add from a list or recipe');
     const highlights = el('div', { class: 'highlights', hidden: true });
     const bands = {
       watched: band('watched', 'At your price', 'Things you asked GCC to watch'),
@@ -403,7 +380,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const tail = el('div', { class: 'feedTail' });
     nearEnd.disconnect();
     root.replaceChildren(
-      el('section', { class: 'welcomeBand' }, el('div', { class: 'greet' }, hello, sub, cardNote, perks, highlights, shortcuts), slot),
+      el('section', { class: 'welcomeBand' }, el('div', { class: 'greet' }, hello, sub, cardNote, perks, highlights), list, slot),
       bands.watched.node,
       bands.low.node,
       bands.deals.node,
@@ -419,7 +396,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       feed,
       tail,
     );
-    return { hello, sub, cardNote, perks, highlights, shortcuts, found: {}, slot, aisles, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, feedRun: 0, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
+    return { hello, sub, cardNote, perks, highlights, found: {}, slot, aisles, bands, problems, feed, tail, fed: [], cursor: 0, feeding: false, feedRun: 0, pairs: new Map(), pairRow: el('div', { class: 'strip' }) };
   }
 
   /** What is worth a look today, as one line each that jumps to the section. */
@@ -427,7 +404,6 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     page.found[key] = entry;
     const rows = ['low', 'yours', 'watched'].map((name) => [name, page.found[name]]).filter(([, found]) => found);
     page.highlights.hidden = !rows.length;
-    page.shortcuts.hidden = rows.length > 0;
     page.highlights.replaceChildren(
       ...rows.map(([name, found]) =>
         el(
@@ -518,7 +494,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
 
   function showPersonal(personal) {
     const { bands, slot, problems } = page;
-    const shop = signature([personal.usualShop, personal.signedIn]);
+    const shop = signature(personal.usualShop);
     if (slot.dataset.shown !== shop) {
       slot.dataset.shown = shop;
       const card = usualCard(personal);
@@ -581,6 +557,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
 
   const loadPersonal = () =>
     fetchPart('homePersonal', showPersonal, (error) => {
+      page.slot.hidden = true;
+      delete page.slot.dataset.shown;
       page.slot.replaceChildren();
       toast(`Your history: ${error.message}`);
     });

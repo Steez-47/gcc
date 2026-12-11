@@ -174,6 +174,8 @@ function toggleFold(key) {
   renderFrame();
   if (key === 'foldLeft') updateRail();
   else trolley.setFolded(state.foldRight);
+  // Glass and reduced motion fold instantly. Classic measures once its slide finishes.
+  if (!$('#app').getAnimations().some((animation) => animation.transitionProperty === 'grid-template-columns')) measureRows();
 }
 
 // ---------------------------------------------------------------- loading
@@ -208,9 +210,9 @@ function defaultPricesNote(retailer, after) {
   );
 }
 
-let noticePutOff = false; // "Not now", until GCC is next opened
+const dismissedNotices = new Set(); // Per store, until GCC is next opened.
 
-/** For anyone who has not said where they shop at one chain or the other. */
+/** Other-store prices carry their own notice beside the comparison. */
 function renderStoreNotice() {
   const box = $('#storeNotice');
   if (onClearance()) {
@@ -220,24 +222,21 @@ function renderStoreNotice() {
     box.replaceChildren(...(notice ? [el('p', {}, notice)] : []));
     return;
   }
-  const missing = RETAILERS.filter((retailer) => !storeChosen(state.settings, retailer));
-  box.hidden = noticePutOff || !missing.length;
+  const { retailer } = state;
+  box.hidden = dismissedNotices.has(retailer) || storeChosen(state.settings, retailer);
   if (box.hidden) return box.replaceChildren();
-  const names = missing.map((retailer) => NAMES[retailer]).join(' and ');
   box.replaceChildren(
-    el('p', {}, el('b', {}, `Choose your ${names} ${missing.length > 1 ? 'stores' : 'store'}. `), 'Until then prices are for a default area, which may not be yours.'),
-    ...missing.map((retailer) => el('button', { class: 'solid', 'data-retailer': retailer, onclick: () => chooseStore(retailer) }, `Choose ${NAMES[retailer]}`)),
-    el(
-      'button',
-      {
-        class: 'link',
-        onclick: () => {
-          noticePutOff = true;
-          renderStoreNotice();
-        },
+    icon('pin'),
+    el('p', {}, 'Showing default area prices'),
+    el('button', { class: 'link', onclick: () => chooseStore(retailer) }, 'Choose store'),
+    el('button', {
+      class: 'dismiss',
+      title: 'Dismiss until next launch',
+      onclick: () => {
+        dismissedNotices.add(retailer);
+        renderStoreNotice();
       },
-      'Not now',
-    ),
+    }, icon('close')),
   );
 }
 
@@ -593,7 +592,7 @@ function renderHeader() {
   $('#storeTabs').replaceChildren(
     ...RETAILERS.map((retailer) => {
       const active = retailer === state.retailer;
-      const label = state.stores[retailer].length ? storeLabel(retailer) : '';
+      const label = storeChosen(state.settings, retailer) ? storeLabel(retailer) : '';
       return el(
         'button',
         {
@@ -604,12 +603,13 @@ function renderHeader() {
           onclick: () => (active ? chooseStore(retailer) : switchRetailer(retailer)),
         },
         el('b', {}, NAMES[retailer]),
-        el('small', {}, el('span', { class: 'ell' }, label || (active ? 'Choose store' : 'Switch')), active && icon('down')),
+        (active || label) && el('small', {}, el('span', { class: 'ell' }, label || 'Choose store'), active && icon('down')),
       );
     }),
     ...(state.settings.clearance ? [clearanceTab()] : []),
   );
-  $('#query').placeholder = `Search ${onClearance() ? Object.values(SHOP_NAMES).join(' & ') : NAMES[state.retailer]}`;
+  $('#query').placeholder = `Search ${NAMES[state.retailer]}`;
+  $('#query').setAttribute('aria-label', onClearance() ? `Search ${Object.values(SHOP_NAMES).join(' and ')}` : $('#query').placeholder);
   renderStoreNotice();
   renderAccount();
   rewards.renderButton(state.retailer);
@@ -624,7 +624,7 @@ function renderAccount() {
   box.dataset.key = key;
   if (retailer === CLEARANCE) return box.replaceChildren();
   if (!account?.signedIn) {
-    box.replaceChildren(el('button', { onclick: () => trolley.signIn(retailer), disabled: trolley.isBusy(retailer) }, icon('user'), el('span', {}, 'Sign in')));
+    box.replaceChildren(el('button', { title: 'Sign in', onclick: () => trolley.signIn(retailer), disabled: trolley.isBusy(retailer) }, icon('user'), el('span', {}, 'Sign in')));
     return;
   }
   const menu = el(
@@ -634,7 +634,7 @@ function renderAccount() {
     el('button', { onclick: () => ((menu.hidden = true), trolley.refresh(retailer)) }, 'Reload trolley from account'),
     el('button', { onclick: () => ((menu.hidden = true), trolley.signOut(retailer)) }, 'Sign out'),
   );
-  box.replaceChildren(el('button', { class: 'in', onclick: () => (menu.hidden = !menu.hidden) }, icon('user'), el('span', { class: 'ell' }, account.name || 'Account')), menu);
+  box.replaceChildren(el('button', { class: 'in', title: account.name || 'Account', onclick: () => (menu.hidden = !menu.hidden) }, icon('user'), el('span', { class: 'ell' }, account.name || 'Account')), menu);
 }
 
 // ---------------------------------------------------------------- aisles
@@ -642,7 +642,7 @@ function renderAccount() {
 const aisleKey = (department) => `${state.retailer}:${department}`;
 
 function railButton({ label, glyph, onclick, hint, ...rest }) {
-  return el('button', { class: 'nav', onclick, title: hint ? `${label}: ${hint}` : label, ...rest }, glyph, el('span', { class: 'ell' }, label));
+  return el('button', { class: 'nav', onclick, 'aria-label': label, title: hint ? `${label}: ${hint}` : label, ...rest }, glyph, el('span', { class: 'ell' }, label));
 }
 
 /** One department: its own page, plus a drop-down of the aisles inside it. */
@@ -735,7 +735,7 @@ function buildRail() {
       // Only an icon shows, so it is lit while a diet is filtering what you see.
       state.retailer === 'newworld' && railButton({ label: dietNow().join(', ') || 'Dietary needs', class: dietNow().length ? 'nav lit' : 'nav', glyph: icon('leaf'), onclick: () => tools.diet() }),
       onClearance() && railButton({ label: dietNow().join(', ') || 'Filters', class: dietNow().length ? 'nav lit' : 'nav', glyph: icon('filter'), onclick: () => tools.filters() }),
-      railButton({ label: 'Settings', glyph: icon('settings'), onclick: openSettings }),
+      railButton({ label: 'Settings', 'data-kind': 'settings', glyph: icon('settings'), onclick: openSettings }),
       foldButton,
     ),
   );
@@ -766,10 +766,14 @@ function updateRail() {
     entry.block.classList.toggle('here', here);
     entry.block.classList.toggle('open', open);
     entry.nav.classList.toggle('on', here && !section.aisle);
-    entry.drop?.setAttribute('aria-expanded', String(open));
+    if (entry.drop) {
+      entry.drop.inert = state.foldLeft;
+      entry.drop.setAttribute('aria-expanded', String(open && !state.foldLeft));
+    }
     entry.sub.inert = !open || state.foldLeft;
     for (const button of entry.aisleButtons) button.classList.toggle('on', here && section.aisle === button.dataset.aisle);
   }
+  railCache.foldButton.setAttribute('aria-label', state.foldLeft ? 'Show aisles' : 'Fold aisles');
   railCache.foldButton.title = state.foldLeft ? 'Show aisles' : 'Fold aisles ( [ )';
 }
 
@@ -1176,14 +1180,22 @@ new IntersectionObserver(
   { root: $('#main'), rootMargin: '0px 0px 500px 0px' },
 ).observe($('#listFoot'));
 
+function measureRows() {
+  home.measure();
+  bayView.measure();
+}
+
+$('#app').addEventListener('transitionend', (event) => {
+  if (event.target === $('#app') && event.propertyName === 'grid-template-columns') measureRows();
+});
+
 let resizeFrame = 0;
 window.addEventListener('resize', () => {
   if (resizeFrame) return;
   resizeFrame = requestAnimationFrame(() => {
     resizeFrame = 0;
     fitColumns();
-    home.measure();
-    bayView.measure();
+    measureRows();
   });
 });
 // Switching look changes panel widths and padding, so the measurements are taken again.
@@ -1191,8 +1203,7 @@ window.addEventListener('lookchange', () => {
   layoutMetrics = null;
   requestAnimationFrame(() => {
     fitColumns();
-    home.measure();
-    bayView.measure();
+    measureRows();
   });
 });
 // Each bay's sticky label sits just under the page title, which takes a second line in a narrow window.

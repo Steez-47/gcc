@@ -346,14 +346,16 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   // ---- the panel: an open layer and a folded one, both always present
 
   function build() {
+    const compare = el('button', { onclick: onCompare }, icon('compare'), 'Compare');
     const open = {
       title: el('h3'),
       clear: el('button', { type: 'button', class: 'clear', onclick: () => clear(state.retailer), title: 'Remove everything from this trolley' }, 'Clear trolley'),
       status: el('p', { class: 'status' }),
+      empty: el('div', { class: 'empty' }, icon('basket'), el('b', {}, 'Your trolley is empty'), el('p', {}, 'Select + on a product to add it.')),
       rows: el('div'),
       notes: el('div'),
       label: el('span'),
-      compare: el('button', { class: 'compareStores', onclick: onCompare, title: 'What this trolley costs at the other store' }),
+      compare,
       total: el('span'),
       save: el('div', { class: 'save' }),
       extra: el('div'),
@@ -372,15 +374,13 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       tools: el(
         'div',
         { class: 'cartTools' },
-        el('button', { onclick: onSwaps, title: 'Compare each item with others on its shelf' }, 'Cheaper swaps'),
-        el('button', { onclick: onBundles, title: 'Save these to add again in one click' }, 'Save as bundle'),
+        el('button', { onclick: onSwaps, title: 'Find cheaper swaps' }, icon('swap'), 'Swaps'),
+        compare,
+        el('button', { onclick: onBundles, title: 'Save as a bundle to add again' }, icon('bundle'), 'Bundle'),
       ),
     };
-    open.go.addEventListener('click', () => {
-      const view = views[state.retailer];
-      if (view?.account.signedIn || view?.lines.length) checkout(state.retailer);
-      else signIn(state.retailer);
-    });
+    open.go.addEventListener('click', () => checkout(state.retailer));
+    open.subtotal = el('div', { class: 'r' }, open.label, open.total);
     const folded = { badge: el('em'), stack: el('div', { class: 'stack' }), total: el('div', { class: 'tot' }) };
 
     open.layer = el(
@@ -388,9 +388,18 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       { class: 'full' },
       el('div', { class: 'ch' }, open.title, open.clear, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
       open.status,
-      el('div', { class: 'lines' }, open.rows, open.shops.map((group) => group.node), open.notes),
+      el('div', { class: 'lines' }, open.empty, open.rows, open.shops.map((group) => group.node), open.notes),
       open.tools,
-      el('div', { class: 'sum' }, el('div', { class: 'r' }, el('span', { class: 'sumLeft' }, open.label, open.compare), open.total), open.save, open.budget.node, open.extra, open.go, open.report, open.carts.map((cart) => cart.button)),
+      el(
+        'div',
+        { class: 'sum' },
+        open.subtotal,
+        el('div', { class: 'summaryDetails' }, open.save, open.budget.node),
+        open.extra,
+        open.go,
+        open.report,
+        open.carts.map((cart) => cart.button),
+      ),
     );
     folded.layer = el(
       'div',
@@ -492,7 +501,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       },
     }, icon('bin'));
     const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) }, image);
-    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, el('span', { class: 'lnTools' }, steps, units, remove), old, gone, hint), total);
+    const caption = el('div', { class: 'lnCaption' }, name, total);
+    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, caption, el('span', { class: 'lnTools' }, steps, units, remove), old, gone, hint));
     row.update = (next) => {
       nudge = next.nudge;
       hint.hidden = !nudge;
@@ -546,13 +556,15 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     open.layer.inert = state.foldRight;
     folded.layer.inert = !state.foldRight;
 
-    setText(open.title, `Trolley (${count})`);
+    setText(open.title, count ? `Trolley (${count})` : 'Trolley');
+    open.empty.hidden = Boolean(lines.length || busy[retailer]);
+    open.subtotal.hidden = !lines.length;
     open.clear.hidden = !lines.length;
     open.clear.disabled = Boolean(busy[retailer]);
     // The clearance shops have no account for the trolley to be in or out of.
     const status =
       busy[retailer] ??
-      (signedIn ? `In your ${NAMES[retailer]} account${view.account.name ? `, ${view.account.name}` : ''}` : clearance ? '' : 'Saved on this computer. Sign in when you are ready to check out.');
+      (signedIn ? `In your ${NAMES[retailer]} account` : clearance || !lines.length ? '' : 'Saved on this computer');
     setText(open.status, status);
     open.status.hidden = !status;
     open.status.className = `status ${busy[retailer] ? 'busy' : signedIn ? 'in' : ''}`;
@@ -569,7 +581,6 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
     const elsewhere = signedIn && view.store && state.settings.stores[retailer] && view.store.id !== state.settings.stores[retailer];
     const notes = [
-      !lines.length && ['empty', 'Nothing here yet. Press + on any item to add it.'],
       view?.unavailable.length && ['warn', `Not available here: ${view.unavailable.join(', ')}`],
       ...(view?.problems ?? []).map((problem) => ['warn', problem]),
       elsewhere && ['warn', `Your account trolley is priced for ${view.store.name}. Change that at checkout.`],
@@ -585,7 +596,11 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     setText(open.label, signedIn ? 'Subtotal' : `Estimate${card}`);
     open.label.title = signedIn ? '' : 'Worked out from the prices shown here. The store confirms the final total at checkout.';
     setPrice(open.total, total);
-    setText(open.compare, `Compare with ${NAMES[retailer === 'woolworths' ? 'newworld' : 'woolworths']}`);
+    const compareLabel = `Compare with ${NAMES[retailer === 'woolworths' ? 'newworld' : 'woolworths']}`;
+    if (open.compare.title !== compareLabel) {
+      open.compare.title = compareLabel;
+      open.compare.setAttribute('aria-label', compareLabel);
+    }
     open.compare.hidden = clearance || !lines.length;
     setText(open.save, view?.savingsCents > 0 ? `You save ${dollars(view.savingsCents)}` : '');
     open.budget.update(total);
@@ -602,17 +617,15 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     setText(open.report, report);
     open.report.hidden = !report;
     // The Clearance tab has a button for each shop instead.
-    open.go.hidden = clearance;
+    open.go.hidden = clearance || !lines.length;
     for (const { shop, name, button } of open.carts) {
       button.hidden = !clearance || !lines.some((line) => line.product.shop === shop);
       button.disabled = filling.has(shop);
       setText(button, filling.has(shop) ? `Filling your ${name} cart…` : `Check out at ${name}`);
     }
     // Saving does not dim the button: checkout waits its turn behind the save.
-    open.go.disabled = Boolean(busy[retailer]) || (signedIn && !lines.length);
-    setText(open.go, signedIn ? 'Check out' : lines.length ? 'Sign in & check out' : 'Sign in');
-    // With nothing to buy yet, signing in is not the thing to push.
-    open.go.classList.toggle('quiet', !lines.length);
+    open.go.disabled = Boolean(busy[retailer]) || !lines.length;
+    setText(open.go, signedIn ? 'Check out' : 'Sign in & check out');
 
     setText(folded.badge, String(count));
     folded.badge.hidden = !count;

@@ -81,8 +81,8 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
 
   function storeRow(retailer) {
     const where = el('small', {});
-    const fill = () => (where.textContent = storeChosen(state.settings, retailer) ? storeLabel(retailer) || 'Choose store' : 'Not chosen yet, so prices are for a default area');
-    if (state.stores[retailer].length) fill();
+    const fill = () => (where.textContent = storeChosen(state.settings, retailer) ? storeLabel(retailer) || 'Choose store' : 'Default area prices');
+    if (!storeChosen(state.settings, retailer) || state.stores[retailer].length) fill();
     else loadStores(retailer).then(fill);
     return el(
       'div',
@@ -92,10 +92,10 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     );
   }
 
-  const cardNote = (retailer, on) =>
-    on
-      ? `Showing ${CARDS[retailer].name} prices and deals${retailer === 'woolworths' ? ', Boosts and your Rewards balance' : ''}.`
-      : 'Showing only the prices anyone pays. Deals that need the card are left out.';
+  function cardNote(retailer, on) {
+    if (!on) return 'Member-only prices and deals are hidden.';
+    return retailer === 'woolworths' ? 'Member prices, Boosts and Rewards balance' : 'Member prices and deals';
+  }
 
   /** Whether the shopper has this store's card. Off hides every price that needs one. */
   function cardRow(retailer) {
@@ -128,7 +128,7 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
         'span',
         {},
         'Clearance tab',
-        el('small', {}, `Shop ${Object.values(SHOP_NAMES).join(' and ')} as one, with specials, aisles and a trolley kept on this computer. It may break.`),
+        el('small', {}, `Shop ${Object.values(SHOP_NAMES).join(' and ')} together. Your trolley stays on this computer. This feature may stop working.`),
       ),
       el('input', {
         type: 'checkbox',
@@ -170,14 +170,16 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     return el(
       'div',
       { class: 'setting' },
-      el('span', {}, 'Look', el('small', {}, 'Classic is the black frame. Glass is soft and light, and just as easy on an old laptop.')),
+      el('span', {}, 'Look', el('small', {}, 'Classic has a dark frame. Glass uses light panels.')),
       el('div', { class: 'units lookPick', role: 'group', 'aria-label': 'Look' }, buttons),
     );
   }
 
   const TABS = [
-    ['general', 'General'],
+    ['shopping', 'Shopping'],
+    ['layout', 'Layout'],
     ['assistant', 'Ask GCC'],
+    ['app', 'Data & updates'],
   ];
 
   /** The tab buttons and their pages, with `first` showing. */
@@ -207,20 +209,25 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     return [list, body];
   }
 
-  /** `tab` is 'assistant' to open there; a click event, or nothing, opens General. */
+  /** `tab` is 'assistant' to open there; a click event, or nothing, opens Shopping. */
   return (tab) => {
-    const general = [
+    const shopping = [
       el('h3', {}, 'Your stores'),
       RETAILERS.map(storeRow),
       el('h3', {}, 'Membership cards'),
-      el('p', { class: 'note' }, 'Some prices only apply with a store’s card. Switch a card off if you do not have one, and GCC shows what anyone pays.'),
+      el('p', { class: 'note' }, 'Switch off any cards you don’t have to see the prices you’ll pay.'),
       RETAILERS.map(cardRow),
       el('h3', {}, 'Experimental'),
       clearanceRow(),
-      el('h3', {}, 'Layout'),
+    ];
+    const layout = [
+      el('h3', {}, 'Appearance'),
       lookRow(),
-      panelRow('foldLeft', 'Aisle names', 'The list of aisles beside the shelves', '['),
-      panelRow('foldRight', 'Full trolley', 'Items and total, instead of a thin strip', ']'),
+      el('h3', {}, 'Side panels'),
+      panelRow('foldLeft', 'Show aisle names', 'Expand the navigation on the left', '['),
+      panelRow('foldRight', 'Show full trolley', 'Show items and checkout on the right', ']'),
+    ];
+    const app = [
       el('h3', {}, 'Your data'),
       el('div', { class: 'setting' }, el('span', {}, 'Data & export', el('small', {}, 'Save a store’s product list as CSV or JSON')), el('button', { class: 'plain', onclick: openData }, 'Open')),
       el('h3', {}, 'Updates'),
@@ -230,7 +237,7 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     ];
     dialog.replaceChildren(
       el('div', { class: 'dh' }, el('b', {}, 'Settings'), closeButton(dialog)),
-      ...tabbed({ general, assistant: assistantPanel() }, tab === 'assistant' ? 'assistant' : 'general'),
+      ...tabbed({ shopping, layout, assistant: assistantPanel(), app }, tab === 'assistant' ? 'assistant' : 'shopping'),
     );
     openDialog(dialog);
     call('appVersion').then(
