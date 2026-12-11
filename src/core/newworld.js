@@ -57,6 +57,10 @@ export function normalizeProduct(item, { card = true } = {}) {
   }
 
   const name = [item.brand, item.name].filter(Boolean).join(' ');
+  const qtyMin = perKg ? (item.variableWeight?.minOrderQuantity || 500) / 1000 : 1;
+  const qtyStep = perKg ? (item.variableWeight?.stepSize || 100) / 1000 : 1;
+  // Loose produce marked BOTH can be ordered by the item as well.
+  const grams = perKg && item.saleType === 'BOTH' ? item.variableWeight?.averageWeight : 0;
   return {
     retailer: 'newworld',
     id: item.productId,
@@ -67,8 +71,9 @@ export function normalizeProduct(item, { card = true } = {}) {
     priceCents,
     wasCents,
     perKg,
-    qtyMin: perKg ? (item.variableWeight?.minOrderQuantity || 500) / 1000 : 1,
-    qtyStep: perKg ? (item.variableWeight?.stepSize || 100) / 1000 : 1,
+    qtyMin,
+    qtyStep,
+    each: grams > 0 ? { grams, min: qtyMin, step: qtyStep, size: item.displayName } : null,
     special: promos.length > 0,
     memberOnly: Boolean(promo?.cardDependencyFlag),
     promo: promoText,

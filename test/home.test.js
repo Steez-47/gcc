@@ -77,7 +77,7 @@ test('purchase history shapes from both stores are read', () => {
   });
   assert.deepEqual([summary.id, summary.variantKey, summary.priceCents, summary.qtyMin, summary.inStock], ['133211', '133211-KG', 399, 0.25, true]);
   assert.equal(summary.image, 'https://assets.woolworths.com.au/images/2010/133211.jpg?impolicy=a&w=400&h=400');
-  assert.deepEqual(normalizeOrderLines({ lineItems: [{ skuId: '282819-EA', quantity: 2 }, { productKey: 'none' }] }, 5), [{ id: '282819', date: 5, quantity: 2 }]);
+  assert.deepEqual(normalizeOrderLines({ lineItems: [{ skuId: '282819-EA', quantity: 2 }, { productKey: 'none' }] }, 5), [{ id: '282819', date: 5, quantity: 2, each: true }]);
   assert.equal(orderDate({ timeslot: { cutOffDate: '2026-11-01T00:00:00Z' } }), Date.UTC(2026, 10, 1));
   assert.equal(orderDate({}), null);
 });

@@ -36,6 +36,7 @@ Every request sends `x-requested-with: OnlineShopping.WebApp`.
 - Search and detail both include the barcode.
 - Server-side price sorting of searches gave inconsistent totals, so the app sorts locally instead.
 - With no store chosen the site assumes a default delivery area (Glenfield in testing).
+- Loose food also sold by the item has `supportsBothEachAndKgPricing: true`, `unit: "Kg"` and `averageWeightPerUnit` in kg. **Not tried against the site**: taken from sample responses in public repositories. Its trolley keys the two as `{sku}-KG` and `{sku}-EA`.
 
 ## New World (`https://api-prod.newworld.co.nz/v1/edge`)
 
@@ -62,6 +63,7 @@ Checked on 9 December 2026:
 - A promotion has `promoId`, `rewardValue` (the total for `threshold` items), `threshold`, `limit`, `multiProducts`, `cardDependencyFlag` and `bestPromotion`.
 - Every multibuy among 1,000 specials needed a Clubcard, and a visitor's trolley does not apply card prices. So **how multibuys are charged is unverified**: GCC assumes that products sharing a `promoId` with `multiProducts` can be mixed, and that `limit` counts items (`src/core/pricing.js`).
 - `decorateProducts` takes 100 ids at a time and returns promotions and categories.
+- Loose food also sold by the item has `saleType: "BOTH"`, with `variableWeight.averageWeight` in grams; its price is per kg. Checked on 11 December 2026 on a visitor's trolley: `sale_type: "UNITS"` is charged at that average weight (3 onions of 180 g at $3.99 a kg is $2.15), and replaces any `WEIGHT` line of the same product.
 - Nutrition is in `nutritionalInfo` on the detail endpoint (`noServesPerPack`, `nutrients[]` per 100 g/ml and per serving). Fresh meat had none.
 
 ## Accounts, trolleys and checkout

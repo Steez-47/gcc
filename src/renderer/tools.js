@@ -32,7 +32,10 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
   const peek = (product) => el('button', { class: 'thumb', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 48));
 
   /** Adds to the trolley without ever lowering what is already there. */
-  const addAtLeast = (product, quantity) => trolley.set(product, Math.max(trolley.quantity(product), quantity));
+  const addAtLeast = (product, quantity) => {
+    // The same amount counted the other way is left as it is.
+    if (trolley.quantity(product) < quantity) trolley.set(product, quantity);
+  };
 
   const swaps = createSwaps({ open, trolley, openDetail });
   const compare = createCompare({ open, trolley, openDetail, storeNote });

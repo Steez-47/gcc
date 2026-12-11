@@ -91,8 +91,9 @@ const ORDERS_READ = 8;
 
 export function normalizeOrderLines(order, date) {
   return (order?.lineItems ?? []).flatMap((line) => {
-    const id = /\d{3,}/.exec(line.skuId ?? line.productKey ?? '')?.[0];
-    return id ? [{ id, date, quantity: line.quantity }] : [];
+    const key = line.skuId ?? line.productKey ?? '';
+    const id = /\d{3,}/.exec(key)?.[0];
+    return id ? [{ id, date, quantity: line.quantity, ...(/-EA$/i.test(key) && { each: true }) }] : [];
   });
 }
 
@@ -152,6 +153,13 @@ export function personName(...candidates) {
 
 export function createWoolworthsAccount({ client }) {
   let known = null; // the name on the customer record, once read
+  let inCart = []; // the trolley's lines, as last read
+
+  const readCart = (cart) => {
+    const read = normalizeWoolworthsCart(cart);
+    inCart = read.lines;
+    return read;
+  };
 
   async function recordedName(who) {
     if (known?.who === who) return known.name;
@@ -208,13 +216,19 @@ export function createWoolworthsAccount({ client }) {
       return { signedIn: true, name: personName(recorded, profile.given_name, profile.name) };
     },
     async cart() {
-      return normalizeWoolworthsCart((await graphql('CustomerCart', WOOLWORTHS_CART_QUERY)).customerCart);
+      return readCart((await graphql('CustomerCart', WOOLWORTHS_CART_QUERY)).customerCart);
     },
     /** Sets (not adds) a quantity; 0 removes the line. */
     async setQuantity(product, quantity) {
-      const variantKey = product.variantKey ?? `${product.id}-${product.perKg ? 'KG' : 'EA'}`;
-      const data = await graphql('SetCartLineItemQuantity', WOOLWORTHS_SET_QUANTITY, { input: { cartLineItemQuantityUpdates: [{ variantKey, quantity }] } }, false);
-      return normalizeWoolworthsCart(data.setCartLineItemQuantity);
+      const weighed = Boolean(product.perKg);
+      // A key kept from the other unit would change the wrong line.
+      const kept = product.variantKey && /-KGM?$/i.test(product.variantKey) === weighed ? product.variantKey : null;
+      const variantKey = kept ?? `${product.id}-${weighed ? 'KG' : 'EA'}`;
+      // By weight and by the item are separate lines here, so the other one comes out.
+      const other = inCart.filter((line) => line.id === product.id && line.perKg !== weighed).map((line) => ({ variantKey: line.variantKey, quantity: 0 }));
+      const updates = [...other, { variantKey, quantity }];
+      const data = await graphql('SetCartLineItemQuantity', WOOLWORTHS_SET_QUANTITY, { input: { cartLineItemQuantityUpdates: updates } }, false);
+      return readCart(data.setCartLineItemQuantity);
     },
     // ---- Purchase history: Woolworths' own "buy again" list and past orders
     async history({ card = true } = {}) {
@@ -347,7 +361,11 @@ export function createNewWorldAccount({ client, signIn }) {
         );
         details.forEach((detail, index) => {
           const { date } = entries[index];
-          for (const line of detail.products ?? []) if (line.productId) purchases.push({ id: line.productId, date, quantity: line.saleType === 'WEIGHT' ? line.quantity / 1000 : line.quantity });
+          for (const line of detail.products ?? []) {
+            if (!line.productId) continue;
+            const weighed = line.saleType === 'WEIGHT';
+            purchases.push({ id: line.productId, date, quantity: weighed ? line.quantity / 1000 : line.quantity, ...(line.saleType === 'UNITS' && { each: true }) });
+          }
         });
       } catch (error) {
         errors.push(`Past orders: ${error.message}`);

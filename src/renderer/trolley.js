@@ -5,7 +5,20 @@
 
 import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
 import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
+import { hasEach, inUnit, nearestQuantity, quantityIn } from '../core/units.js';
 import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, photoAt, picture, price, setText, toast } from './ui.js';
+
+const BY_ITEM = 'boughtByItem';
+const BY_ITEM_LIMIT = 200;
+
+/** Loose things last bought by the item rather than by weight. */
+const rememberedByItem = () => {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(BY_ITEM)));
+  } catch {
+    return new Set();
+  }
+};
 
 /** What completing a multibuy would do, in a few words. */
 const nudgeText = ({ need, extraCents, deal }) => {
@@ -25,6 +38,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   const filling = new Set(); // clearance shops whose cart is being filled
   const reports = new Map(); // and what each could not take, until the trolley changes
   let justAdded = null; // the product whose stepper should spring into view
+  const byItem = rememberedByItem();
   let panel = null;
   let panelScheduled = false;
 
@@ -35,14 +49,39 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     lineMaps[retailer] = map;
   };
   const lineFor = (product) => lineMaps[product.retailer]?.get(product.id);
-  const quantityOf = (product) => lineFor(product)?.quantity ?? 0;
+  /** The number on the line, in whichever unit the line is in. */
+  const held = (product) => lineFor(product)?.quantity ?? 0;
+  /** How much is in the trolley, counted the way `product` is. */
+  const quantityOf = (product) => {
+    const line = lineFor(product);
+    return line ? quantityIn({ ...product, perKg: line.product.perKg }, line.quantity, Boolean(product.perKg)) : 0;
+  };
+  /** `product` as + would buy it: as it is in the trolley, or else as it was last bought. */
+  function chosen(product) {
+    if (!hasEach(product)) return product;
+    const line = lineFor(product);
+    return inUnit(product, line ? Boolean(line.product.perKg) : !byItem.has(keyOf(product)));
+  }
+
+  function remember(product) {
+    const key = keyOf(product);
+    byItem.delete(key);
+    if (!product.perKg) byItem.add(key);
+    try {
+      localStorage.setItem(BY_ITEM, JSON.stringify([...byItem].slice(-BY_ITEM_LIMIT)));
+    } catch {
+      // Only a convenience.
+    }
+  }
+
+  const changed = (before, after) => before?.quantity !== after?.quantity || before?.product.perKg !== after?.product.perKg;
 
   function syncControlKey(key) {
     const group = controls.get(key);
     if (!group) return;
     for (const entry of group) {
       if (!entry.holder.isConnected) group.delete(entry);
-      else fill(entry.holder, entry.product);
+      else entry.draw();
     }
     if (!group.size) controls.delete(key);
   }
@@ -65,12 +104,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     views[retailer] = view;
     rebuildIndex(retailer);
     const next = lineMaps[retailer];
-    // Only sync controls whose quantity changed (or were added/removed).
+    // Only sync controls whose quantity or unit changed (or were added/removed).
     for (const [id, line] of prev) {
-      if (next.get(id)?.quantity !== line.quantity) syncControlKey(`${retailer}:${id}`);
+      if (changed(line, next.get(id))) syncControlKey(`${retailer}:${id}`);
     }
     for (const [id, line] of next) {
-      if (prev.get(id)?.quantity !== line.quantity) syncControlKey(`${retailer}:${id}`);
+      if (changed(prev.get(id), line)) syncControlKey(`${retailer}:${id}`);
     }
     justAdded = null;
     if (view.notice) toast(view.notice);
@@ -90,6 +129,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const retailer = product.retailer;
     const key = keyOf(product);
     const view = views[retailer];
+    if (hasEach(product) && quantity) remember(product);
     if (retailer === CLEARANCE) reports.delete(product.shop);
     const ticket = ++latest[retailer];
     pending[retailer]++;
@@ -98,7 +138,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       const before = line?.totalCents ?? 0;
       const totalCents = Math.round((product.priceCents ?? 0) * quantity);
       if (!quantity) view.lines = view.lines.filter((entry) => entry !== line);
-      else if (line) Object.assign(line, { quantity, totalCents });
+      else if (line) Object.assign(line, { quantity, totalCents }, line.product.perKg !== product.perKg && { product });
       else view.lines.push({ product, quantity, totalCents });
       if (view.account.signedIn) view.subtotalCents += (quantity ? totalCents : 0) - before;
       else retotal(view);
@@ -115,8 +155,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
         views[retailer] = fresh;
         rebuildIndex(retailer);
         const next = lineMaps[retailer];
-        for (const [id, line] of prev) if (next.get(id)?.quantity !== line.quantity) syncControlKey(`${retailer}:${id}`);
-        for (const [id, line] of next) if (prev.get(id)?.quantity !== line.quantity) syncControlKey(`${retailer}:${id}`);
+        for (const [id, line] of prev) if (changed(line, next.get(id))) syncControlKey(`${retailer}:${id}`);
+        for (const [id, line] of next) if (changed(prev.get(id), line)) syncControlKey(`${retailer}:${id}`);
       }
     } catch (error) {
       toast(`${NAMES[retailer]} would not update the trolley: ${error.message}`);
@@ -130,15 +170,43 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     schedulePanel();
   }
 
-  const more = (product) => {
-    const current = quantityOf(product);
+  const more = (given) => {
+    const product = chosen(given);
+    const current = held(product);
     if (!current) justAdded = keyOf(product);
     return setQuantity(product, Number((current ? current + product.qtyStep : product.qtyMin).toFixed(3)));
   };
-  const less = (product) => {
-    const next = Number((quantityOf(product) - product.qtyStep).toFixed(3));
+  const less = (given) => {
+    const product = chosen(given);
+    const next = Number((held(product) - product.qtyStep).toFixed(3));
     return setQuantity(product, next < product.qtyMin - 0.0001 ? 0 : next);
   };
+
+  /** Changes between kilograms and items, taking what is in the trolley with it. */
+  function switchUnit(product, perKg) {
+    const was = chosen(product);
+    if (Boolean(was.perKg) === perKg) return;
+    const now = inUnit(was, perKg);
+    remember(now);
+    const line = lineFor(product);
+    if (line) setQuantity(now, nearestQuantity(now, quantityIn(was, line.quantity, perKg)));
+    else syncControlKey(keyOf(product));
+  }
+
+  /** A kg / ea switch for something sold both ways. */
+  function unitSwitch(current) {
+    const choice = (perKg, label) => el('button', { type: 'button', onclick: () => switchUnit(current(), perKg) }, label);
+    const kg = choice(true, 'kg');
+    const ea = choice(false, 'ea');
+    const node = el('span', { class: 'units', role: 'group' }, kg, ea);
+    node.refresh = (product) => {
+      kg.setAttribute('aria-pressed', String(Boolean(product.perKg)));
+      ea.setAttribute('aria-pressed', String(!product.perKg));
+      node.setAttribute('aria-label', `Buy ${product.name} by`);
+      node.title = `By weight or by the item. One is about ${product.each.grams}g, and is charged by what it weighs.`;
+    };
+    return node;
+  }
 
   /** A − quantity + pill. `current` returns the product it stands for. */
   function stepper(current) {
@@ -150,13 +218,13 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       count,
       el('button', { type: 'button', onclick: () => more(current()), 'aria-label': `Add more ${current().name}` }, '+'),
     );
-    node.refresh = () => setText(count, amount(current(), quantityOf(current())));
+    node.refresh = () => setText(count, amount(chosen(current()), held(current())));
     node.refresh();
     return node;
   }
 
   function fill(holder, product) {
-    const mode = quantityOf(product) ? 'step' : 'plus';
+    const mode = held(product) ? 'step' : 'plus';
     if (holder.dataset.mode === mode) {
       if (mode === 'step') holder.firstChild.refresh();
       return;
@@ -173,18 +241,42 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     holder.replaceChildren(node);
   }
 
-  /** An add button for `product` that keeps itself up to date. */
-  function control(product) {
-    const holder = el('div', { class: 'act' });
+  /** Draws now, and again whenever how much or how `product` is bought changes, while `holder` is on screen. */
+  function follow(product, holder, draw) {
     const key = keyOf(product);
     let group = controls.get(key);
     if (!group) {
       group = new Set();
       controls.set(key, group);
     }
-    group.add({ holder, product });
-    fill(holder, product);
+    group.add({ holder, draw });
+    draw();
     return holder;
+  }
+
+  /** An add button for `product` that keeps itself up to date. */
+  function control(product) {
+    const holder = el('div', { class: 'act' });
+    return follow(product, holder, () => fill(holder, product));
+  }
+
+  /**
+   * Fills `node` with `build(product)`, which lists what to say about its price.
+   * Loose things sold by the item too get a kg / ea switch after it.
+   */
+  function priced(product, node, build) {
+    if (!hasEach(product)) {
+      node.append(...build(product).filter(Boolean));
+      return node;
+    }
+    const words = el('span', { class: 'asUnit' });
+    const units = unitSwitch(() => product);
+    node.append(words, units);
+    return follow(product, node, () => {
+      const shown = chosen(product);
+      words.replaceChildren(...build(shown).filter(Boolean));
+      units.refresh(shown);
+    });
   }
 
   /** Drops detached controls so long browsing sessions never accumulate dead references. */
@@ -374,8 +466,9 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const name = el('div', { class: 'lnName' });
     const total = el('b');
     const steps = stepper(() => row.product);
+    const units = unitSwitch(() => row.product);
     let nudge = null;
-    const hint = el('button', { class: 'nudge', hidden: true, onclick: () => setQuantity(row.product, quantityOf(row.product) + nudge.need) });
+    const hint = el('button', { class: 'nudge', hidden: true, onclick: () => setQuantity(row.product, held(row.product) + nudge.need) });
     const old = el('small', { class: 'stale', hidden: true }, 'Price may be out of date');
     // Clearance stock can sell out for good.
     const shop = line.product.shop;
@@ -385,7 +478,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       class: 'bin',
       onclick: () => {
         const product = row.product;
-        const had = quantityOf(product);
+        const had = held(product);
         setQuantity(product, 0);
         toast(`Removed ${product.name}`, {
           label: 'Undo',
@@ -399,7 +492,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       },
     }, icon('bin'));
     const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) }, image);
-    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, el('span', { class: 'lnTools' }, steps, remove), old, gone, hint), total);
+    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, el('span', { class: 'lnTools' }, steps, units, remove), old, gone, hint), total);
     row.update = (next) => {
       nudge = next.nudge;
       hint.hidden = !nudge;
@@ -416,6 +509,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       if (photo && image.getAttribute('src') !== photo) image.src = photo;
       setText(total, dollars(next.totalCents));
       steps.refresh();
+      units.hidden = !hasEach(next.product);
+      if (!units.hidden) units.refresh(next.product);
     };
     return row;
   }
@@ -541,6 +636,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
   return {
     control,
+    priced,
     render,
     renderPanel,
     setFolded,

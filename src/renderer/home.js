@@ -227,6 +227,12 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
 
   // ---- deals: one headline, four runners-up, then a strip
 
+  const cost = (product) =>
+    trolley.priced(product, el('div', { class: 'cost' }), (shown) => [
+      price(shown.priceCents, shown.perKg ? '/kg' : shown.multibuy ? ' each' : ''),
+      shown.wasCents && el('s', {}, dollars(shown.wasCents)),
+    ]);
+
   function headline(product) {
     const deal = product.multibuy;
     const card = product.memberOnly ? ` with ${cardName(product)}` : '';
@@ -242,7 +248,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
           : el('strong', {}, `${off(product)}%`, el('small', {}, 'off')),
         el('button', { class: 'title', onclick: () => openDetail(product) }, product.name),
         el('p', {}, metaFor(product)),
-        el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : deal ? ' each' : ''), product.wasCents && el('s', {}, dollars(product.wasCents))),
+        cost(product),
         el('p', { class: 'keep' }, `You keep ${dollars(saving(product))}${deal ? ` on ${deal.qty}` : ''}${card}`),
         trolley.control(product),
       ),
@@ -272,7 +278,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         el('strong', {}, deal ? dealText(deal).replace(/\.00$/, '') : `${off(product)}% off`),
         el('button', { class: 'title ell', title: product.name, onclick: () => openDetail(product) }, product.name),
         el('p', { class: 'ell' }, metaFor(product)),
-        el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : deal ? ' each' : ''), product.wasCents && el('s', {}, dollars(product.wasCents))),
+        cost(product),
         el('p', { class: 'keep' }, `You keep ${dollars(saving(product))}${deal ? ` on ${deal.qty}` : ''}${card}`),
       ),
       trolley.control(product),

@@ -87,6 +87,7 @@ function chart(summary) {
 const suggestion = (cents) => ((Math.floor((cents * 0.9) / 10) * 10 + 9) / 100).toFixed(2);
 
 function watcher(product, watch, redraw) {
+  const per = product.perKg ? ' a kg' : '';
   const retailer = product.retailer;
   const run = async (name, ...args) => {
     try {
@@ -100,7 +101,7 @@ function watcher(product, watch, redraw) {
     return el(
       'div',
       { class: 'watching' },
-      el('span', {}, `Watching for ${dollars(watch.targetCents)} or less`),
+      el('span', {}, `Watching for ${dollars(watch.targetCents)}${per} or less`),
       el('button', { class: 'plain', onclick: () => run('removeWatch', product.id) }, 'Stop'),
     );
   }
@@ -116,7 +117,7 @@ function watcher(product, watch, redraw) {
         run('setWatch', product, cents);
       },
     },
-    el('label', {}, 'Tell me at $', input, ' or less'),
+    el('label', {}, 'Tell me at $', input, `${per} or less`),
     el('button', { class: 'solid', type: 'submit' }, 'Watch price'),
   );
 }

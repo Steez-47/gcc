@@ -958,6 +958,7 @@ function shelfItem(product) {
   const flag = shelfFlag(product);
   const grams = state.sort === 'protein' ? state.protein.get(proteinKey(product)) : undefined;
   const protein = grams === undefined ? '' : grams === null ? 'No protein figure' : `${grams}g protein per $`;
+  const meta = el('div', { class: 'meta ell' });
   return el(
     'article',
     { class: `item ${product.inStock === false ? 'gone' : ''}` },
@@ -969,11 +970,15 @@ function shelfItem(product) {
       { class: 'ticket' },
       trolley.control(product),
       el('div', { class: 'flag ell' }, flag),
-      el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : ''), product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents))),
+      trolley.priced(product, el('div', { class: 'cost' }), (shown) => {
+        meta.title = metaFor(shown);
+        meta.replaceChildren(...(protein ? [el('b', {}, protein), shown.size ? ` · ${shown.size}` : ''] : [metaFor(shown)]));
+        return [price(shown.priceCents, shown.perKg ? '/kg' : ''), shown.wasCents && el('s', { class: 'old' }, dollars(shown.wasCents))];
+      }),
       // Which of the two clearance shops sells it.
       product.shop && el('small', { class: 'from' }, SHOP_NAMES[product.shop]),
       el('button', { class: 'nm', onclick: () => openDetail(product), title: product.name }, product.name),
-      el('div', { class: 'meta ell', title: metaFor(product) }, protein ? [el('b', {}, protein), product.size ? ` · ${product.size}` : ''] : metaFor(product)),
+      meta,
     ),
   );
 }

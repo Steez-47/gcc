@@ -3,7 +3,7 @@
 
 import { alike, likeness } from './alike.js';
 import { totalCents } from './pricing.js';
-import { parseSize } from './units.js';
+import { hasEach, parseSize } from './units.js';
 
 const MEASURES = { kg: 'g', L: 'ml', ea: 'ea', '100 sheets': 'sheet' };
 const ENOUGH = 0.9; // this share of the amount you had counts as the same amount
@@ -80,7 +80,8 @@ export function findSwaps({ product, quantity }, candidates, { count = 3 } = {})
   if (!unit?.cents || !(shelfPrice(product) > 0) || !(quantity > 0)) return [];
   const mine = rate(product, quantity);
   const need = amountOf(product, quantity);
-  const onePack = need && (product.perKg ? need : need / quantity);
+  // Loose food has no pack, however it is counted.
+  const onePack = need && (product.perKg || hasEach(product) ? need : need / quantity);
   const paying = cost(product, quantity);
   const sameShelf = Boolean(product.subcategory);
   const similarity = likeness(product, candidates);

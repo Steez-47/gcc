@@ -32,6 +32,10 @@ export function normalizeProduct(item, options) {
   const perKg = String(item.unit ?? '').toLowerCase() === 'kg';
   const brand = titleCase(item.brand);
   const sku = String(item.sku);
+  const qtyMin = perKg ? (item.quantity?.min || 0.5) : 1;
+  const qtyStep = perKg ? (item.quantity?.increment || 0.1) : 1;
+  // `averageWeightPerUnit` is in kilograms.
+  const grams = perKg && item.supportsBothEachAndKgPricing ? Math.round(item.averageWeightPerUnit * 1000) : 0;
   const multibuy =
     !perKg && multiBuy?.quantity > 1 && multiBuy?.value > 0 ? { id: sku, qty: multiBuy.quantity, cents: toCents(Number(multiBuy.value)), limit: null, mix: false } : null;
   return {
@@ -44,8 +48,9 @@ export function normalizeProduct(item, options) {
     priceCents,
     wasCents: !noCard && originalCents > priceCents ? originalCents : null,
     perKg,
-    qtyMin: perKg ? (item.quantity?.min || 0.5) : 1,
-    qtyStep: perKg ? (item.quantity?.increment || 0.1) : 1,
+    qtyMin,
+    qtyStep,
+    each: grams > 0 ? { grams, min: qtyMin, step: qtyStep, size: 'per kg' } : null,
     special: Boolean(price.isSpecial || price.isClubPrice),
     memberOnly: Boolean(price.isClubPrice),
     promo: multibuy ? dealText(multibuy) : null,

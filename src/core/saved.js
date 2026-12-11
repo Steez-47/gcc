@@ -4,16 +4,28 @@
 
 import { jsonFile } from './jsonfile.js';
 import { bestRateCents } from './pricing.js';
+import { hasEach, inUnit } from './units.js';
 
 const NAME_LIMIT = 60;
 const perShop = (make) => ({ woolworths: make(), newworld: make(), clearance: make() });
 const empty = () => ({ bundles: perShop(() => []), watches: perShop(() => ({})), notUsual: perShop(() => ({})) });
 
 /** A newer copy of a saved product, without losing what only the old one knew. */
-export const freshen = (old, fresh) =>
-  fresh
-    ? { ...old, ...fresh, category: fresh.category ?? old?.category ?? null, subcategory: fresh.subcategory ?? old?.subcategory ?? null, shelf: null, stalePrice: false }
-    : { ...old, stalePrice: true };
+export const freshen = (old, fresh) => {
+  if (!fresh) return { ...old, stalePrice: true };
+  const merged = {
+    ...old,
+    ...fresh,
+    category: fresh.category ?? old?.category ?? null,
+    subcategory: fresh.subcategory ?? old?.subcategory ?? null,
+    // Not every answer from a store says what one weighs.
+    each: fresh.each ?? (fresh.perKg ? old?.each : null) ?? null,
+    shelf: null,
+    stalePrice: false,
+  };
+  // The store prices it by weight; one kept by the item stays that way.
+  return hasEach(old) && !old.perKg ? inUnit(merged, false) : merged;
+};
 
 export async function createSaved(file, { now = Date.now } = {}) {
   const store = await jsonFile(file);

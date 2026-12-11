@@ -2,6 +2,7 @@
 
 import { photoFor } from '../core/images.js';
 import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
+import { hasEach } from '../core/units.js';
 
 export const RETAILERS = ['woolworths', 'newworld'];
 export const NAMES = { woolworths: 'Woolworths', newworld: 'New World', [CLEARANCE]: 'Clearance' };
@@ -144,12 +145,13 @@ export const dollars = (cents) => (cents == null ? '—' : `$${(cents / 100).toF
 /** The big shelf-ticket price: small dollar sign, raised cents. */
 export function price(cents, suffix = '') {
   if (cents == null) return el('span', { class: 'price' }, '—');
+  const whole = Math.round(cents); // one item of loose produce comes to a fraction
   return el(
     'span',
     { class: 'price', 'aria-label': `${dollars(cents)}${suffix}` },
     el('i', {}, '$'),
-    String(Math.floor(cents / 100)),
-    el('sup', {}, String(cents % 100).padStart(2, '0')),
+    String(Math.floor(whole / 100)),
+    el('sup', {}, String(whole % 100).padStart(2, '0')),
     suffix && el('small', {}, suffix),
   );
 }
@@ -201,7 +203,7 @@ export function storeDown({ retailer, message, retry, shopAt, other = RETAILERS.
   );
 }
 
-export const amount = (product, quantity) => (product.perKg ? `${Number(quantity.toFixed(2))} kg` : String(quantity));
+export const amount = (product, quantity) => (product.perKg ? `${Number(quantity.toFixed(2))} kg` : hasEach(product) ? `${quantity} ea` : String(quantity));
 
 /** The photo `src`, as small as can be while still sharp when shown `shownAt` CSS pixels wide. */
 export const photoAt = (src, shownAt) => photoFor(src, shownAt, window.devicePixelRatio);
