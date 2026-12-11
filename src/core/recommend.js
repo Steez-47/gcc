@@ -103,7 +103,8 @@ export function habits(purchases) {
     if (!purchase.id || !Number.isFinite(purchase.date)) continue;
     const entry = byId.get(purchase.id) ?? { id: purchase.id, days: new Map(), product: null, quantity: 1, last: 0 };
     entry.days.set(Math.floor(purchase.date / DAY), purchase.date);
-    if (purchase.date >= entry.last) Object.assign(entry, { last: purchase.date, quantity: purchase.quantity ?? entry.quantity });
+    // How much, and whether that was a count of items, go by the latest time.
+    if (purchase.date >= entry.last) Object.assign(entry, { last: purchase.date, quantity: purchase.quantity ?? entry.quantity, each: Boolean(purchase.each) });
     entry.product = purchase.product ?? entry.product;
     byId.set(purchase.id, entry);
   }

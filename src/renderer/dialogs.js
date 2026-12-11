@@ -3,7 +3,7 @@
 import { priceGap, sameAs, unitGap } from '../core/compare.js';
 import { dealText } from '../core/pricing.js';
 import { CLEARANCE } from '../core/shops.js';
-import { shownUnitPrice } from '../core/units.js';
+import { inUnit, shownUnitPrice } from '../core/units.js';
 import { showHistory } from './history.js';
 import { openDialog, syncInert } from './modal.js';
 import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, shopName, toast } from './ui.js';
@@ -85,12 +85,15 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
     const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
     const gallery = el('div', { class: 'gallery' }, picture(product.image, product.name));
     const barcode = el('span', {}, product.barcode ? `Barcode ${product.barcode}` : '');
+    const size = el('p', { class: 'note' });
     // Held from the start, so the other store's price has its place while it is looked for.
     const heading = () => [el('h3', {}, `At ${NAMES[other]}`), storeNote(other, () => open(product))];
     const compare = !clearance && el('section', { class: 'compare' }, heading(), el('p', { class: 'note' }, 'Looking…'));
     const history = el('section', { class: 'history' });
     const body = el('div', {}, el('p', { class: 'note' }, 'Loading details…'));
     const flag = flagFor(product);
+    // The store prices loose things by weight, so history and the other store are looked at that way.
+    const weighed = inUnit(product, true);
     const current = viewing();
     const elsewhere = Boolean(current) && product.retailer !== current;
     // A trolley not on screen is read first, so + adds to what is already in it.
@@ -120,15 +123,12 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
           el(
             'div',
             { class: 'facts' },
-            el(
-              'div',
-              { class: 'ticket' },
-              flag && el('div', { class: 'flag' }, flag),
-              price(product.priceCents, product.perKg ? ' /kg' : ''),
-              product.wasCents && el('s', { class: 'old' }, dollars(product.wasCents)),
-            ),
+            trolley.priced(product, el('div', { class: 'ticket' }), (shown) => {
+              size.textContent = metaFor(shown);
+              return [flag && el('div', { class: 'flag' }, flag), price(shown.priceCents, shown.perKg ? ' /kg' : ''), shown.wasCents && el('s', { class: 'old' }, dollars(shown.wasCents))];
+            }),
             el('h2', {}, product.name),
-            el('p', { class: 'note' }, metaFor(product)),
+            size,
           ),
         ),
         compare,
@@ -148,13 +148,13 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
       el(
         'div',
         { class: 'addBar' },
-        el('span', {}, price(product.priceCents, product.perKg ? ' /kg' : ''), el('small', { class: 'ell' }, metaFor(product))),
+        trolley.priced(product, el('span'), (shown) => [price(shown.priceCents, shown.perKg ? ' /kg' : ''), el('small', { class: 'ell' }, metaFor(shown))]),
         adder,
       ),
     );
     openDialog(dialog);
     dialog.querySelector('.db').scrollTop = 0;
-    if (history) showHistory(history, product);
+    if (history) showHistory(history, weighed);
 
     let code = product.barcode;
     try {
@@ -190,7 +190,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
 
     if (clearance) return;
     try {
-      const found = await call('counterpart', product, code);
+      const found = await call('counterpart', weighed, code);
       if (mine !== ticket) return;
       const exact = found.filter((entry) => entry.sameBarcode);
       const shown = exact.length ? exact : found.slice(0, 2);
@@ -199,7 +199,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
       compare.replaceChildren(
         // A heading with no warning leaves an empty slot, which must not be written out.
         ...heading().filter(Boolean),
-        ...(shown.length ? shown.map((entry) => matchRow({ ...product, barcode: code }, entry, { trolley, open })) : [el('p', { class: 'note' }, 'Nothing similar found.')]),
+        ...(shown.length ? shown.map((entry) => matchRow({ ...weighed, barcode: code }, entry, { trolley, open })) : [el('p', { class: 'note' }, 'Nothing similar found.')]),
       );
     } catch (error) {
       if (mine !== ticket) return;

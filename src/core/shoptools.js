@@ -8,6 +8,7 @@ import { proteinPerDollar } from './protein.js';
 import { isLink } from './recipe.js';
 import { canSuggest } from './recommend.js';
 import { CLEARANCE, SHOP_NAMES, STORE_NAMES } from './shops.js';
+import { inUnit } from './units.js';
 
 const SEARCHES = 8; // at once
 const SUGGESTIONS = 40;
@@ -258,7 +259,8 @@ export function createShopTools({ service }) {
       const other = here === 'woolworths' ? 'newworld' : 'woolworths';
       if (!stores.includes(other)) throw refused(other);
       const barcode = await service.detail(here, product.id).then((detail) => detail.barcode, () => null);
-      const matches = await service.counterpart({ ...product, retailer: here }, barcode);
+      // The other store may only sell it by weight.
+      const matches = await service.counterpart({ ...inUnit(product, true), retailer: here }, barcode);
       return {
         here: describe(product),
         other_store: STORE_NAMES[other],

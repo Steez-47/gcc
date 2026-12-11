@@ -7,6 +7,7 @@ import path from 'node:path';
 import { priceLines } from './pricing.js';
 import { freshen } from './saved.js';
 import { CLEARANCE } from './shops.js';
+import { inUnit } from './units.js';
 
 const ADDED_LIMIT = 40; // how many products added here are remembered
 const PRICES_GOOD_FOR = 10 * 60000;
@@ -69,7 +70,9 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
       }
     }
     return cart.lines.map((line) => {
-      const product = known(retailer, line.id);
+      const seenBefore = known(retailer, line.id);
+      // The cart says how this one is being bought, which may not be how it was last seen.
+      const product = seenBefore && inUnit(seenBefore, line.perKg);
       return {
         quantity: line.quantity,
         totalCents: line.totalCents,
@@ -205,9 +208,10 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
         const before = known(retailer, product.id);
         seen[retailer].set(product.id, { ...before, ...product });
         const added = data.usuals[retailer][product.id];
-        const previous = status[retailer].signedIn
-          ? (remote[retailer]?.lines.find((line) => line.id === product.id)?.quantity ?? 0)
-          : (data.local[retailer][product.id]?.quantity ?? 0);
+        const held = status[retailer].signedIn ? remote[retailer]?.lines.find((line) => line.id === product.id) : data.local[retailer][product.id];
+        const previous = held?.quantity ?? 0;
+        // Between kilograms and items, so more or less cannot be told by the numbers.
+        const switched = held && Boolean((held.product ?? held).perKg) !== Boolean(product.perKg);
 
         if (status[retailer].signedIn) {
           try {
@@ -224,7 +228,7 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
           delete data.local[retailer][product.id];
         }
 
-        if (wanted > previous) {
+        if (wanted > previous || (switched && wanted)) {
           data.usuals[retailer][product.id] = { product, count: (added?.count ?? 0) + (previous ? 0 : 1), last: Date.now() };
           const ids = Object.entries(data.usuals[retailer]).sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last);
           for (const [id] of ids.slice(ADDED_LIMIT)) delete data.usuals[retailer][id];

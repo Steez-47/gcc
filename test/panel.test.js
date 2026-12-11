@@ -19,7 +19,11 @@ const control = (product) => {
   return node;
 };
 const read = [];
-const trolley = { control, ensure: async (retailer) => read.push(retailer) };
+const priced = (product, node, build) => {
+  node.append(...build(product).filter(Boolean));
+  return node;
+};
+const trolley = { control, priced, ensure: async (retailer) => read.push(retailer) };
 
 test('the other store’s price comes straight after the product’s own name and price', async () => {
   const open = createDetail({ trolley, shopAt: async () => {} });

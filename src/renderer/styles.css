@@ -58,6 +58,25 @@ img.missing { visibility: hidden; }
 .price i { font-style: normal; font-size: 0.58em; vertical-align: 0.52em; margin-right: 1px; }
 .price sup { font-size: 0.54em; vertical-align: 0.68em; line-height: 0; margin-left: 1px; }
 .price small { font-size: 0.4em; font-weight: 600; margin-left: 2px; }
+/* Loose things sold by weight or by the item: which of the two the price and + mean. */
+.asUnit { display: contents; }
+.units { display: inline-flex; flex: none; align-self: center; padding: 2px; border-radius: 999px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
+.units button { min-width: 27px; height: 21px; padding: 0 7px; border-radius: 999px; color: var(--muted); font-size: 11.5px; font-weight: 750; font-stretch: 100%; line-height: 1; }
+.units button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+:is(.ln, .headline, .dealCard) .units { background: #ffffff14; box-shadow: none; }
+:is(.ln, .headline, .dealCard) .units button { color: #b9b9c2; }
+:is(.ln, .headline, .dealCard) .units button[aria-pressed='true'] { background: #fff; color: var(--ink); }
+.ln .units { margin-top: 5px; }
+/* A switch leaves less room, so the old price is what moves down. A shelf is a
+   fixed height, and there it is cut off instead. */
+.cost:has(> .units) { flex-wrap: wrap; column-gap: 6px; }
+.cost:has(> .units) s { order: 1; }
+.ticket .cost:has(> .units) { height: 38px; overflow: hidden; }
+#detail .ticket .units { vertical-align: 12px; }
+/* Beside the price, with the line about it underneath. */
+#detail .addBar > span:has(> .units) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; }
+#detail .addBar > span > .units { grid-area: 1 / 2; justify-self: start; }
+#detail .addBar > span:has(> .units) small { grid-column: 1 / -1; }
 .old { color: var(--muted); font-size: 12px; white-space: nowrap; }
 
 .step { display: inline-flex; align-items: center; height: 40px; padding: 0 3px; border-radius: 999px; white-space: nowrap; }
@@ -304,7 +323,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .ln .step button { width: 28px; height: 24px; font-size: 16px; }
 .ln .step button:hover { background: #ffffff22; }
 .ln .step b { font-size: 12.5px; }
-.lnTools { display: flex; align-items: center; gap: 6px; }
+.lnTools { display: flex; align-items: center; flex-wrap: wrap; column-gap: 6px; }
 .shopGroup header { display: flex; justify-content: space-between; gap: 10px; padding: 10px 8px 2px; color: #a6a6b0; font-size: 12px; font-weight: 750; }
 .bin { display: grid; place-items: center; width: 26px; height: 26px; margin-top: 5px; color: #a6a6b0; opacity: 0; }
 .bin .ic { width: 15px; height: 15px; }

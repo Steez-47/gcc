@@ -1,7 +1,7 @@
 // The cheaper swaps panel: what you have above what you could have instead, with
 // the prices in one column to compare. It fills in as each item is checked.
 
-import { shownUnitPrice } from '../core/units.js';
+import { hasEach, shownUnitPrice } from '../core/units.js';
 import { amount, call, dollars, el, picture, price } from './ui.js';
 
 const AT_ONCE = 4;
@@ -29,7 +29,7 @@ function difference(per, had, gets) {
 const detail = (product, quantity) => {
   const unit = shownUnitPrice(product);
   return [
-    product.perKg ? `${amount(product, quantity)} loose` : quantity > 1 ? `${quantity} × ${product.size}` : product.size,
+    product.perKg || hasEach(product) ? `${amount(product, quantity)} loose` : quantity > 1 ? `${quantity} × ${product.size}` : product.size,
     unit && `${dollars(unit.cents)} / ${unit.per}`,
   ]
     .filter(Boolean)

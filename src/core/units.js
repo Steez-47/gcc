@@ -44,6 +44,49 @@ export function standardUnitPrice(cents, measure) {
   return { cents: label === 'ea' ? Math.round(each * 100) / 100 : Math.round(each), per: label };
 }
 
+// ---- loose things that can also be bought by the item
+//
+// `each` is { grams, min, step, size }: what one weighs on average, and how the
+// product is sold by weight. It is bought by the item when it has `each` and is
+// not `perKg`. Its price is then for one of average weight, kept to the fraction
+// so that totals match the store's, which are worked out from the weight.
+
+export const hasEach = (product) => product?.each?.grams > 0;
+
+/** `product` as bought by weight (`perKg`) or by the item. */
+export function inUnit(product, perKg) {
+  if (!hasEach(product) || Boolean(product.perKg) === perKg) return product;
+  // What the shelf says is converted, not what an account line was charged.
+  const from = { ...product, ...product.shelf };
+  const { grams, min, step, size } = product.each;
+  const price = (cents) => (cents == null ? null : perKg ? Math.round((cents * 1000) / grams) : (cents * grams) / 1000);
+  return {
+    ...from,
+    perKg,
+    priceCents: price(from.priceCents),
+    wasCents: price(from.wasCents),
+    qtyMin: perKg ? min : 1,
+    qtyStep: perKg ? step : 1,
+    size: perKg ? size : `About ${grams}g each`,
+    shelf: null,
+    variantKey: undefined,
+  };
+}
+
+/** `quantity` of `product`, counted as `perKg` says: in kilograms or in items. */
+export function quantityIn(product, quantity, perKg) {
+  if (!hasEach(product) || Boolean(product.perKg) === perKg) return quantity;
+  const { grams } = product.each;
+  return Math.round(perKg ? quantity * grams : (quantity * 1e6) / grams) / 1000;
+}
+
+/** The amount nearest to `quantity` that the store will sell. */
+export function nearestQuantity(product, quantity) {
+  if (!product.perKg) return Math.max(1, Math.round(quantity));
+  const steps = Math.round((Math.max(quantity, product.qtyMin) - product.qtyMin) / product.qtyStep);
+  return Number((product.qtyMin + steps * product.qtyStep).toFixed(3));
+}
+
 const SMALL_PACK = 500; // grams
 
 /**
@@ -52,7 +95,7 @@ const SMALL_PACK = 500; // grams
  */
 export function shownUnitPrice(product) {
   const unit = product.unitPrice ?? null;
-  if (product.perKg || unit?.per !== 'kg') return unit;
+  if (product.perKg || hasEach(product) || unit?.per !== 'kg') return unit;
   const size = parseSize(product.size) ?? parseSize(product.name);
   return size?.unit === 'g' && size.total <= SMALL_PACK ? { cents: Math.round(unit.cents / 10), per: '100g' } : unit;
 }

@@ -19,7 +19,7 @@ import { LIST_LIMIT, parseList, quantityFor, rankChoices } from './shoppinglist.
 import { CLEARANCE, FILTERS, IN_DATE, SHOP_NAMES, SHOPS } from './shops.js';
 import { amountOf, findSwaps } from './swaps.js';
 import { createTrolley } from './trolley.js';
-import { parseSize } from './units.js';
+import { inUnit, parseSize, quantityIn } from './units.js';
 import { createWoolworths } from './woolworths.js';
 
 export const RETAILERS = ['woolworths', 'newworld'];
@@ -645,9 +645,11 @@ export async function createService(
       const { lines } = await trolley.view(retailer);
       const wanted = (only ? lines.filter((line) => only.includes(line.product.id)) : lines).slice(0, COMPARE_LINES);
       const rows = await mapConcurrent(wanted, 4, async ({ product, quantity, totalCents: costCents }) => {
-        const row = { product, quantity, costCents };
+        // The other store may only sell it by weight, so that is how it is compared.
+        const weighed = inUnit(product, true);
+        const row = { product: weighed, quantity: quantityIn(product, quantity, true), costCents };
         try {
-          const current = { ...product, ...product.shelf, retailer };
+          const current = { ...weighed, ...weighed.shelf, retailer };
           // New World only says a barcode on the product's own page. It is the surest match there is.
           const barcode = current.barcode ?? (retailer === 'newworld' ? (await this.detail(retailer, current.id).catch(() => null))?.barcode : null);
           return { ...row, ...pickMatch(current, await this.counterpart(current, barcode)) };

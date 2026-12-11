@@ -3,6 +3,7 @@
 
 import { COLLECTIONS, pickForFeed, planFeed } from './feed.js';
 import { savingCents } from './pricing.js';
+import { hasEach, inUnit } from './units.js';
 import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickEssentials, pickPair, rankDeals, runningLow } from './recommend.js';
 
 const DAY = 86400000;
@@ -14,6 +15,14 @@ const LOOKUPS = 24; // products repriced per visit, of those bought and of those
 const FEED_BATCH = 4; // sections handed over at a time
 const FEED_FEWEST = 4; // a thinner shelf is not worth a section
 const ADDED_SHOWN = 8; // offered to add again, where there is no account
+
+/** A habit of buying by the item is said that way, where the item can still be bought so. */
+function asBought(habit) {
+  if (!habit.each || !habit.product) return habit;
+  const product = inUnit(habit.product, false);
+  // A count must never be read as that many kilograms.
+  return product.perKg ? { ...habit, quantity: product.qtyMin } : { ...habit, product };
+}
 
 export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], cardOf = () => true, notUsualOf = () => new Set(), random = Math.random }) {
   const cache = new Map();
@@ -116,7 +125,10 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     const counted = habits(history.purchases).sort((a, b) => b.times - a.times || b.last - a.last).map((habit) => habit.id);
     // Only so many are looked up, so none of those go on what is not shown as a usual.
     const notUsual = notUsualOf(retailer);
-    for (const product of await repriced(retailer, counted.filter((id) => !priced.has(id) && !notUsual.has(id)), errors)) priced.set(product.id, product);
+    // The "buy again" list does not always say what one of a loose thing weighs.
+    const byItem = new Set(history.purchases.filter((purchase) => purchase.each).map((purchase) => purchase.id));
+    const wanting = (id) => !priced.has(id) || (byItem.has(id) && priced.get(id).perKg && !hasEach(priced.get(id)));
+    for (const product of await repriced(retailer, counted.filter((id) => wanting(id) && !notUsual.has(id)), errors)) priced.set(product.id, product);
     return {
       ids: new Set([...priced.keys(), ...counted]),
       priced,
@@ -229,6 +241,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
 
       const purchases = mine.purchases.filter(kept).map((purchase) => ({ ...purchase, product: mine.priced.get(purchase.id) }));
       const regular = habits(purchases)
+        .map(asBought)
         .filter((habit) => habit.product && canSuggest(habit.product))
         .sort((a, b) => b.times - a.times || b.last - a.last);
       const buyAgain = [...new Map([...mine.buyAgain.filter(kept), ...regular.map((habit) => habit.product)].filter(canSuggest).map((product) => [product.id, product])).values()];
