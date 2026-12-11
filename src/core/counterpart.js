@@ -35,13 +35,18 @@ export async function searchOtherStore(service, product, store) {
 
     // Verify plausible names before deciding to stop searching. A first-page
     // namesake can have a different barcode on its detail page.
-    if (mine.barcode && checked.size < BARCODE_CHECKS) {
-      const candidates = [...seen.values()]
+    // A barcode search can return a completely different title. Give its own
+    // results a bounded set of checks even if name searches used theirs up.
+    const byCode = query === String(mine.barcode) && /^\d{8,14}$/.test(query);
+    const remaining = byCode ? BARCODE_CHECKS : BARCODE_CHECKS - checked.size;
+    if (mine.barcode && remaining > 0) {
+      const pool = byCode ? result.products.map(({ id }) => seen.get(id)) : [...seen.values()];
+      const candidates = pool
         .filter((other) => !other.barcode && !checked.has(other.id))
-        .map((other) => ({ other, score: worthChecking(mine, other) }))
+        .map((other) => ({ other, score: byCode ? 1 : worthChecking(mine, other) }))
         .filter(({ score }) => score >= 0.3)
         .sort((a, b) => b.score - a.score)
-        .slice(0, BARCODE_CHECKS - checked.size);
+        .slice(0, remaining);
       await Promise.all(candidates.map(async ({ other }) => {
         checked.add(other.id);
         seen.set(other.id, await withBarcode(service, other));

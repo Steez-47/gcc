@@ -136,9 +136,13 @@ export function matchKind(a, b) {
 export function worthChecking(a, b) {
   if (Boolean(a.perKg) !== Boolean(b.perKg) || packs(a, b) === 'other') return 0;
   const [x, y] = [wordsOf(a), wordsOf(b)];
-  // Whichever side says its brand, the other must name it. The clearance shops say none.
-  const [brand, other] = a.brand ? [a, y] : b.brand ? [b, x] : [null, null];
-  if (brand && ![...wordsOf({ name: brand.brand })].every((word) => other.has(word))) return 0;
+  // A store may include a range in the brand ("Eta Ripple Cut" vs "Eta Ripples").
+  // Shared brand words justify a detail lookup, never a match on their own.
+  for (const [brand, other] of [[a.brand, y], [b.brand, x]]) {
+    if (!brand) continue;
+    const words = wordsOf({ name: brand });
+    if (words.size && ![...words].some((word) => other.has(word))) return 0;
+  }
   const shared = [...x].filter((word) => y.has(word)).length;
   return shared / (x.size + y.size - shared || 1);
 }

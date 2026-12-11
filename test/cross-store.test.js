@@ -22,7 +22,7 @@ const variant = { ...cheap, id: 'rtc:trim', name: 'Anchor Trim Standard Milk 2L'
 const smaller = { ...cheap, id: 'rtc:small', size: '1L', name: 'Anchor Standard Blue Milk 1L', priceCents: 200 };
 const noAnswer = async () => { throw new Error('Woolworths answered HTTP 503'); };
 
-async function serviceFor(t, shelf, { list, detail, woolworths = noAnswer } = {}) {
+async function serviceFor(t, shelf, { list, detail, newworld, woolworths = noAnswer } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'gcc-cross-'));
   const adapter = (products) => ({
     setStore() {},
@@ -34,7 +34,7 @@ async function serviceFor(t, shelf, { list, detail, woolworths = noAnswer } = {}
   if (list) clearance.list = list;
   if (detail) clearance.detail = detail;
   const service = await createService(dir, { adapters: {
-    newworld: adapter([milk]), woolworths: { ...adapter([]), list: woolworths }, clearance,
+    newworld: newworld ?? adapter([milk]), woolworths: { ...adapter([]), list: woolworths }, clearance,
   } });
   t.after(async () => {
     await service.flush();
@@ -186,6 +186,40 @@ test('trolley shows completed matches without waiting, and can retry just the fa
   await clearance.click();
   assert.match(body.textContent, /Reduced to Clear/);
   assert.deepEqual(calls, ['woolworths', 'clearance', 'woolworths']);
+});
+
+test('Ripples matches both ways when New World includes the cut in its brand and only detail has the barcode', async (t) => {
+  const chips = { ...cheap, id: 'cj:ripples', shop: 'crackerjack', name: 'Eta Ripples Ready Salted Potato Chips 150g',
+    barcode: '9414882439789', size: '150g', priceCents: 280 };
+  const rippleCut = { ...milk, id: '5010826-EA-000', brand: 'Eta Ripple Cut', name: 'Eta Ripple Cut Ready Salted Potato Chips',
+    size: '150g', priceCents: 349 };
+  const service = await serviceFor(t, [chips], { newworld: {
+    setStore() {},
+    lookup: async () => [rippleCut],
+    list: async ({ query }) => ({ products: query === chips.barcode ? [] : [rippleCut] }),
+    detail: async () => ({ barcode: chips.barcode }),
+  } });
+  await service.setClearance(true);
+  for (const product of [chips, rippleCut]) await service.setQuantity(product.retailer, product, 1);
+  for (const [here, there] of [[chips, rippleCut], [rippleCut, chips]]) {
+    const { rows } = await service.compareTrolley(here.retailer, null, there.retailer);
+    assert.equal(rows[0].match?.id, there.id);
+    assert.equal(rows[0].kind, 'barcode');
+  }
+});
+
+test('barcode search verifies unfamiliar listings even after four name candidates', async (t) => {
+  const barcode = '9420000000001';
+  const candidates = Array.from({ length: 4 }, (_, i) => ({ ...milk, id: String(i) }));
+  const other = { ...milk, id: 'different', name: 'Dairy Full Cream', brand: 'Dairy' };
+  const service = await serviceFor(t, [cheap], { newworld: {
+    setStore() {},
+    list: async ({ query }) => ({ products: query === barcode ? [other, { ...other, id: 'wrong' }] : candidates }),
+    detail: async (id) => ({ barcode: id === other.id ? barcode : '9420000000002' }),
+  } });
+  await service.setClearance(true);
+  const { entries } = await service.compareProduct({ ...cheap, barcode }, 'newworld');
+  assert.deepEqual(entries.filter((e) => e.kind).map((e) => [e.product.id, e.kind]), [[other.id, 'barcode']]);
 });
 
 test('a fallback barcode search can find a differently written listing after a near miss', async (t) => {
