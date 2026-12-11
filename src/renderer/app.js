@@ -905,12 +905,15 @@ function readLayoutMetrics() {
   const appStyle = getComputedStyle($('#app'));
   const shelfStyle = getComputedStyle(shelves);
   const mainStyle = getComputedStyle(main);
+  const frame = parseFloat(appStyle.getPropertyValue('--frame-x'));
   layoutMetrics = {
     gap: parseFloat(shelfStyle.getPropertyValue('--gap')) || (compact ? 10 : 14),
     minCell: parseFloat(shelfStyle.getPropertyValue('--min-cell')) || (compact ? 156 : 184),
     openLeft: parseFloat(appStyle.getPropertyValue('--open-left')) || (compact ? 216 : 244),
     openRight: parseFloat(appStyle.getPropertyValue('--open-right')) || (compact ? 272 : 316),
     padLeft: parseFloat(mainStyle.paddingLeft) || (compact ? 16 : 22),
+    // The space left of the side panels: Classic pads the frame by 10px, Glass floats its panels instead.
+    frame: frame >= 0 ? frame : 10,
     stride: (parseFloat(shelfStyle.getPropertyValue('grid-auto-rows')) || 338) + (parseFloat(shelfStyle.getPropertyValue('row-gap')) || 30),
   };
   return layoutMetrics;
@@ -936,9 +939,9 @@ function appendShelves(fresh) {
 function fitColumns() {
   const main = $('#main');
   const shelves = $('#shelves');
-  const { gap, minCell, openLeft, openRight, padLeft, stride } = readLayoutMetrics();
+  const { gap, minCell, openLeft, openRight, padLeft, frame, stride } = readLayoutMetrics();
   const scrollbar = 10;
-  const room = window.innerWidth - 10 - openLeft - openRight - 2 * padLeft - scrollbar;
+  const room = window.innerWidth - frame - openLeft - openRight - 2 * padLeft - scrollbar;
   const columns = columnsFor(room, gap, minCell);
   const before = Number(shelves.dataset.columns);
   if (columns === before) return;
@@ -1178,6 +1181,15 @@ window.addEventListener('resize', () => {
   if (resizeFrame) return;
   resizeFrame = requestAnimationFrame(() => {
     resizeFrame = 0;
+    fitColumns();
+    home.measure();
+    bayView.measure();
+  });
+});
+// Switching look changes panel widths and padding, so the measurements are taken again.
+window.addEventListener('lookchange', () => {
+  layoutMetrics = null;
+  requestAnimationFrame(() => {
     fitColumns();
     home.measure();
     bayView.measure();

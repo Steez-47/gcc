@@ -16,3 +16,28 @@ test('the smallest window the app allows still shows two products side by side',
   const room = smallest - 10 - left - right - 2 * pad - 10;
   assert.equal(columnsFor(room, px(/--gap: (\d+)px/), px(/--min-cell: (\d+)px/)), 2);
 });
+
+const glass = readFileSync(new URL('../src/renderer/glass.css', import.meta.url), 'utf8');
+
+test('the Glass look also fits two products side by side in the smallest window', () => {
+  const smallest = Number(/minWidth:\s*(\d+)/.exec(main)[1]);
+  const narrow = (sheet) => sheet.slice(sheet.indexOf('@media (max-width: 1180px)'));
+  const classicNarrow = narrow(css.slice(0, css.indexOf('@media (prefers-reduced-motion')));
+  const glassNarrow = narrow(glass);
+  // Whatever Glass does not restate, it keeps from the classic stylesheet it sits on top of.
+  const px = (pattern) => Number((pattern.exec(glassNarrow) ?? pattern.exec(classicNarrow))[1]);
+  const [left, right, pad, gap, cell] = [px(/--open-left: (\d+)px/), px(/--open-right: (\d+)px/), px(/#main \{ padding: 0 (\d+)px/), px(/--gap: (\d+)px/), px(/--min-cell: (\d+)px/)];
+  // Glass floats its panels inside their own columns, so only the frame is left of them.
+  const frame = Number(/--frame-x: (\d+)px/.exec(glass)[1]);
+  assert.equal(columnsFor(smallest - frame - left - right - 2 * pad - 10, gap, cell), 2);
+});
+
+test('the Glass look stays cheap to draw: no blur, filters or blend modes', () => {
+  // Strip comments, which are allowed to say what the sheet does not do.
+  const rules = glass.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(rules, /backdrop-filter|blur\(|drop-shadow\(|background-attachment/);
+  assert.doesNotMatch(rules, /(?<![-\w])filter:(?!\s*none)/);
+  assert.doesNotMatch(rules, /mix-blend-mode:(?!\s*normal)/);
+  // Folding a panel is instant: nothing animates the layout.
+  assert.doesNotMatch(rules, /transition:[^;}]*(?:grid-template|width|height|margin|padding)/);
+});

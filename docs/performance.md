@@ -90,6 +90,53 @@ layers for the graphics process to hold and paint.
 under list titles and under lists, from passing `false` straight to
 `replaceChildren`. Fixed.
 
+## The Glass look
+
+**Settings → Layout → Look** switches between Classic and Glass (`src/renderer/glass.css`). Glass
+is meant to cost no more to draw than Classic, so it leaves out everything that
+makes an old graphics chip work harder:
+
+- no `backdrop-filter`, blur, `filter` or blend modes. A "glass" panel is a
+  translucent white gradient with a white rim, painted once;
+- the wallpaper is a single static background, kept to the two side columns, so
+  the page in the middle is flat and opaque and scrolls without blending;
+- only the aisle panel and the trolley carry a shadow, and it is short; cards use a
+  one-pixel ring instead of a blurred shadow;
+- folding a panel is instant, where Classic animates the whole layout for a
+  quarter of a second.
+
+`test/layout.test.js` fails if `glass.css` gains any of those. The stylesheet is
+loaded switched off (`media="not all"`) and only turned on when chosen, so
+Classic never applies a rule of it.
+
+Measured the same way as above (Classic against Glass, median of 3 runs each, a
+1366 × 768 window, the renderer slowed 4×):
+
+| | Classic | Glass |
+|---|---:|---:|
+| Memory with the home page loaded | 316 MB | 316 MB |
+| Memory at the end of the session | 386 MB | 391 MB |
+| Frames per second scrolling the home feed, an aisle, the 480-item list | 59–60 | 59–60 |
+| Main-thread work to scroll the home feed | 2.65 s | 2.60 s |
+| Main-thread work to scroll an aisle | 0.63 s | 0.67 s |
+| Main-thread work to scroll the 480-item list | 6.5 s | 5.3 s |
+| Main-thread work to scroll a finished list again | 2.1 s | 2.5 s |
+| Long tasks (over 50 ms) in the session | 1 | 0 |
+
+Two things are worth knowing.
+
+- **Folding is one frame, not many.** With the 480-item list on screen and the
+  renderer slowed 4×, folding the trolley is a single frame of about 100 ms in
+  roughly half the runs, where Classic spreads the same work over 17 smooth
+  frames. It is the layout change itself, not the wallpaper (a flat background
+  measured the same).
+- **Inter has to be one font face.** Glass uses Inter, in a single file with no
+  `unicode-range`. Split into the usual Latin and Latin Extended files, the
+  browser cuts every line of text into pieces by which file has each letter, and
+  scrolling a finished list cost a third more main-thread work. As one face it is
+  within the spread of Classic's own runs. The file has the macrons used in Māori
+  names, and any letter it lacks falls back to Archivo, which Classic already loads.
+
 ## Measuring again
 
 ```sh

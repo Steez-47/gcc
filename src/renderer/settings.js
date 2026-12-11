@@ -5,6 +5,7 @@ import { CARDS, hasCard } from '../core/cards.js';
 import { SHOP_NAMES } from '../core/shops.js';
 import { storeChosen } from '../core/storechoice.js';
 import { closeButton } from './dialogs.js';
+import { LOOKS, getLook, setLook } from './look.js';
 import { openDialog } from './modal.js';
 import { $, NAMES, RETAILERS, call, el, toast } from './ui.js';
 
@@ -157,6 +158,23 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
       el('input', { type: 'checkbox', role: 'switch', checked: !state[key], onchange: () => toggleFold(key) }),
     );
 
+  /** Classic or Glass. Applies at once and is remembered on this computer. */
+  function lookRow() {
+    const buttons = LOOKS.map(([key, label]) => el('button', { type: 'button', onclick: () => choose(key) }, label));
+    const mark = () => LOOKS.forEach(([key], index) => buttons[index].setAttribute('aria-pressed', String(key === getLook())));
+    function choose(key) {
+      setLook(key);
+      mark();
+    }
+    mark();
+    return el(
+      'div',
+      { class: 'setting' },
+      el('span', {}, 'Look', el('small', {}, 'Classic is the black frame. Glass is soft and light, and just as easy on an old laptop.')),
+      el('div', { class: 'units lookPick', role: 'group', 'aria-label': 'Look' }, buttons),
+    );
+  }
+
   const TABS = [
     ['general', 'General'],
     ['assistant', 'Ask GCC'],
@@ -200,6 +218,7 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
       el('h3', {}, 'Experimental'),
       clearanceRow(),
       el('h3', {}, 'Layout'),
+      lookRow(),
       panelRow('foldLeft', 'Aisle names', 'The list of aisles beside the shelves', '['),
       panelRow('foldRight', 'Full trolley', 'Items and total, instead of a thin strip', ']'),
       el('h3', {}, 'Your data'),
