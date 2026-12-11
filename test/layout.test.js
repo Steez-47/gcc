@@ -38,6 +38,8 @@ test('the Glass look stays cheap to draw: no blur, filters or blend modes', () =
   assert.doesNotMatch(rules, /backdrop-filter|blur\(|drop-shadow\(|background-attachment/);
   assert.doesNotMatch(rules, /(?<![-\w])filter:(?!\s*none)/);
   assert.doesNotMatch(rules, /mix-blend-mode:(?!\s*normal)/);
-  // Folding a panel is instant: nothing animates the layout.
+  // A shadow on the scrolling pane made scrolling cost the graphics process about five times as much.
+  assert.doesNotMatch(rules, /(?:^|\n)#main\s*\{[^}]*box-shadow/);
+  // Folding a panel never animates the layout itself.
   assert.doesNotMatch(rules, /transition:[^;}]*(?:grid-template|width|height|margin|padding)/);
 });

@@ -8,6 +8,65 @@ const page = createPage({ appVersion: () => '2.0.0', updateState: () => null });
 document.documentElement = document.createElement('html');
 const { createTrolleyPanel } = await import('../src/renderer/trolley.js');
 const { createSettings } = await import('../src/renderer/settings.js');
+const { shelfArrows } = await import('../src/renderer/tiles.js');
+
+test('shelf arrows follow scrolling, replacement products and available space', async (t) => {
+  const frames = [];
+  globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+  t.after(() => delete globalThis.requestAnimationFrame);
+  const body = document.createElement('div');
+  const strip = document.createElement('div');
+  Object.assign(strip, { className: 'strip', clientWidth: 400, scrollWidth: 1000, scrollLeft: 0 });
+  body.append(strip);
+  const { node, measure } = shelfArrows(body);
+  const [back, next] = node.children;
+  measure();
+  measure();
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.ok(!node.hidden && back.disabled && !next.disabled);
+  strip.scrollLeft = 250;
+  await body.emit('scroll');
+  frames.shift()();
+  assert.ok(!back.disabled && !next.disabled);
+  strip.scrollLeft = 600;
+  await body.emit('scroll');
+  frames.shift()();
+  assert.ok(!back.disabled && next.disabled);
+  strip.clientWidth = 1000;
+  measure();
+  frames.shift()();
+  assert.ok(node.hidden);
+  body.replaceChildren();
+  measure();
+  frames.shift()();
+  assert.ok(node.hidden);
+});
+
+test('the focused add button follows the quantity controls and both trolley counts stay in sync', () => {
+  const trolley = createTrolleyPanel({ state: { retailer: 'newworld', settings: {} } });
+  const product = { retailer: 'newworld', id: 'tea', name: 'Tea', priceCents: 300 };
+  const show = (quantity) => trolley.show({
+    retailer: 'newworld', account: {}, unavailable: [], subtotalCents: 300 * quantity,
+    lines: quantity ? [{ product, quantity, totalCents: 300 * quantity }] : [],
+  });
+  show(0);
+  const control = trolley.control(product);
+  page.body.append(control);
+  control.firstChild.focus();
+  show(1);
+  assert.equal(document.activeElement.getAttribute('aria-label'), 'Add more Tea');
+  const step = control.firstChild;
+  show(2);
+  assert.equal(control.firstChild, step);
+  assert.equal(step.querySelector('b').textContent, '2');
+  assert.equal(page.find('#cart .cartCount').textContent, '2');
+  assert.equal(page.find('#cart .mini em').textContent, '2');
+  show(0);
+  assert.equal(document.activeElement.getAttribute('aria-label'), 'Add Tea');
+  assert.ok(page.find('#cart .cartCount').hidden && page.find('#cart .mini em').hidden);
+  control.remove();
+});
 
 test('the empty trolley keeps budgeting available and only shows checkout and tools with items', async () => {
   const actions = [];

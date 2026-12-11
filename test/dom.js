@@ -65,6 +65,12 @@ class Node {
   get firstChild() {
     return this.childNodes[0] ?? null;
   }
+  get lastChild() {
+    return this.childNodes.at(-1) ?? null;
+  }
+  contains(node) {
+    return this === node || this.childNodes.some((child) => child.contains(node));
+  }
   get textContent() {
     return this.tagName === '#TEXT' ? this.text : this.childNodes.map((child) => child.textContent).join('');
   }

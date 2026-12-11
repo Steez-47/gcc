@@ -9,7 +9,7 @@ import { CARDS, hasCard } from '../core/cards.js';
 import { dealText, percentOff as off, savingCents as saving, totalCents } from '../core/pricing.js';
 import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
 import { metaFor } from './dialogs.js';
-import { createTiles } from './tiles.js';
+import { createTiles, shelfArrows } from './tiles.js';
 import { $, NAMES, aisleIcon, amount, call, departmentIcon, dollars, el, icon, isOutage, keepIn, picture, price, setText, storeDown, toast } from './ui.js';
 
 const SPREAD_FROM = 5; // one featured offer and a row of at least four others
@@ -75,24 +75,6 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     return memory.get(k);
   };
 
-  // Batch all strip overflow checks into one rAF (all reads before any writes).
-  const pendingMeasures = new Set();
-  let measureFrame = 0;
-  function flushMeasures() {
-    measureFrame = 0;
-    const list = [...pendingMeasures];
-    pendingMeasures.clear();
-    const hidden = list.map((item) => {
-      const strip = item.body.querySelector('.strip');
-      return !strip || strip.scrollWidth <= strip.clientWidth + 4;
-    });
-    for (let i = 0; i < list.length; i++) list[i].arrows.hidden = hidden[i];
-  }
-  const scheduleMeasure = (item) => {
-    pendingMeasures.add(item);
-    if (!measureFrame) measureFrame = requestAnimationFrame(flushMeasures);
-  };
-
   // ---------------------------------------------------------------- pieces
 
   const { tile, open } = createTiles({ trolley, openDetail });
@@ -102,20 +84,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const heading = el('h2', {}, title);
     const aside = el('span', { class: 'note' }, note ?? '');
     const body = el('div', { class: 'bandBody' });
-    const scroll = (direction) => {
-      const strip = body.querySelector('.strip');
-      strip?.scrollBy({ left: direction * strip.clientWidth * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    };
-    const arrows = el(
-      'div',
-      { class: 'arrows', hidden: true },
-      el('button', { onclick: () => scroll(-1), 'aria-label': 'Scroll back' }, icon('left')),
-      el('button', { onclick: () => scroll(1), 'aria-label': 'Scroll on' }, icon('right')),
-    );
+    const { node: arrows, measure } = shelfArrows(body);
     const node = el('section', { class: `band ${id}`, hidden: true }, el('header', {}, heading, aside, arrows), body);
-    const measurer = { body, arrows };
-    /** Shows the arrows only when there is somewhere to scroll. */
-    const measure = () => scheduleMeasure(measurer);
     return {
       node,
       measure,
@@ -243,7 +213,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       'div',
       { class: 'spread' },
       headline(top[0]),
-      el('div', { class: 'more' }, el('button', { class: 'seeAll', onclick: () => go({ kind: 'specials' }) }, 'All specials', icon('right')), arrows),
+      el('div', { class: 'more' }, el('h3', {}, 'More specials'), arrows),
       el('div', { class: 'strip' }, top.slice(1).map((product) => tile(product))),
     );
 
@@ -366,7 +336,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const bands = {
       watched: band('watched', 'At your price', 'Things you asked GCC to watch'),
       low: band('low', 'Running low?', 'Based on how often you buy these'),
-      deals: band('deals', 'Biggest drops this week'),
+      deals: band('deals', 'Biggest price drops'),
       fresh: band('fresh', `Just in at ${SHOP_NAMES.reducedtoclear}`, 'The latest to arrive'),
       yours: band('yours', 'You buy these, and they’re cheaper'),
       pairs: band('pairs', 'Goes with your trolley'),
@@ -375,6 +345,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       picks: band('picks', 'Picked for you', 'Things you’ve had in your trolley'),
       aisles: band('aisles', 'Deals by aisle'),
     };
+    bands.deals.node.querySelector('header').append(el('button', { class: 'seeAll', onclick: () => go({ kind: 'specials' }) }, 'All specials', icon('right')));
     const problems = el('div', { class: 'problems' });
     const feed = el('div', { class: 'feed' });
     const tail = el('div', { class: 'feedTail' });
@@ -468,7 +439,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (without && none) setText(page.cardNote, `No specials open to everyone turned up at ${NAMES[state.retailer]} this week. Ones that need ${CARDS[state.retailer].a} are left out.`);
     if (none) bands.deals.hide();
     else {
-      bands.deals.title(!few ? 'Biggest drops this week' : without ? `No ${CARDS[state.retailer].name} needed` : 'This week’s specials');
+      bands.deals.title(!few ? 'Biggest price drops' : without ? `No ${CARDS[state.retailer].name} needed` : 'This week’s specials');
       bands.deals.note(few && without ? 'Specials open to everyone this week' : '');
       bands.deals.fill(deals.top, (arrows) => (few ? el('div', { class: 'dealCards' }, deals.top.map(dealCard)) : spread(deals.top, arrows)));
     }
@@ -671,11 +642,6 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     ticket++;
     clearTimeout(timer);
     nearEnd.disconnect();
-    pendingMeasures.clear();
-    if (measureFrame) {
-      cancelAnimationFrame(measureFrame);
-      measureFrame = 0;
-    }
     page = null;
     root.replaceChildren();
     trolley.prune?.();

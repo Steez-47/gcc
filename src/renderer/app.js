@@ -164,6 +164,19 @@ const inStoreOrder = () => !state.sort || storeOrderFits();
 // Protein per dollar follows the price, which depends on the card.
 const proteinKey = (product) => `${product.retailer}:${state.settings.stores[product.retailer]}:${hasCard(state.settings, product.retailer)}:${product.id}`;
 
+// Move only the visible pane, never thousands of individual products. A quick
+// second navigation replaces the first animation without delaying the action.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function reveal(pane, offset) {
+  if (reducedMotion.matches) return;
+  for (const animation of pane.getAnimations()) if (animation.id === 'reveal') animation.cancel();
+  pane.animate([{ opacity: 0.72, translate: offset }, { opacity: 1, translate: '0 0' }], {
+    id: 'reveal',
+    duration: 240,
+    easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+  });
+}
+
 function toggleFold(key) {
   state[key] = !state[key];
   try {
@@ -174,8 +187,14 @@ function toggleFold(key) {
   renderFrame();
   if (key === 'foldLeft') updateRail();
   else trolley.setFolded(state.foldRight);
-  // Glass and reduced motion fold instantly. Classic measures once its slide finishes.
-  if (!$('#app').getAnimations().some((animation) => animation.transitionProperty === 'grid-template-columns')) measureRows();
+  // Classic measures after its slide. Glass lays out once and slides the
+  // contents into place without recalculating shelf widths on every frame.
+  if (!$('#app').getAnimations().some((animation) => animation.transitionProperty === 'grid-template-columns')) {
+    measureRows();
+    const left = key === 'foldLeft';
+    reveal(left ? $('#rail') : $('#cart'), left ? '-12px 0' : '12px 0');
+    reveal($('#main'), left === state[key] ? '12px 0' : '-12px 0');
+  }
 }
 
 // ---------------------------------------------------------------- loading
@@ -438,6 +457,7 @@ function go(section, { anyDiet = false } = {}) {
   state.waitingForAisles = false;
   if (section.aisle) state.openAisles.add(aisleKey(section.department));
   $('#main').scrollTop = 0;
+  if (from !== section) reveal($('#main'), '0 10px');
   $('#query').value = section.kind === 'search' ? section.query : '';
   const atHome = section.kind === 'home';
   const asking = section.kind === 'assistant';
@@ -447,6 +467,7 @@ function go(section, { anyDiet = false } = {}) {
   if (!asking) assistant.hide();
   bayView.hide();
   renderRail();
+  requestAnimationFrame(showCurrentAisle);
   if (atHome || asking) {
     state.ticket++;
     state.listing = emptyListing();
@@ -755,23 +776,41 @@ function buildRail() {
   };
 }
 
+// Following a link in a shelf can select an aisle below the fold. Wait for
+// the department to expand so the selected button has its final position.
+async function showCurrentAisle() {
+  const button = $('#rail [aria-current="page"]');
+  if (!button) return;
+  const sub = button.closest('.sub');
+  if (sub) await Promise.allSettled(sub.getAnimations().map((animation) => animation.finished));
+  if (button.isConnected && button.hasAttribute('aria-current')) {
+    button.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'instant' : 'smooth' });
+  }
+}
+
+function markCurrent(button, current) {
+  button.classList.toggle('on', current);
+  if (current) button.setAttribute('aria-current', 'page');
+  else button.removeAttribute('aria-current');
+}
+
 /** Marks what is selected and open, without rebuilding, so it can animate. */
 function updateRail() {
   if (!railCache) return;
   const section = state.section;
-  for (const button of railCache.kindButtons) button.classList.toggle('on', button.dataset.kind === section?.kind);
+  for (const button of railCache.kindButtons) markCurrent(button, button.dataset.kind === section?.kind);
   for (const entry of railCache.depts) {
     const here = section?.kind === 'aisle' && section.department === entry.value;
     const open = state.openAisles.has(aisleKey(entry.value));
     entry.block.classList.toggle('here', here);
     entry.block.classList.toggle('open', open);
-    entry.nav.classList.toggle('on', here && !section.aisle);
+    markCurrent(entry.nav, here && (!section.aisle || !open || state.foldLeft));
     if (entry.drop) {
       entry.drop.inert = state.foldLeft;
       entry.drop.setAttribute('aria-expanded', String(open && !state.foldLeft));
     }
     entry.sub.inert = !open || state.foldLeft;
-    for (const button of entry.aisleButtons) button.classList.toggle('on', here && section.aisle === button.dataset.aisle);
+    for (const button of entry.aisleButtons) markCurrent(button, here && open && !state.foldLeft && section.aisle === button.dataset.aisle);
   }
   railCache.foldButton.setAttribute('aria-label', state.foldLeft ? 'Show aisles' : 'Fold aisles');
   railCache.foldButton.title = state.foldLeft ? 'Show aisles' : 'Fold aisles ( [ )';
@@ -795,8 +834,14 @@ function renderTitle() {
   const department = currentDepartment();
   const aisle = department?.children.find((entry) => entry.value === section.aisle);
   const name = { usuals: 'Your usuals', specials: section.department ? `Specials in ${department?.name ?? section.department}` : 'Specials', search: `“${section.query}”` }[section.kind] ?? section.shelf ?? aisle?.name ?? department?.name ?? 'Aisle';
-  // One step back up: from a shelf to its aisle, from an aisle to its department.
-  const above = section.kind === 'specials' && section.department ? { label: 'Specials', to: null } : section.shelf ? { label: aisle?.name, to: { aisle: section.aisle } } : aisle ? { label: department.name, to: {} } : null;
+  const trail = el('div', { class: 'trail' }, NAMES[state.retailer]);
+  const crumb = (label, to) => trail.append(icon('right'), el('button', { class: 'crumb ell', title: label, onclick: () => go(to) }, label));
+  if (section.kind === 'search') trail.append(icon('right'), 'Search results');
+  if (section.kind === 'specials' && section.department) crumb('Specials', { kind: 'specials', multibuy: section.multibuy });
+  if (section.kind === 'aisle' && aisle) {
+    crumb(department.name, { kind: 'aisle', department: section.department });
+    if (section.shelf) crumb(aisle.name, { kind: 'aisle', department: section.department, aisle: section.aisle });
+  }
   const bays = state.plan;
   const failed = Boolean(state.listing.error) && !products.length;
   // Without a card, or with only multibuys, departments turn out to have nothing, so their number would mislead.
@@ -839,11 +884,7 @@ function renderTitle() {
   const filtering = Boolean(document.activeElement?.closest?.('.multiChip'));
   const diet = section.kind === 'usuals' ? [] : dietNow();
   $('#title').replaceChildren(
-    above?.label
-      ? el('button', { class: 'crumb', onclick: () => go(above.to ? { kind: 'aisle', department: section.department, ...above.to } : { kind: section.kind, multibuy: section.multibuy }) }, above.label, icon('right'))
-      : '',
-    el('h1', { class: 'ell' }, name),
-    el('span', { class: 'count' }, count),
+    el('div', { class: 'pageHeading' }, trail, el('h1', { class: 'ell', title: name }, name), el('span', { class: 'count' }, count)),
     multi
       ? el(
           'button',
@@ -869,7 +910,7 @@ function renderTitle() {
         )
       : '',
     // There is nothing to sort when nothing could be loaded.
-    failed ? '' : sort,
+    failed ? '' : el('div', { class: 'sortBar' }, el('span', { 'aria-hidden': 'true' }, 'Sort by'), sort),
   );
   if (sorting) $('#title .sorts .on')?.focus();
   if (filtering) $('#title .multiChip')?.focus();
@@ -984,7 +1025,7 @@ function shelfItem(product) {
       }),
       // Which of the two clearance shops sells it.
       product.shop && el('small', { class: 'from' }, SHOP_NAMES[product.shop]),
-      el('button', { class: 'nm', onclick: () => openDetail(product), title: product.name }, product.name),
+      el('button', { class: 'nm', onclick: () => openDetail(product), title: product.name }, el('span', {}, product.name)),
       meta,
     ),
   );

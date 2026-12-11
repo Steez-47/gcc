@@ -5,7 +5,7 @@
 // and is as tall empty as it is full, so nothing moves while they fill in.
 
 import { CLEARANCE } from '../core/shops.js';
-import { badgeFor, createTiles } from './tiles.js';
+import { badgeFor, createTiles, shelfArrows } from './tiles.js';
 import { $, NAMES, call, el, icon, isOutage, storeDown } from './ui.js';
 
 const SHOWN = 16; // products on a bay before "See all"
@@ -48,33 +48,13 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
 
   // ---------------------------------------------------------------- one bay
 
-  // Batch all arrow measurements into a single rAF (read all, then write all) to avoid layout thrash.
-  const pendingMeasure = new Set();
-  let measureFrame = 0;
-  function flushMeasures() {
-    measureFrame = 0;
-    const list = [...pendingMeasure];
-    pendingMeasure.clear();
-    const results = list.map((bay) => !bay.strip || bay.strip.scrollWidth <= bay.strip.clientWidth + 4);
-    for (let i = 0; i < list.length; i++) list[i].arrows.hidden = results[i];
-  }
-  const measure = (bay) => {
-    pendingMeasure.add(bay);
-    if (!measureFrame) measureFrame = requestAnimationFrame(flushMeasures);
-  };
-
   function makeBay(spec) {
     const open = () => go(spec.open);
-    const bay = { spec, state: 'waiting', strip: null };
-    const slide = (direction) => bay.strip?.scrollBy({ left: direction * bay.strip.clientWidth * 0.85, behavior: calm() ? 'auto' : 'smooth' });
+    const bay = { spec, state: 'waiting' };
     bay.count = el('span', { class: 'count' });
-    bay.arrows = el(
-      'div',
-      { class: 'arrows', hidden: true },
-      el('button', { onclick: () => slide(-1), 'aria-label': 'Scroll back' }, icon('left')),
-      el('button', { onclick: () => slide(1), 'aria-label': 'Scroll on' }, icon('right')),
-    );
     bay.body = el('div', { class: 'bayBody' }, waitingRow());
+    const arrows = shelfArrows(bay.body);
+    bay.measure = arrows.measure;
     bay.open = open;
     bay.node = el(
       'section',
@@ -85,7 +65,7 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
         el('h2', {}, el('button', { class: 'bayName', onclick: open, title: `See everything in ${spec.title}` }, spec.title)),
         bay.count,
         el('button', { class: 'seeAll', onclick: open, 'aria-label': `See all in ${spec.title}` }, 'See all', icon('right')),
-        bay.arrows,
+        arrows.node,
       ),
       bay.body,
     );
@@ -113,9 +93,8 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     const more =
       total > shown.length &&
       el('button', { class: 'moreCard', onclick: bay.open, 'aria-label': `See all ${items(total, capped)} in ${bay.spec.title}` }, el('b', {}, `See all ${total.toLocaleString()}${capped ? '+' : ''}`), el('span', {}, bay.spec.title), icon('right'));
-    bay.strip = el('div', { class: 'strip' }, shown.map((product) => tile(product, badgeFor(product), { meta: true })), more);
-    bay.body.replaceChildren(bay.strip);
-    measure(bay);
+    bay.body.replaceChildren(el('div', { class: 'strip' }, shown.map((product) => tile(product, badgeFor(product), { meta: true })), more));
+    bay.measure();
   }
 
   function fail(bay, error) {
@@ -249,11 +228,6 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     },
     hide() {
       stop();
-      pendingMeasure.clear();
-      if (measureFrame) {
-        cancelAnimationFrame(measureFrame);
-        measureFrame = 0;
-      }
       plan = null;
       bays = [];
       root.hidden = true;
@@ -262,7 +236,7 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     },
     measure() {
       fitSign();
-      for (const bay of bays) if (bay.state === 'ready') measure(bay);
+      for (const bay of bays) if (bay.state === 'ready') bay.measure();
     },
   };
 }

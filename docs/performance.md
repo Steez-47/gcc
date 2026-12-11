@@ -75,9 +75,10 @@ opened, each answer queued behind a polite quarter-second gap. They are now aske
 for once (`src/core/memo.js`), and a short burst of four requests goes out at
 once after a quiet moment. The pace over any longer time is unchanged.
 
-**Lighter, calmer drawing.** The dark blur behind dialogs, a fade-in on every
-product and a fade-in of the whole home page are gone. Each one created extra
-layers for the graphics process to hold and paint.
+**Lighter drawing.** Dialogs use a plain scrim. Navigation animates the visible
+pane and incoming shelves move as a row, keeping the number of animation layers
+independent of the number of products on a shelf. Both looks respect the system
+preference for reduced motion.
 
 **Smaller things.**
 - The store's raw product record, which is long and rarely read, is only written
@@ -93,43 +94,52 @@ under list titles and under lists, from passing `false` straight to
 ## The Glass look
 
 **Settings → Layout → Look** switches between Classic and Glass (`src/renderer/glass.css`). Glass
-is meant to cost no more to draw than Classic, so it leaves out everything that
-makes an old graphics chip work harder:
+uses a few techniques to keep drawing work low on older laptops.
 
-- no `backdrop-filter`, blur, `filter` or blend modes. A "glass" panel is a
-  translucent white gradient with a white rim, painted once;
-- the wallpaper is a single static background, kept to the two side columns, so
-  the page in the middle is flat and opaque and scrolls without blending;
-- only the aisle panel and the trolley carry a shadow, and it is short; cards use a
-  one-pixel ring instead of a blurred shadow;
-- folding a panel is instant, where Classic animates the whole layout for a
-  quarter of a second.
+- The side panels use translucent white gradients over a static background.
+- The centre pane is opaque. Products share a continuous shelf edge, drawn
+  with a repeating gradient on long lists.
+- Folding a side panel updates the grid once, then slides the panes into place
+  with opacity and translation. Classic animates the grid columns.
 
-`test/layout.test.js` fails if `glass.css` gains any of those. The stylesheet is
+`test/layout.test.js` checks for expensive filters, blend modes, layout
+transitions and a shadow on the scrolling pane in `glass.css`. The stylesheet is
 loaded switched off (`media="not all"`) and only turned on when chosen, so
 Classic never applies a rule of it.
 
-Measured the same way as above (Classic against Glass, median of 3 runs each, a
-1366 × 768 window, the renderer slowed 4×):
+Each figure is the median of three runs in a 1366 × 768 window with the
+renderer slowed 4×, Classic and Glass measured back to back.
 
 | | Classic | Glass |
 |---|---:|---:|
-| Memory with the home page loaded | 316 MB | 316 MB |
+| Memory with the home page loaded | 318 MB | 321 MB |
 | Memory at the end of the session | 386 MB | 391 MB |
-| Frames per second scrolling the home feed, an aisle, the 480-item list | 59–60 | 59–60 |
-| Main-thread work to scroll the home feed | 2.65 s | 2.60 s |
-| Main-thread work to scroll an aisle | 0.63 s | 0.67 s |
-| Main-thread work to scroll the 480-item list | 6.5 s | 5.3 s |
-| Main-thread work to scroll a finished list again | 2.1 s | 2.5 s |
-| Long tasks (over 50 ms) in the session | 1 | 0 |
+| Frames per second scrolling the home feed, an aisle, the 480-item list | 58–60 | 58–60 |
+| Main-thread work to scroll the home feed | 3.7 s | 4.0 s |
+| Main-thread work to scroll an aisle | 0.67 s | 0.71 s |
+| Main-thread work to scroll the 480-item list | 8.3 s | 6.9 s |
+| Main-thread work to scroll a finished list again | 2.9 s | 3.4 s |
+| Graphics-process CPU while scrolling the home feed | 0.28 s | 0.27 s |
+| Slowest frame folding the trolley, 480-item list on screen | 17 ms | 17 ms |
 
-Two things are worth knowing.
+The machine was busier for this run than for the one that produced the earlier
+figures (Classic's own scroll work was higher too), so compare the two columns
+with each other, not with older tables. Main-thread work wobbles by about 10%
+between runs.
 
-- **Folding is one frame, not many.** With the 480-item list on screen and the
-  renderer slowed 4×, folding the trolley is a single frame of about 100 ms in
-  roughly half the runs, where Classic spreads the same work over 17 smooth
-  frames. It is the layout change itself, not the wallpaper (a flat background
-  measured the same).
+Three things are worth knowing.
+
+- **No shadow on the scrolling pane.** Giving the centre pane the same soft
+  shadow as the side panels made the graphics process spend about five times as
+  much CPU while scrolling (1.4 s against 0.28 s for the home feed, and 28% more
+  graphics memory). A one-pixel border gives the same edge at no cost.
+  `test/layout.test.js` fails if the shadow comes back. The panel shadows on the
+  aisle list and the trolley are fine because they do not carry the page.
+- **Folding is one layout, then a slide.** Glass updates the grid once and moves
+  the panes with opacity and translation. In an earlier Glass layout this was a
+  single frame of about 100 ms in roughly half the runs at 4× slowdown, where
+  Classic spreads the work over 17 frames. The latest run shows 17 ms for both,
+  but one dropped frame at the start of a fold is still possible on a slow machine.
 - **Inter has to be one font face.** Glass uses Inter, in a single file with no
   `unicode-range`. Split into the usual Latin and Latin Extended files, the
   browser cuts every line of text into pieces by which file has each letter, and
@@ -145,6 +155,14 @@ npm run bench -- --app /tmp/before --out before.json
 npm run bench -- --out after.json
 node scripts/bench/compare.mjs before.json after.json
 ```
+
+The harness measures whichever look the app starts in, which is Classic unless
+`localStorage.look` is `glass`. To measure Glass, copy `src`, `assets` and
+`package.json` somewhere, symlink `node_modules`, and replace the first line of the
+`try` block in the copy's `src/renderer/look-boot.js` with
+`localStorage.setItem('look', 'glass');`. Keep result files out of the app
+folders (`out/before.json` beside `before/` is fine, `before.json` is not), and
+use three or more runs: one run can differ from the next by 10% or more.
 
 Needs Node 22 or newer (for the built-in WebSocket) and `openssl`. Nothing is
 installed. The harness starts the real app in headless Electron with

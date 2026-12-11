@@ -208,6 +208,11 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     return node;
   }
 
+  // Only replay the number transition when the displayed amount changes.
+  function showCount(node, value) {
+    if (node.textContent !== value) node.replaceChildren(el('span', {}, value));
+  }
+
   /** A − quantity + pill. `current` returns the product it stands for. */
   function stepper(current) {
     const count = el('b');
@@ -218,7 +223,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       count,
       el('button', { type: 'button', onclick: () => more(current()), 'aria-label': `Add more ${current().name}` }, '+'),
     );
-    node.refresh = () => setText(count, amount(chosen(current()), held(current())));
+    node.refresh = () => showCount(count, amount(chosen(current()), held(current())));
     node.refresh();
     return node;
   }
@@ -229,16 +234,19 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       if (mode === 'step') holder.firstChild.refresh();
       return;
     }
+    const focused = holder.firstChild && holder.contains(document.activeElement);
     holder.dataset.mode = mode;
     if (mode === 'plus') {
       holder.replaceChildren(
         el('button', { type: 'button', class: 'plus', disabled: product.inStock === false, onclick: () => more(product), 'aria-label': `Add ${product.name}` }, '+'),
       );
+      if (focused) holder.firstChild.focus({ preventScroll: true });
       return;
     }
     const node = stepper(() => product);
     if (justAdded === keyOf(product)) node.classList.add('pop');
     holder.replaceChildren(node);
+    if (focused) node.lastChild.focus({ preventScroll: true });
   }
 
   /** Draws now, and again whenever how much or how `product` is bought changes, while `holder` is on screen. */
@@ -348,7 +356,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   function build() {
     const compare = el('button', { onclick: onCompare }, icon('compare'), 'Compare');
     const open = {
-      title: el('h3'),
+      badge: el('span', { class: 'cartCount' }),
       clear: el('button', { type: 'button', class: 'clear', onclick: () => clear(state.retailer), title: 'Remove everything from this trolley' }, 'Clear trolley'),
       status: el('p', { class: 'status' }),
       empty: el('div', { class: 'empty' }, icon('basket'), el('b', {}, 'Your trolley is empty'), el('p', {}, 'Select + on a product to add it.')),
@@ -386,7 +394,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     open.layer = el(
       'div',
       { class: 'full' },
-      el('div', { class: 'ch' }, open.title, open.clear, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
+      el('div', { class: 'ch' }, el('h3', { 'aria-live': 'polite', 'aria-atomic': 'true' }, 'Trolley ', open.badge), open.clear, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
       open.status,
       el('div', { class: 'lines' }, open.empty, open.rows, open.shops.map((group) => group.node), open.notes),
       open.tools,
@@ -556,7 +564,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     open.layer.inert = state.foldRight;
     folded.layer.inert = !state.foldRight;
 
-    setText(open.title, count ? `Trolley (${count})` : 'Trolley');
+    showCount(open.badge, String(count));
+    open.badge.hidden = !count;
     open.empty.hidden = Boolean(lines.length || busy[retailer]);
     open.subtotal.hidden = !lines.length;
     open.clear.hidden = !lines.length;
@@ -627,7 +636,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     open.go.disabled = Boolean(busy[retailer]) || !lines.length;
     setText(open.go, signedIn ? 'Check out' : 'Sign in & check out');
 
-    setText(folded.badge, String(count));
+    showCount(folded.badge, String(count));
     folded.badge.hidden = !count;
     keepIn(folded.stack, thumbs, lines.slice(0, 12), (line) => keyOf(line.product), makeThumb);
     setPrice(folded.total, total);

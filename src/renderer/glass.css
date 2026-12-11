@@ -1,15 +1,8 @@
 /*
- * The Glass look: soft, light and rounded, with floating panels on a pastel
- * wallpaper. It only overrides styles.css (same selectors, loaded after it), and
- * it is switched off until chosen in Settings (see look.js).
- *
- * It is built to be cheap to draw, for an old laptop:
- *   - no backdrop-filter, blur, filter or blend modes. "Glass" is a translucent
- *     white gradient with a white rim, painted once;
- *   - the wallpaper is one static background, kept to the side columns, so the
- *     page in the middle is flat and opaque and scrolls without blending;
- *   - only the two big panels (aisles and trolley) carry a shadow, and it is short;
- *   - folding a panel is instant. Nothing here animates layout.
+ * Glass keeps the product photography on one opaque sheet. The translucent
+ * frame gets its colour from a static wallpaper behind the two side panels.
+ * No live blur or per-product shadows. Folding lays out the shelves once,
+ * then animates the panes with transforms (see toggleFold).
  */
 
 /* One face, with no unicode-range: splitting Inter into several faces makes the browser
@@ -24,13 +17,14 @@
 }
 
 :root {
-  --ink: #15151c;
-  --muted: #6b6b78;
-  --line: rgb(30 30 70 / 8%);
-  --divider: rgb(30 30 70 / 8%);
-  --soft: rgb(30 30 70 / 5.5%);
-  --canvas: #f3f3f9;
-  --glass: linear-gradient(160deg, rgb(255 255 255 / 82%), rgb(255 255 255 / 58%));
+  --ink: #1c2033;
+  --muted: #60677c;
+  --line: rgb(35 52 96 / 11%);
+  --divider: rgb(35 52 96 / 11%);
+  --soft: rgb(55 73 118 / 6%);
+  --canvas: #e8ecfa;
+  --glass: linear-gradient(155deg, rgb(255 255 255 / 78%), rgb(255 255 255 / 55%));
+  --shelf: linear-gradient(#d4dbea, #f5f8ff 2px, #e4eaf5 4px, rgb(91 115 164 / 12%) 5px, transparent 12px);
   --chip: inset 0 0 0 1px rgb(255 255 255 / 85%), 0 1px 3px rgb(40 40 90 / 13%);
   --panel: inset 0 0 0 1px rgb(255 255 255 / 85%), 0 1px 2px rgb(40 40 90 / 10%), 0 6px 12px -8px rgb(40 40 90 / 28%);
   --ring: 0 0 0 1px rgb(30 30 70 / 6%);
@@ -53,11 +47,12 @@ body { background: var(--canvas); font-family: Inter, Archivo, system-ui, 'Segoe
 :is(.ln, .headline, .dealCard) .units { background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
 :is(.ln, .headline, .dealCard) .units button { color: var(--muted); }
 
-.act .plus { width: 38px; height: 38px; background: #fff; color: var(--ink); font-size: 22px; box-shadow: var(--ring), var(--lift); }
-.act .plus:hover:not(:disabled) { background: var(--store); color: #fff; transform: none; }
+.act .plus { width: 38px; height: 38px; background: #fff; color: var(--store); font-size: 23px; font-weight: 500; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--store) 22%, white), var(--lift); }
+.act .plus:hover:not(:disabled) { background: var(--store); color: #fff; transform: translateY(-2px) scale(1.06); }
+.act .plus:active:not(:disabled) { transform: scale(0.94); }
 .act .plus:disabled { background: #e6e6ec; color: #a0a0aa; box-shadow: none; }
 .act .step { height: 38px; box-shadow: var(--lift); }
-.act { top: -30px; right: 10px; }
+.act { top: -28px; right: 8px; }
 .old { color: var(--muted); }
 
 /* ------------------------------------------------------------ frame */
@@ -66,13 +61,11 @@ body { background: var(--canvas); font-family: Inter, Archivo, system-ui, 'Segoe
   --frame-x: 0px;
   padding: 0;
   transition: none;
-  /* The wallpaper only shows in the two side columns, and fades out where the
-     page begins, so the page itself can be flat and opaque. */
   background:
-    radial-gradient(var(--left) 440px at 0 0, #ffdccf, transparent),
-    radial-gradient(var(--left) 400px at 0 100%, #d3e3ff, transparent),
-    radial-gradient(var(--right) 420px at 100% 0, #e6d6ff, transparent),
-    radial-gradient(var(--right) 520px at 100% 100%, #cfe9ff, transparent),
+    radial-gradient(70% 65% at 0 0, #ffdcce, transparent 65%),
+    radial-gradient(55% 85% at 5% 100%, #bfe9f7, transparent 70%),
+    radial-gradient(65% 70% at 100% 0, #d9cafa, transparent 70%),
+    radial-gradient(60% 85% at 100% 100%, #bedcfa, transparent 75%),
     var(--canvas);
 }
 #app.foldLeft { --left: 88px; }
@@ -81,7 +74,7 @@ body { background: var(--canvas); font-family: Inter, Archivo, system-ui, 'Segoe
 #head { padding: 0 148px 0 10px; color: var(--ink); }
 #winbar { color: var(--ink); }
 #winbar::before { background: rgb(30 30 70 / 14%); }
-#winbar button:hover { background: rgb(30 30 70 / 8%); }
+#winbar button:hover { background: rgb(35 52 96 / 11%); }
 #winbar button.shut:hover { background: #e5484d; color: #fff; }
 .brand { padding-left: 6px; font-size: 19px; font-stretch: 100%; letter-spacing: -0.02em; }
 .brand img { width: 32px; height: 32px; }
@@ -99,102 +92,132 @@ body { background: var(--canvas); font-family: Inter, Archivo, system-ui, 'Segoe
 
 /* ------------------------------------------------------------ aisles */
 
-#rail { margin: 0 10px 10px; border: 0; border-radius: 26px; background: var(--glass); box-shadow: var(--panel); }
+#rail { margin: 0 10px 10px; border: 0; border-radius: 22px; background: var(--glass); box-shadow: var(--panel); }
 .aisles { padding: 10px 8px; }
-.nav { color: #2b2b35; }
+.nav { position: relative; color: #2b2b35; }
 .nav .ic { color: #70707e; }
 .nav:hover { background: rgb(30 30 70 / 6%); }
-.nav.on { background: #fff; color: var(--ink); font-weight: 650; box-shadow: var(--chip); }
-.nav.on .ic { color: var(--store); }
+.nav.on { background: color-mix(in srgb, var(--store) 10%, white); color: var(--ink); font-weight: 700; }
+.nav.on .ic, .deptRow .nav.on .ic { color: var(--store); stroke-width: 2.2; }
+.nav::before { content: ''; position: absolute; left: 0; width: 3px; height: 18px; border-radius: 3px; background: var(--store); transform: scaleY(0); transition: transform 0.22s var(--ease); }
+.nav.on::before { transform: scaleY(1); }
 .dept.here > .deptRow .nav:not(.on) { background: rgb(30 30 70 / 5%); }
-.drop, .sub { transition: none; }
+.drop { transition: opacity 0.18s, background-color 0.16s; }
 .drop:hover { background: rgb(30 30 70 / 7%); }
 .sub > div { border-left-color: rgb(30 30 70 / 10%); }
 .sub button:hover { background: rgb(30 30 70 / 6%); }
 .sub button.on { background: color-mix(in srgb, var(--store) 13%, #fff); color: var(--store); font-weight: 700; }
-.railFoot { border-top-color: rgb(30 30 70 / 8%); }
-.planRow .nav { background: rgb(255 255 255 / 70%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 90%); }
-.planRow .nav:hover { background: #fff; }
-.foldLeft .planRow .nav { background: none; box-shadow: none; }
-.foldLeft .planRow .nav:hover { background: rgb(30 30 70 / 6%); }
+.railFoot { border-top-color: rgb(35 52 96 / 11%); }
+.planRow .nav { background: none; }
+.planRow .nav:hover { background: rgb(255 255 255 / 80%); }
+.planRow .nav .ic { color: var(--ink); }
 .railFoot .nav.lit { background: #dff3e6; box-shadow: none; }
-.railLabel { border-top-color: rgb(30 30 70 / 8%); }
+.railLabel { border-top-color: rgb(35 52 96 / 11%); }
 
 /* ------------------------------------------------------------ the page in the middle */
 
-#main { padding: 0 14px 30px; background: var(--canvas); border-radius: 0; }
-#title { padding: 16px 0 10px; background: var(--canvas); }
-h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.025em; }
-.crumb { background: var(--soft); }
-.sorts { background: var(--soft); }
-.sorts button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(40 40 90 / 18%); }
+/* A shadow on the scrolling pane made the graphics process work about five times
+   harder while scrolling (measured with scripts/bench), so it gets a plain edge. */
+#main { margin-bottom: 10px; padding: 0 21px 30px; background: #fff; border: 1px solid var(--line); border-radius: 22px; }
+#title { padding: 16px 0 14px; }
+h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.035em; }
+.sorts button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgb(40 40 90 / 17%); }
 
-/* Each product is a white card. */
-#shelves { --min-cell: 180px; --gap: 14px; grid-auto-rows: 326px; gap: 14px var(--gap); overflow: visible; background: none; }
-.item { align-items: stretch; margin-right: 0; padding: 0; border-radius: 22px; background: #fff; box-shadow: var(--ring); contain-intrinsic-size: auto 326px; }
-.item:not(.ghost)::after { content: none; }
-.item > * { width: auto; }
-.item > .forget { top: 8px; right: 8px; box-shadow: var(--ring); }
-.ph { height: 166px; padding: 12px 12px 0; border-radius: 22px 22px 0 0; }
-.ph img { width: 152px; height: 152px; }
-.ph:hover img { transform: scale(1.04); }
+/* One edge runs across the whole row. The price, name and unit price always
+   start at the same height, even when only some products are on special. */
+#shelves {
+  --min-cell: 172px;
+  --gap: 18px;
+  --row: 300px;
+  --space: 20px;
+  --photo: 168px;
+  grid-auto-rows: var(--row);
+  gap: var(--space) var(--gap);
+  background: var(--shelf) 0 var(--photo) / 100% calc(var(--row) + var(--space)) repeat-y;
+}
+.item { contain-intrinsic-size: auto var(--row); }
+.item:not(.ghost)::after { top: calc(var(--photo) + 20px); bottom: 6px; background: var(--divider); }
+.item > .forget { top: 6px; }
+.ph { height: var(--photo); padding: 10px 8px 0; }
+.ph img { width: 156px; height: 156px; }
 .gone .ph img, .tile.gone .peek img, .face.out { filter: none; }
-.ticket { margin-top: 0; padding: 14px 14px 14px; }
+.item .ticket { margin-top: 0; padding: 19px 6px 0; }
+.item .flag { position: absolute; top: calc(8px - var(--photo)); left: 4px; max-width: calc(100% - 8px); pointer-events: none; }
+.item:has(.forget) .flag { max-width: calc(100% - 46px); }
 .flag { font-weight: 700; }
-.cost { margin-top: 6px; }
-.cost .price { font-size: 26px; }
-.nm { font-size: 13.5px; }
-
+.item .cost { margin: 0; flex: none; }
+.item .cost .price { font-size: 25px; }
+.nm { font-size: 13.5px; font-weight: 600; }
+.item .cost:has(> .units) { height: auto; max-height: 50px; align-items: center; row-gap: 2px; }
+.item .cost:has(> .units) .price { font-size: 21px; }
+.item .units button { padding-inline: 5px; }
 .storeDown .mark, .noResults .mark { background: var(--soft); }
-#storeNotice { background: rgb(255 255 255 / 75%); box-shadow: var(--ring); }
+#storeNotice { margin-top: 0; padding: 9px 0; color: var(--muted); border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+#storeNotice .link { color: var(--ink); }
 .removed li { border-top-color: var(--line); }
 
 /* ------------------------------------------------------------ home */
 
 #home h1 { font-size: 34px; font-stretch: 100%; }
 #home h2 { font-stretch: 100%; font-weight: 750; letter-spacing: -0.02em; }
-.arrows button, .seeAll, .fromList, .shopAisles .pills button, .cardChip, .multiChip { background: #fff; box-shadow: var(--ring); }
-.multiChip.on { background: var(--ink); }
-.collection > header .seeAll, .collection > header .arrows button { background: #fff; }
-.highlight { background: #fff; box-shadow: var(--ring); }
-.highlight:hover { background: #fafaff; }
+.fromList { background: var(--ink); color: #fff; }
+.fromList:hover { background: var(--store); }
+.highlight { border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
+.highlight:hover { background: var(--soft); }
 .highlight .mark { background: var(--soft); }
 .dietChip { background: #dff3e6; }
 .dietChip.off { background: var(--soft); }
-.usual { border-radius: 26px; }
+.usual { background: none; color: var(--ink); border-radius: 0; border-left: 1px solid var(--line); }
+@container (max-width: 660px) {
+  .usual { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+}
+.usual .light { background: var(--store); color: #fff; }
+.usual .face { box-shadow: var(--ring); }
 
-/* Tiles stand on white cards, so photos never sit on the wallpaper. */
-.tile, .dial { padding: 10px; border-radius: 20px; background: #fff; box-shadow: var(--ring); }
-.dial { width: 168px; padding-top: 14px; }
-.tile .shot { height: 140px; margin-bottom: 4px; }
-.tile .act { right: 4px; bottom: -4px; }
-.tile .price { font-size: 21px; }
-.tile .shot em { top: 2px; left: 2px; }
-.pantry .tile .shot { height: 108px; }
-.pantry .tile .price { font-size: 19px; }
-.staples .tile .shot { height: 120px; }
-.collection { padding: 16px 16px 10px; }
-.collection .tile { box-shadow: none; }
-.strip:not(.pantry) > :is(.tile, .dial) + :is(.tile, .dial)::before, .pantry > .tile:nth-child(n + 3)::before { content: none; }
-.ring { background: conic-gradient(var(--store) var(--turn), rgb(30 30 70 / 8%) 0); }
-.ring .peek { background: #fff; }
-.pairing { background: #fff; box-shadow: var(--ring); }
+/* A shared ledge below the photos on scrolling shelves, including two-row
+   pantry strips. Extend left into the gap to avoid adding scrollable width. */
+.tile .shot { height: 146px; margin-bottom: 14px; }
+.strip:not(.pantry):has(> .tile) { background: var(--shelf) 0 146px / 100% 12px no-repeat; }
+:is(.pantry, .pairing) .tile .shot::after { content: ''; position: absolute; inset: 100% 0 auto -18px; height: 12px; background: var(--shelf); pointer-events: none; }
+.tile .shot .peek { --py: 0px; }
+.tile .peek img { object-position: bottom; }
+.tile .act { right: 5px; bottom: -10px; }
+.tile .price { font-size: 23px; }
+.tile .shot em { top: 6px; left: 4px; max-width: calc(100% - 8px); }
+:is(#home, #bays) .tile > :not(.shot) { margin-inline: 5px; max-width: calc(100% - 10px); }
+.tile .cost { flex-wrap: wrap; row-gap: 3px; }
+.tile .cost:has(> .units) .price { font-size: 20px; }
+.pantry .tile .price { font-size: 21px; }
+.collection { padding: 0; border-radius: 0; background: none; }
+.collection .tile { padding: 0; border-radius: 0; background: none; }
+.collection > header .seeAll, .collection > header .arrows button { background: var(--soft); }
+.strip:not(.pantry) > .tile + .tile::before, .pantry > .tile:nth-child(n + 3)::before { content: ''; top: auto; height: 72px; }
+.ring { background: conic-gradient(var(--store) var(--turn), var(--line) 0); }
+.pairing { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.pairing .tile { width: 100%; }
+.because { margin-inline: 5px; }
 
-.headline, .dealCard { border: 0; background: linear-gradient(135deg, color-mix(in srgb, var(--store) 12%, #fff), #fff 70%); color: var(--ink); box-shadow: var(--ring); }
-.headline .shot { border: 0; background: #fff; }
-.dealCard .shot { background: #fff; }
+.headline, .dealCard { border: 0; border-radius: 0; background: none; color: var(--ink); }
+.headline { background: radial-gradient(ellipse 48% 80% at 81% 50%, color-mix(in srgb, var(--store) 7%, white), transparent); }
+.headline .shot, .dealCard .shot { border: 0; border-radius: 0; }
+.headline .words { justify-content: center; padding-inline: clamp(16px, 4cqi, 48px); }
+.dealCard { border-bottom: 1px solid var(--line); }
+.dealCard .words { padding-bottom: 54px; }
 .headline strong, .dealCard strong { color: var(--store); font-stretch: 100%; letter-spacing: -0.03em; }
 .headline p, .dealCard p, #home .headline s, #home .dealCard s { color: var(--muted); }
 .headline .keep, .dealCard .keep { color: var(--good); }
 .headline .price { font-size: 38px; }
 .dealCard .price { font-size: 24px; }
 .headline .act .plus { background: var(--store); color: #fff; }
-.headline .act .plus:hover:not(:disabled) { background: var(--store); box-shadow: inset 0 0 0 99px rgb(255 255 255 / 14%); }
+.headline .act .plus:hover:not(:disabled) { transform: none; background: var(--store); box-shadow: inset 0 0 0 99px rgb(255 255 255 / 14%); }
 .dealCard .act .plus:hover:not(:disabled) { background: var(--store); color: #fff; }
 .spreadShape, .dealsShape, .staplesShape { background: var(--soft); }
 
-.aisleTile { background: #fff; box-shadow: var(--ring); }
-.aisleTile:hover { background: #fafaff; transform: none; filter: none; }
+.aisleGrid { gap: 0 16px; }
+.aisleTile { height: 110px; background: none; border-radius: 0; border-bottom: 1px solid var(--line); }
+.aisleTile:hover { transform: none; filter: none; }
+.aisleTile .words { padding: 12px 4px; max-width: 75%; }
+.aisleTile:hover b { text-decoration: underline; }
 .aisleTile img { mix-blend-mode: normal; }
 .aisleTile.hue0 .words .ic { color: #168a49; }
 .aisleTile.hue1 .words .ic { color: #5b45e6; }
@@ -203,30 +226,26 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 
 /* ------------------------------------------------------------ aisle pages */
 
-.sign { background: var(--glass); color: var(--ink); box-shadow: var(--panel); }
+.sign { padding: 4px 0 16px; border-radius: 0; background: none; color: var(--ink); border-bottom: 1px solid var(--line); }
 .signHead b { color: var(--muted); }
-.signToggle { background: var(--soft); color: var(--ink); }
-.signToggle:hover { background: rgb(30 30 70 / 12%); }
-.chip { background: #fff; color: var(--ink); box-shadow: var(--ring); }
-.chip:hover { background: color-mix(in srgb, var(--store) 13%, #fff); color: var(--store); }
-.bayHead { background: var(--canvas); }
+.signToggle, .chip { background: var(--soft); color: var(--ink); }
+.signToggle:hover, .chip:hover { background: color-mix(in srgb, var(--store) 10%, #fff); color: var(--store); }
 .bayHead h2 { font-stretch: 100%; letter-spacing: -0.02em; }
-.bay { contain-intrinsic-size: auto 372px; }
-.bay .strip { padding-bottom: 12px; background: none; }
-.bay .tile { min-height: 292px; }
-.bayBody { min-height: 306px; }
-.moreCard { background: #fff; box-shadow: var(--ring); }
-.moreCard:hover { background: var(--ink); }
+.moreCard { background: none; border-radius: 0; }
+.moreCard:hover { background: none; color: var(--store); }
+.moreCard:hover span { color: var(--ink); }
+.bayWaiting div, .feedWaiting div { background: linear-gradient(var(--soft) 0 0) center 15px / 58% 120px no-repeat, linear-gradient(var(--soft) 0 0) 5px 166px / 48% 20px no-repeat, linear-gradient(var(--soft) 0 0) 5px 200px / 86% 12px no-repeat; border-radius: 0; }
 
 /* ------------------------------------------------------------ trolley */
 
 #cart { color: var(--ink); }
-.full, .mini { bottom: 10px; left: 10px; border-radius: 26px; background: var(--glass); box-shadow: var(--panel); }
+.full, .mini { bottom: 10px; left: 10px; border-radius: 22px; background: var(--glass); box-shadow: var(--panel); }
 .full { width: calc(var(--open-right) - 20px); padding-bottom: 10px; }
 .mini { right: 10px; width: auto; padding-top: 10px; }
 .ch { padding: 12px 12px 6px 18px; }
+.cartCount { background: var(--store); color: white; }
 .ch h3 { font-size: 18px; letter-spacing: -0.02em; }
-.ch button:hover, .mini > button:hover { background: rgb(30 30 70 / 8%); }
+.ch button:hover, .mini > button:hover { background: rgb(35 52 96 / 11%); }
 .ch > button:last-child, .mini > button:last-of-type { background: var(--soft); }
 .ch button.clear { color: var(--muted); }
 .ch button.clear:hover:not(:disabled) { color: var(--ink); background: none; }
@@ -244,7 +263,7 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 #cart .empty b { color: var(--ink); }
 #cart .empty, .stale { color: var(--muted); }
 #cart .warn { color: #a05a00; }
-.sum { background: rgb(255 255 255 / 72%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 90%); }
+.sum { margin-inline: 0; padding: 14px 16px 6px; border-radius: 0; border-top: 1px solid var(--line); background: none; }
 .sum .r > span:first-child { color: var(--muted); }
 .sum .price { font-size: 32px; font-stretch: 100%; }
 .save { color: var(--good); }
@@ -256,10 +275,10 @@ input[role='switch'] { background: rgb(30 30 70 / 20%); }
 #settings input[role='switch']:checked { background: #30b95a; }
 .go:hover:not(:disabled) { filter: none; box-shadow: inset 0 0 0 99px rgb(255 255 255 / 14%); }
 .mini .open { background: var(--soft); }
-.mini .tot { background: rgb(255 255 255 / 72%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 90%); }
+.mini .tot { width: 100%; margin-right: 0; background: none; border-top: 1px solid var(--line); border-radius: 0; }
 .mini .tot .price { font-size: 17px; font-stretch: 100%; }
 .mini .tot.long .price { font-size: 14px; }
-.cartTools button { background: var(--soft); color: var(--ink); }
+.cartTools button { background: none; color: var(--ink); }
 .cartTools button:hover { background: rgb(30 30 70 / 12%); }
 .nudge:hover { filter: none; }
 .budget { color: var(--muted); }
@@ -283,13 +302,19 @@ dialog { border-radius: 28px; background: #fff; box-shadow: 0 0 0 1px rgb(30 30 
 #detail .addBar .act .plus:hover:not(:disabled) { filter: none; box-shadow: inset 0 0 0 99px rgb(255 255 255 / 14%); }
 #detail .ticket .price { font-size: 36px; }
 .addBar > span .price { font-size: 24px; }
+.match, .swapCard, .aiCard, #tools .compared, #tools .missed { padding-inline: 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.swapRow.now, .swapFoot { border-radius: 0; }
 .matchFoot .plus { background: var(--store); color: #fff; box-shadow: none; }
 .matchFoot .plus:hover:not(:disabled) { box-shadow: inset 0 0 0 99px rgb(255 255 255 / 14%); }
 .swapTotal > .price { font-size: 32px; font-stretch: 100%; }
 .swapRow > .price { font-size: 22px; }
 .swapRow.was > .price { font-size: 17px; }
 .swapSummary > .solid:hover:not(:disabled) { filter: none; }
-.balance strong { font-stretch: 100%; }
+.balance { padding-inline: 0; border-radius: 0; background: none; color: var(--ink); }
+.balance small, .balance p { color: var(--muted); }
+.balance strong { color: var(--store); font-stretch: 100%; }
+.balance progress::-webkit-progress-bar { background: var(--soft); }
+.balance progress::-webkit-progress-value { background: var(--store); }
 
 /* ------------------------------------------------------------ welcome */
 
@@ -297,8 +322,19 @@ dialog { border-radius: 28px; background: #fff; box-shadow: 0 0 0 1px rgb(30 30 
 .hello p { color: var(--muted); }
 .hello .skip { color: var(--ink); }
 .hello h1, .choices b { font-stretch: 100%; letter-spacing: -0.03em; }
-.choices { color: #fff; }
-.choices > div { border-radius: 30px; }
+.choices { align-self: center; width: min(100%, 1080px); gap: 0; margin-bottom: 4vh; background: var(--glass); border-radius: 24px; box-shadow: var(--panel); }
+.choices > div { justify-content: center; background: none; padding: 3vw; }
+.choices > div + div { border-radius: 0; border-left: 1px solid var(--line); }
+.choices b { color: var(--store); font-size: clamp(34px, 5vw, 60px); }
+.choices span { font-size: 16px; }
+.choices button { background: var(--soft); color: var(--ink); }
+.choices button:hover:not(:disabled) { background: var(--line); }
+.choices button.pick, .choices button.start { background: var(--store); color: white; }
+.choices button:is(.pick, .start):hover:not(:disabled) { background: var(--ink); }
+@media (max-height: 680px) {
+  .hello { padding: 32px 16px 22px; gap: 8px; }
+  .hello img { width: 56px; height: 56px; }
+}
 #toast { background: rgb(25 25 35 / 90%); }
 
 /* ------------------------------------------------------------ the assistant */
@@ -307,7 +343,9 @@ dialog { border-radius: 28px; background: #fff; box-shadow: 0 0 0 1px rgb(30 30 
 .aiIntro h2 { font-stretch: 100%; letter-spacing: -0.02em; }
 .aiGear, .aiAdd { background: #fff; box-shadow: var(--ring); }
 .aiAdd:hover, .aiAdd[aria-expanded='true'] { background: var(--ink); }
-.aiIdea, .aiCard { background: #fff; }
+.aiIdeas { grid-template-columns: 1fr; gap: 0; }
+.aiIdea { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.aiIdea:hover { background: var(--soft); box-shadow: none; transform: none; }
 .aiAsk { background: var(--store, var(--ink)); }
 .aiBox { background: #fff; box-shadow: var(--ring); }
 .aiBox:focus-within { box-shadow: 0 0 0 3px rgb(69 39 255 / 32%); }
@@ -317,6 +355,7 @@ dialog { border-radius: 28px; background: #fff; box-shadow: 0 0 0 1px rgb(30 30 
 /* ------------------------------------------------------------ a laptop's height and width */
 
 @media (max-height: 820px) {
+  .sum { padding-block: 10px 2px; }
   .sum .price { font-size: 26px; }
   #detail .ticket .price { font-size: 28px; }
   .cartTools button { background: none; color: var(--muted); }

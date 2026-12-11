@@ -4,7 +4,7 @@
 import { dealText, percentOff as off } from '../core/pricing.js';
 import { SHOP_NAMES } from '../core/shops.js';
 import { metaFor, shelfFlag } from './dialogs.js';
-import { dollars, el, picture, price } from './ui.js';
+import { dollars, el, icon, picture, price } from './ui.js';
 
 export const badgeFor = (product) => (product.multibuy ? dealText(product.multibuy) : off(product) ? `−${off(product)}%` : '');
 
@@ -34,11 +34,48 @@ export function createTiles({ trolley, openDetail }) {
       }),
       // Which of the two clearance shops sells it.
       product.shop && el('small', { class: 'from' }, SHOP_NAMES[product.shop]),
-      el('button', { class: 'title', onclick: () => openDetail(product), title: product.name }, product.name),
+      el('button', { class: 'title', onclick: () => openDetail(product), title: product.name }, el('span', {}, product.name)),
       size,
       flag && el('span', { class: 'flag' }, flag),
     );
   }
 
   return { tile, open };
+}
+
+// Home and aisle rows use the same paging controls. Batch geometry reads before
+// changing any buttons, including after a resize or a side panel change.
+const pending = new Set();
+function measureRows() {
+  const updates = Array.from(pending, (read) => read());
+  pending.clear();
+  for (const update of updates) update();
+}
+
+export function shelfArrows(body) {
+  const move = (direction) => {
+    const strip = body.querySelector('.strip');
+    strip?.scrollBy({ left: direction * strip.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  };
+  const back = el('button', { onclick: () => move(-1), 'aria-label': 'Previous products' }, icon('left'));
+  const next = el('button', { onclick: () => move(1), 'aria-label': 'Next products' }, icon('right'));
+  const node = el('div', { class: 'arrows', hidden: true }, back, next);
+
+  function read() {
+    const strip = body.querySelector('.strip');
+    const end = strip ? strip.scrollWidth - strip.clientWidth : 0;
+    const left = strip?.scrollLeft ?? 0;
+    return () => {
+      node.hidden = end <= 4;
+      back.disabled = left <= 2;
+      next.disabled = left >= end - 2;
+    };
+  }
+  function measure() {
+    if (!pending.size) requestAnimationFrame(measureRows);
+    pending.add(read);
+  }
+  // Scroll doesn't bubble. Capture it here so a replacement strip works too.
+  body.addEventListener('scroll', measure, { capture: true, passive: true });
+  return { node, measure };
 }
