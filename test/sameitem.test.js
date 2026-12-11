@@ -119,3 +119,68 @@ test('across stores, only a matched product can be offered in place of one in th
   assert.deepEqual(cards[0].items.map((line) => [line.product.id, line.replaces?.id ?? null]), [['cj:skittles', 'n1'], ['rtc:unicorns', null]]);
   assert.deepEqual(result.not_shown.map((entry) => entry.product_id), ['cj:raisins', 'n2']);
 });
+
+test('equivalent pack notation and names match in either direction', () => {
+  for (const [a, b] of [
+    [item('Fizz Cola 6-pack x 330 mL', '330ml'), item('Fizz Cola', '6 × 330ml')],
+    [item('Fizz Cola 330ml × 6-pack', ''), item('Fizz Cola', '6 x 330 ml')],
+    [item('Farm Oats 1,000 grams', ''), item('Farm Oats', '1kg')],
+    [item('Farm Oats 1 kilogram', ''), item('Farm Oats', '1000g')],
+    [item('Sparkling Water 1.5 liters', ''), item('Sparkling Water', '1500ml')],
+    [item('Beans 400-g', ''), item('Beans', '400g')],
+    [item('Sunbites Grainwaves Sour Cream & Chives', '140g'), item('Sunbites Grain Waves Sour Cream and Chives', '140g')],
+    [item("Griffin's Super Wine Biscuits", '250g'), item('Griffins Biscuits Superwine 250g', '')],
+    [item('Red Bull Sugar Free Energy Drink', '250ml'), item('Red Bull Energy Drink Sugarfree 250ml', '')],
+    [item('Zero Sugar Soft Drink', '1L'), item('Zero Sugar Soft-Drink', '1000ml')],
+    [item('Tablets 500 mg', '20pk'), item('Tablets 500mg', '20 pack')],
+    [item('Milk 1.50% Fat', '1L'), item('Milk 1.5 % Fat', '1 litre')],
+  ]) {
+    for (const [left, right] of [[a, b], [b, a]]) {
+      assert.equal(matchKind(left, right), 'name', left.name + ' / ' + right.name);
+    }
+  }
+});
+
+test('conflicting counts, strengths and units stay out of comparisons in both directions', () => {
+  const coded = (size) => item('Fizz Cola', size, { barcode: '0123456789012' });
+  for (const [a, b] of [
+    [coded('6pk'), coded('4 x 330ml')],
+    [coded('4 x 330ml'), coded('6 x 220ml')],
+    [coded('1kg'), coded('1L')],
+    [item('Fizz Cola 6-pack x 330ml', '330ml'), item('Fizz Cola', '330ml')],
+    [item('Milk 1.5% Fat', '1L'), item('Milk 5.1% Fat', '1L')],
+    [item('Tablets 0.5mg', '20pk'), item('Tablets 5mg', '20pk')],
+    [item('Red Bull Sugar Free Energy Drink', '250ml'), item('Red Bull Energy Drink', '250ml')],
+    [item('Farm Gluten-Free Bread', '500g'), item('Farm Bread', '500g')],
+    [item('Grade 6 Eggs', '12pk'), item('Grade 7 Eggs', '12pk')],
+    [item('Vitamin A', '60pk'), item('Vitamin', '60pk')],
+    [item('Beans', '1kg', { perKg: true }), item('Beans', '1kg')],
+  ]) {
+    for (const [left, right] of [[a, b], [b, a]]) {
+      assert.ok([null, 'size'].includes(matchKind(left, right)), JSON.stringify([left, right]));
+    }
+  }
+  assert.equal(matchKind(coded('6pk'), coded('6 x 330ml')), 'barcode');
+  assert.equal(worthChecking(coded('1kg'), coded('1L')), 0);
+});
+
+test('multipack comparisons are symmetric across counts, unit sizes and title formats', () => {
+  const packs = [];
+  for (const count of [2, 4, 6, 12]) {
+    for (const ml of [125, 250, 330, 500]) {
+      const formats = [
+        item('Fizz Cola', count + ' × ' + ml + ' ml'),
+        item('Fizz Cola ' + ml + 'ml x ' + count + 'pk', ml + 'ml'),
+        item('Fizz Cola ' + count + '-pack x ' + ml + 'ml', ''),
+        item('Fizz Cola ' + count + 'pk', count * ml / 1000 + 'L'),
+      ];
+      for (const product of formats) packs.push({ count, ml, product });
+    }
+  }
+  for (const a of packs) {
+    for (const b of packs) {
+      const expected = a.count === b.count && a.ml === b.ml ? 'name' : 'size';
+      assert.equal(matchKind(a.product, b.product), expected, JSON.stringify([a, b]));
+    }
+  }
+});

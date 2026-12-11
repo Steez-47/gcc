@@ -1,7 +1,7 @@
 // Compare one trolley with each other enabled store. Every store has its own
 // progress and totals: the subsets they can actually supply may be different.
 
-import { priceGap, summarise, unitGap } from '../core/compare.js';
+import { priceGap, pricedPack, summarise, unitGap } from '../core/compare.js';
 import { comparisonStores } from '../core/shops.js';
 import { flagFor, metaFor } from './dialogs.js';
 import { NAMES, call, dollars, el, isOutage, picture, shopName } from './ui.js';
@@ -9,7 +9,7 @@ import { NAMES, call, dollars, el, isOutage, picture, shopName } from './ui.js';
 const AT_ONCE = 4;
 const MOST = 60;
 
-const side = (product, cents, note, openDetail) =>
+const side = (product, cents, note, openDetail, priced = product) =>
   el(
     'div',
     { class: 'compareSide' },
@@ -17,7 +17,7 @@ const side = (product, cents, note, openDetail) =>
     el('span', {},
       el('small', {}, shopName(product)),
       el('button', { class: 'nm', onclick: () => openDetail(product) }, product.name),
-      el('small', {}, [metaFor(product), note].filter(Boolean).join(' · ')),
+      el('small', {}, [metaFor(priced), note].filter(Boolean).join(' · ')),
       product.shop && el('small', { class: product.pastDate ? 'warn' : '' }, flagFor(product)),
     ),
     el('b', {}, dollars(cents)),
@@ -44,14 +44,16 @@ export function createCompare({ open, trolley, openDetail, storeNote, state }) {
     else if (row.otherSize) why = 'Different pack size';
     else if (row.outOfStock) why = `Out of stock at ${there}`;
     else if (row.closest) why = `Price unavailable at ${there}`;
-    const alternative = row.otherSize?.product;
-    const gap = alternative && unitGap(row.product, alternative, shopName(row.product), shopName(alternative));
+    const { product: alternative, packs, cost } = row.otherSize ?? {};
+    const mine = alternative ? pricedPack(row.product, row.costCents, row.quantity) : row.product;
+    const theirs = alternative && pricedPack(alternative, cost, packs);
+    const gap = alternative && unitGap(mine, theirs, shopName(row.product), shopName(alternative));
     return el(
       'article',
       { class: 'swapCard missed' },
       el('p', { class: 'why' }, why),
-      side(row.product, row.costCents, times(row), openDetail),
-      alternative && side(alternative, alternative.priceCents, 'One pack', openDetail),
+      side(row.product, row.costCents, times(row), openDetail, mine),
+      alternative && side(alternative, cost, packs === 1 ? 'One pack' : `${packs} packs`, openDetail, theirs),
       gap && el('p', { class: 'closest' }, gap.text),
     );
   }

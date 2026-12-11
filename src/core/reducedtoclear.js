@@ -68,8 +68,11 @@ export function bestBefore(description, now = new Date()) {
 
 const photo = (url) => `${url}${url.includes('?') ? '&' : '?'}width=400`;
 
+// The barcode must describe the variant whose price we display.
+const variantOf = (item) => item.variants?.find((entry) => entry.available) ?? item.variants?.[0];
+
 export function normalizeProduct(item, now = new Date()) {
-  const variant = item.variants?.find((entry) => entry.available) ?? item.variants?.[0];
+  const variant = variantOf(item);
   const priceCents = toCents(Number(variant?.price));
   if (!priceCents || !item.handle) return null;
   const compareCents = toCents(Number(variant.compare_at_price));
@@ -170,7 +173,7 @@ export function createReducedToClear({ fetchImpl, client = createClient({ burst:
         if (error.status === 404) return null;
         throw error;
       }
-      const code = data.variants?.[0]?.barcode;
+      const code = variantOf(data)?.barcode;
       const text = plainText(data.description ?? '');
       return {
         retailer: CLEARANCE,

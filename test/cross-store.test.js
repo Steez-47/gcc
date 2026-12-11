@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { pickMatch, summarise, unitGap } from '../src/core/compare.js';
+import { compareLine, pickMatch, summarise, unitGap } from '../src/core/compare.js';
 import { matchKind, packOf } from '../src/core/sameitem.js';
 import { createService } from '../src/core/service.js';
 import { createShopTools } from '../src/core/shoptools.js';
@@ -264,4 +264,68 @@ test('Ask GCC shows a completed comparison before the offline store finishes ret
   assert.deepEqual(cards.map((card) => card.store), ['clearance']);
   fail(new Error('Could not reach Woolworths'));
   assert.deepEqual((await comparison).could_not_check, ['Woolworths']);
+});
+
+test('a fifth namesake cannot bypass barcode verification when the first four disagree', async (t) => {
+  const shelf = Array.from({ length: 5 }, (_, i) => ({ ...cheap, id: 'rtc:' + i }));
+  const checked = [];
+  const service = await serviceFor(t, shelf, { detail: async (id) => {
+    checked.push(id);
+    return { barcode: '9420000000002' };
+  } });
+  await service.setClearance(true);
+  const { entries } = await service.compareProduct({ ...milk, barcode: '9420000000001' }, 'clearance');
+  assert.equal(entries.some((entry) => entry.kind), false);
+  assert.equal(new Set(checked).size, 5);
+});
+
+test('a barcode query can supply a missing code for a previously seen listing', async (t) => {
+  const blue = { ...milk, retailer: 'woolworths', id: 'w1', name: 'Anchor Blue Top' };
+  const barcode = '9420000000001';
+  const service = await serviceFor(t, [], { woolworths: async ({ query }) => ({
+    products: [query === barcode ? { ...blue, barcode } : blue],
+  }) });
+  const { entries } = await service.compareProduct({ ...milk, barcode: '9 420-000-000-001' }, 'woolworths');
+  assert.equal(entries.find((entry) => entry.product.id === blue.id)?.kind, 'barcode');
+});
+
+test('Grain Waves in a different pack is a suggestion only, in both directions', () => {
+  const can = { ...cheap, name: 'Sunbites Grainwaves Sour Cream & Chives Can 150g', size: '150g', barcode: '9310015259449' };
+  const bag = { ...milk, name: 'Sunbites Grain Waves Sour Cream & Chives', brand: 'Sunbites', size: '140g' };
+  for (const [a, b] of [[can, bag], [bag, can]]) {
+    assert.equal(matchKind(a, b), 'size');
+    assert.equal(pickMatch(a, [{ product: b }]).match, null);
+  }
+  assert.equal(matchKind(can, { ...bag, size: '150g' }), null);
+  assert.equal(matchKind(can, { ...bag, name: 'Sunbites Grain Waves Salsa' }), null);
+  assert.equal(matchKind(can, { ...bag, name: bag.name + ' Bottle' }), null);
+  assert.equal(matchKind(can, { ...bag, name: bag.name + ' Gluten Free' }), null);
+});
+
+test('different-size trolley cards show the quantity and multibuy price used for the unit comparison', async () => {
+  const twoForFive = { ...smaller, priceCents: 350, multibuy: { id: 'milk', qty: 2, cents: 500 } };
+  const row = compareLine({ product: milk, quantity: 1, found: [{ store: 'clearance', kind: 'size', product: twoForFive }] }, 'clearance');
+  assert.equal(row.otherSize.packs, 2);
+  assert.equal(summarise([row]).thereCents, 0);
+  const page = createPage({ compareTrolley: async () => ({ rows: [row] }) });
+  const { createCompare } = await import('../src/renderer/compare.js');
+  const body = page.find('#tools');
+  await createCompare({
+    open: () => ({ body, current: () => true }), state: { settings: { clearance: true } },
+    trolley: { shopping: () => 'newworld', lines: () => [{ product: milk }] }, storeNote: () => null,
+  })();
+  await page.findAll('.compareStores button')[1].click();
+  assert.match(body.textContent, /Different pack size.*2 packs.*\$5\.00.*\$0\.50 per L cheaper at Reduced to Clear/);
+  assert.doesNotMatch(body.textContent, /\$3\.50/);
+});
+
+test('a verified barcode result takes priority over an earlier name-only match', async (t) => {
+  const barcode = '9420000000001';
+  const namesake = { ...milk, id: 'name', retailer: 'woolworths' };
+  const verified = { ...namesake, id: 'verified', name: 'Anchor Blue Top', barcode };
+  const service = await serviceFor(t, [], { woolworths: async ({ query }) => ({
+    products: [query === barcode ? verified : namesake],
+  }) });
+  const { entries } = await service.compareProduct({ ...milk, barcode }, 'woolworths');
+  assert.equal(pickMatch(milk, entries).match.id, verified.id);
 });

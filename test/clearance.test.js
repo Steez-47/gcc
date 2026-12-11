@@ -438,3 +438,18 @@ test('each shop is sent only its own part of the trolley', async () => {
   assert.deepEqual(sent, [['crackerjack', ['cj:ax2']], ['reducedtoclear', ['rtc:bx1']]]);
   await assert.rejects(service.fillShopCart('newworld'), /Unknown shop/);
 });
+
+test('Reduced to Clear reads the barcode of the variant it priced', async () => {
+  const record = {
+    title: 'COLA 330ML', handle: 'cola',
+    variants: [
+      { id: 1, available: false, barcode: '9420000000001', price: '1.99' },
+      { id: 2, available: true, barcode: '9420000000002', price: '2.49' },
+    ],
+  };
+  const shop = createReducedToClear({ client: { request: async () => record } });
+  const product = reducedProduct(record);
+  assert.equal(product.variantId, 2);
+  assert.equal(product.priceCents, 249);
+  assert.equal((await shop.detail(record.handle)).barcode, record.variants[1].barcode);
+});

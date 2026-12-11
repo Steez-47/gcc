@@ -79,6 +79,12 @@ function withUnit(product) {
   return { ...product, unitPrice: { per: per ?? 'ea', cents } };
 }
 
+// For trolley alternatives, derive both unit prices from the quantities and
+// amounts actually priced, including multibuys and limits on specials.
+export function pricedPack(product, costCents, packs) {
+  return withUnit({ ...product, priceCents: costCents / packs, unitPrice: null });
+}
+
 /** For different sizes, compare only on a common measure. */
 export function unitGap(mine, theirs, here, there) {
   mine = withUnit(mine);
