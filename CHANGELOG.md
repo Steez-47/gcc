@@ -16,7 +16,7 @@ In Nightly builds, not yet in a release.
   things to add or swap and cannot change your trolley or check out.
 - Home picks from what you have had in your trolley.
 - A **Multi buy** filter on Specials, showing only what gets cheaper when you buy more than one.
-- Compare your whole trolley with the other store: the total there, who is cheaper on each item, and what has no match.
+- Compare products and trolleys across New World, Woolworths and the optional Clearance tab. Each store shows its own matched items and totals, so you can still compare when another store is down.
 - Ask GCC can say whether what is in your trolley is cheaper at a store you have added, Clearance included. It counts only the very same product, by barcode or by brand, name and size, and says when it is a different pack size.
 - Clear trolley, which empties the whole trolley at once, with Undo.
 - Remove anything from Your usuals that is not a usual of yours, and put it back later.
@@ -28,7 +28,7 @@ In Nightly builds, not yet in a release.
 - Your usual shop, your usuals, running low and buy again come only from your
   store account's order history. Things only added to the trolley are weaker
   suggestions.
-- The other store's price sits just under a product's own price and name, and shows without scrolling in a small window.
+- Product pages, the trolley and Ask GCC use the same barcode and pack checks. Ask GCC shows the paired listings and keeps other sizes and sold-out items out of savings and cross-store swaps.
 - Packs of 500 g or less show their unit price per 100 g instead of per kg.
 - The arrows for the biggest drops sit above the row they scroll.
 - First run asks for your Woolworths and your New World store before you start shopping. If either was never chosen, GCC says so and offers to set it.

@@ -252,7 +252,7 @@ test('the tab is off until turned on, and keeps a trolley here with bundles and 
 
   assert.deepEqual(await service.counterpart(product), []);
   await assert.rejects(service.usuals('clearance'), /can’t do that/);
-  await assert.rejects(service.compareTrolley('clearance'), /can’t do that/);
+  assert.equal((await service.compareTrolley('clearance', null, 'newworld')).rows[0].match, null);
   await assert.rejects(service.setStore('clearance', 'x'), /can’t do that/);
 
   // Picking out both shops is the same as picking out neither.

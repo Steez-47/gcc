@@ -53,9 +53,9 @@ function instructions({ stores, locations, settings, today }) {
 
   const many = several && `Using more than one store:
 - Pass \`store\` to say which one. Ask the stores in the same turn.
-- Whether their trolley, or a product, is cheaper at another store: use compare_stores, never your own searching and pairing. What it matches is the same product. Anything else is not, however close the name: never call it the same or cheaper than theirs, or offer it in its place. Finding no match is an ordinary answer: say so plainly, without searching for it again.
-- Asked only about other stores, answer with compare_stores alone; swaps within a store are for a cheaper trolley. Never put two replacements for one item in a list.
-- To move something to the cheaper store, call suggest_items with the match and \`replaces_product_id\`.
+- For a comparison, use compare_stores. Pass the source store and null for its trolley. For a named product, first find the exact brand, variety and pack in the source store only, then pass its id. Ask which one if the source is ambiguous. Never pair independent searches or compare different varieties.
+- Only pairs under matches can be offered as the same product with suggest_items and replaces_product_id. Use the quantity compared. Each comparison card already shows the two listings. Give the saving and number matched at each store. Never compare totals for different sets of items.
+- Say when a store could not be checked. If no match was found, say so and stop. Mention other_sizes separately and only by unit price. Never offer those as swaps. For a store comparison alone, leave out within-store swaps.
 - Say which store each thing is from. Do not send them to another store to save a few cents.
 - Each store has its own trolley. One suggest_items call may mix stores, and each Add goes into that store’s trolley.`;
 
@@ -118,8 +118,17 @@ export function createAssistant({ service, model: client, now = () => new Date()
 
   async function storeName(retailer) {
     const id = service.getSettings().stores[retailer];
-    const stores = await service.stores(retailer).catch(() => []);
-    return stores.find((store) => store.id === id)?.name ?? null;
+    if (!id) return null;
+    // Location names are optional context. A store outage must not delay the
+    // entire question while its store directory retries.
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve([]), 1500); });
+    try {
+      const stores = await Promise.race([service.stores(retailer).catch(() => []), timeout]);
+      return stores.find((store) => store.id === id)?.name ?? null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   return {
@@ -127,7 +136,8 @@ export function createAssistant({ service, model: client, now = () => new Date()
      * Answers one question. `onEvent` hears, as they happen: `{ type: 'text', text }`;
      * `{ type: 'tool', id, name, args }` when a tool starts, `{ type: 'found', id,
      * query, total, products }` as it turns products up and `{ type: 'done', id,
-     * failed }` when it ends; and `{ type: 'suggestion', ... }`.
+     * failed }` when it ends; `{ type: 'comparison', ... }` for each store with
+     * matched items and `{ type: 'suggestion', ... }` for proposed additions.
      */
     async ask(retailer, question, { model = DEFAULT_MODEL, effort = DEFAULT_EFFORT, onEvent = () => {} } = {}) {
       let chat = chatFor(retailer);
@@ -154,7 +164,11 @@ export function createAssistant({ service, model: client, now = () => new Date()
           settings: service.getSettings(),
           today: now().toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
         });
-        const context = { retailer, stores, chat, onSuggestion: (suggestion) => signal.aborted || onEvent({ type: 'suggestion', ...suggestion }) };
+        const context = {
+          retailer, stores, chat,
+          onSuggestion: (suggestion) => signal.aborted || onEvent({ type: 'suggestion', ...suggestion }),
+          onComparison: (comparison) => signal.aborted || onEvent({ type: 'comparison', ...comparison }),
+        };
         for (let round = 0; round < rounds; round++) {
           signal.throwIfAborted();
           const reply = await client.respond(

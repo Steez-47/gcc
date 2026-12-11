@@ -2,18 +2,17 @@
 // shopper buys, and put suggestions in front of them. None of it changes a
 // trolley; the shopper does that, by pressing Add on a suggestion.
 
+import { available, compareLine, sourceAvailable, summarise } from './compare.js';
 import { bestRateCents, totalCents } from './pricing.js';
 import { priceVerdict } from './prices.js';
 import { proteinPerDollar } from './protein.js';
 import { isLink } from './recipe.js';
 import { canSuggest } from './recommend.js';
-import { packOf } from './sameitem.js';
 import { CLEARANCE, SHOP_NAMES, STORE_NAMES } from './shops.js';
 
 const SEARCHES = 8; // at once
 const SUGGESTIONS = 40;
 const TEXT_CHARS = 600; // of each part of a product's description
-const SIZE_RANGE = 3; // another size further off than this, either way, is not much use
 
 const money = (cents) => (cents == null ? null : `$${(cents / 100).toFixed(2)}`);
 const price = (product) => (product.priceCents == null ? null : `${money(product.priceCents)}${product.perKg ? '/kg' : ''}`);
@@ -47,54 +46,7 @@ export function sellable(product, wanted) {
   return Number((product.qtyMin + steps * product.qtyStep).toFixed(3));
 }
 
-/** What one store has of an item, set against what is paid for it now. Null for a size too far off to matter. */
-function compared(item, store, found) {
-  const { product, quantity } = item;
-  const here = item.costCents ?? totalCents([{ product, quantity }]);
-  const inStock = (match) => match.product.inStock !== false && match.product.priceCents > 0;
-  const cost = (other, amount) => totalCents([{ product: other, quantity: amount }]);
-
-  const same = found.filter((match) => match.kind !== 'size');
-  const best = same.filter(inStock).sort((a, b) => cost(a.product, quantity) - cost(b.product, quantity))[0];
-  if (best) {
-    const there = cost(best.product, quantity);
-    return {
-      match: best,
-      matched_on: best.kind === 'barcode' ? 'same barcode' : 'same brand, name and size',
-      costs: money(there),
-      ...(there < here ? { saves: money(here - there) } : there > here ? { dearer_by: money(there - here) } : { same_price: true }),
-      savedCents: here - there,
-    };
-  }
-
-  // The same product in another size, going by what each gram, millilitre or item comes to.
-  const mine = packOf(product);
-  const measure = mine.total ? 'total' : 'count';
-  const sizes = found
-    .filter((match) => match.kind === 'size' && inStock(match))
-    .flatMap((match) => {
-      const pack = packOf(match.product);
-      const ratio = pack[measure] / mine[measure];
-      if (!(ratio >= 1 / SIZE_RANGE && ratio <= SIZE_RANGE)) return [];
-      const packs = Math.max(1, Math.round(quantity / ratio));
-      const there = cost(match.product, packs);
-      return [{ match, packs, there, rate: there / (packs * pack[measure]) / (here / (quantity * mine[measure])) }];
-    })
-    .sort((a, b) => a.rate - b.rate);
-  if (sizes.length) {
-    const [{ match, packs, there, rate }] = sizes;
-    const percent = Math.round(Math.abs(1 - rate) * 100);
-    return {
-      match,
-      matched_on: 'same product, another size',
-      quantity_for_about_as_much: packs,
-      costs: money(there),
-      per_unit: !percent ? 'about the same' : `${percent}% ${rate < 1 ? 'cheaper' : 'dearer'}`,
-    };
-  }
-  const sold = same[0];
-  return sold ? { match: sold, matched_on: 'the same, but out of stock there' } : null;
-}
+const pairKey = (from, to) => JSON.stringify([from.retailer, from.id, to.retailer, to.id]);
 
 const text = (description) => ({ type: 'string', description });
 const orNull = (description) => ({ type: ['string', 'null'], description });
@@ -129,8 +81,8 @@ export function toolsFor(stores) {
       ? [
           tool(
             'compare_stores',
-            'What the very same products cost at the other stores you may use. It counts only the same product (same barcode, or same brand, name and size), or that product in another size. Anything merely similar is left out, and must not be put forward as the same.',
-            { ...at, product_ids: { type: ['array', 'null'], items: { type: 'string' }, description: 'Ids from another tool, or null for everything in the trolley of `store`' } },
+            'Compare one source store with all other allowed stores. Only available, same-size matches count. Different sizes are listed separately for unit price only. Never pair search results yourself.',
+            { ...at, product_ids: { type: ['array', 'null'], items: { type: 'string' }, description: 'Exact product IDs from the source store only. Use null for its whole trolley.' } },
           ),
         ]
       : []),
@@ -308,58 +260,89 @@ export function createShopTools({ service }) {
       };
     },
 
-    async compare_stores({ retailer, stores, chat, onFound }, { product_ids }) {
-      const products = product_ids?.map((id) => {
+    async compare_stores({ retailer, stores, chat, onFound, onComparison }, { product_ids }) {
+      const products = product_ids && [...new Set(product_ids)].map((id) => {
         const product = known(chat, id);
-        return { ...product, retailer: storeOf(product, { stores, retailer }) };
+        if (storeOf(product, { stores, retailer }) !== retailer) throw new Error(`Choose products from ${STORE_NAMES[retailer]} only. Other stores are checked automatically.`);
+        return { ...product, retailer };
       });
-      const { rows, problems, skipped } = await service.findElsewhere(retailer, stores, products);
-      if (!rows.length) return { note: product_ids ? 'No products were given.' : `The ${STORE_NAMES[retailer]} trolley is empty, so there is nothing to compare.` };
-      /** The stores that did answer about this one, whether or not they had it. */
-      const answered = (row) => stores.filter((store) => store !== row.product.retailer && !row.unchecked.includes(store));
-      if (rows.every((row) => !answered(row).length && !row.found.length)) throw new Error(Object.entries(problems).map(([store, why]) => `Could not check ${STORE_NAMES[store]}: ${why}`).join('. '));
-
+      // The shopper can read the first store’s matches while the next is still answering.
+      const summaries = new Map();
+      const onStore = (store, rows, notice) => {
+        const lines = rows.map((row, index) => ({ ...compareLine(row, store), index }));
+        const summary = summarise(lines);
+        summaries.set(store, summary);
+        const { compared, hereCents, thereCents } = summary;
+        if (compared.length) onComparison?.({ store, compared, hereCents, thereCents, checked: rows.length, notice });
+      };
+      const { rows, problems, skipped } = await service.findElsewhere(retailer, stores, products, { onStore });
+      if (!rows.length) return { note: products ? 'No products were given.' : `The ${STORE_NAMES[retailer]} trolley is empty, so there is nothing to compare.` };
+      const destinations = stores.filter((store) => store !== retailer);
       const matches = [];
       const missing = [];
+      const sizes = [];
+      const unavailable = rows.filter((row) => !sourceAvailable(row))
+        .map((row) => ({ name: row.product.name, store: STORE_NAMES[retailer], reason: 'source price or stock unavailable' }));
       const shown = [];
+      const totals = [];
+      const paired = rows.map(() => []);
       let saved = 0;
-      for (const row of rows) {
-        const found = stores.flatMap((store) => {
-          const result = compared(row, store, row.found.filter((match) => match.store === store));
-          return result ? [result] : [];
-        });
-        if (!found.length) {
-          const asked = answered(row);
-          if (asked.length) missing.push({ name: row.product.name, not_found_at: asked.map((store) => `${STORE_NAMES[store]}${row.partly.includes(store) ? ' (only partly checked)' : ''}`) });
-          continue;
+      for (const store of destinations) {
+        const { compared, unmatched, hereCents, thereCents } = summaries.get(store);
+        if (compared.length) {
+          totals.push({ store: STORE_NAMES[store], matched: compared.length, here: money(hereCents), there: money(thereCents) });
+          saved = Math.max(saved, hereCents - thereCents);
         }
-        saved += Math.max(0, ...found.map((result) => result.savedCents ?? 0));
-        matches.push({
-          // What suggest_items will accept as standing in for this one.
-          [product_ids ? 'product' : 'in_trolley']: {
-            ...see(chat, row.product),
-            store: STORE_NAMES[row.product.retailer],
-            quantity: row.quantity,
+        for (const { index, product, match, kind, costCents, thereCents: cost } of compared) {
+          chat.matched.add(pairKey(product, match));
+          shown.push(match);
+          paired[index].push({
+            store: STORE_NAMES[store], ...see(chat, match),
+            matched_on: kind === 'barcode' ? 'same barcode' : 'same brand, name and size',
+            costs: money(cost),
+            ...(cost < costCents ? { saves: money(costCents - cost) } : cost > costCents ? { dearer_by: money(cost - costCents) } : { same_price: true }),
+          });
+        }
+        for (const line of unmatched) {
+          const source = { name: line.product.name, size: line.product.size, store: STORE_NAMES[store] };
+          if (line.otherSize) {
+            const { product, packs, cost, rate } = line.otherSize;
+            const percent = Math.round(Math.abs(1 - rate) * 100);
+            sizes.push({
+              ...source, other_pack: describe(product), quantity_for_about_as_much: packs, costs: money(cost),
+              per_unit: !percent ? 'about the same' : `${percent}% ${rate < 1 ? 'cheaper' : 'dearer'}`,
+            });
+          }
+          if (line.closest && !available(line.closest)) unavailable.push({ ...source, reason: line.outOfStock ? 'out of stock' : 'price unavailable' });
+        }
+      }
+      rows.forEach((row, index) => {
+        if (!sourceAvailable(row)) return;
+        const elsewhere = paired[index];
+        const absent = destinations.filter((store) => !row.unchecked.includes(store) && !row.found.some((entry) => entry.store === store));
+        if (absent.length) missing.push({ name: row.product.name, not_found_at: absent.map((store) => `${STORE_NAMES[store]}${row.partly.includes(store) ? ' (only partly checked)' : ''}`) });
+        if (elsewhere.length) matches.push({
+          [products ? 'product' : 'in_trolley']: {
+            ...see(chat, row.product), store: STORE_NAMES[retailer], quantity: row.quantity,
             costs: money(row.costCents ?? totalCents([{ product: row.product, quantity: row.quantity }])),
           },
-          elsewhere: found.map(({ match, savedCents: _, ...result }) => {
-            chat.matched.add(`${row.product.id}>${match.product.id}`);
-            shown.push(match.product);
-            return { store: STORE_NAMES[match.store], ...see(chat, match.product), ...result };
-          }),
+          elsewhere,
         });
-      }
+      });
       onFound?.({ products: shown });
-      const unchecked = [...new Set(rows.flatMap((row) => row.unchecked))];
+      const unchecked = destinations.filter((store) => rows.some((row) => row.unchecked.includes(store)));
       return {
         checked: rows.length,
         matches,
+        totals_by_store: totals,
         would_save: saved ? money(saved) : undefined,
+        other_sizes: sizes.length ? sizes : undefined,
+        unavailable: unavailable.length ? unavailable : undefined,
         no_match: missing.length ? missing : undefined,
         could_not_check: unchecked.length ? unchecked.map((store) => STORE_NAMES[store]) : undefined,
         problems: Object.keys(problems).length ? Object.fromEntries(Object.entries(problems).map(([store, why]) => [STORE_NAMES[store], why])) : undefined,
         not_checked: skipped ? `${skipped} more items, over the limit for one go` : undefined,
-        note: 'Only what is under matches is the same product. For anything under no_match, say it was not found there; do not offer a different product in its place.',
+        note: 'Only matches are like for like. Each total covers its own matched items. would_save is the largest saving on one store’s matched set. Give coverage and any outages. Different sizes are for unit prices only and cannot replace trolley items.',
       };
     },
 
@@ -387,7 +370,11 @@ export function createShopTools({ service }) {
         const quantity = sellable(product, item.quantity);
         const replaces = inTrolley.get(String(item.replaces_product_id)) ?? null;
         // Across stores, "instead of" says it is the same product, so it has to have been found to be.
-        if (replaces && replaces.retailer !== product.retailer && !chat.matched.has(`${replaces.id}>${product.id}`)) {
+        if (item.replaces_product_id != null && !replaces) {
+          left.push({ product_id: item.product_id, why: 'The item to replace is not in a trolley.' });
+          continue;
+        }
+        if (replaces && replaces.retailer !== product.retailer && (!available(product) || !chat.matched.has(pairKey(replaces, product)))) {
           left.push({ product_id: item.product_id, why: 'compare_stores has not matched it as the same product as what it would replace. Leave it out, or, only if the shopper asked for something different, give replaces_product_id as null.' });
           continue;
         }

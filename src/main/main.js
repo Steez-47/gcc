@@ -33,7 +33,7 @@ const CALLS = [
   'categories',
   'list',
   'detail',
-  'counterpart',
+  'compareProduct',
   'usuals',
   'removedUsuals',
   'removeUsual',

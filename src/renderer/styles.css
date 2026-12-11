@@ -445,11 +445,15 @@ dialog:focus-visible { outline: none; }
 .matchFoot .plus { width: auto; height: 34px; padding: 0 14px; border-radius: 999px; background: var(--store); color: #fff; font-size: 18px; }
 .matchFoot .plus::after { margin-left: 6px; font-size: 12px; font-weight: 750; vertical-align: 2px; }
 .match[data-retailer='woolworths'] .plus::after { content: 'Add to Woolworths trolley'; }
+.match[data-retailer='clearance'] .plus::after { content: 'Add to Clearance trolley'; }
+.match[data-retailer='clearance'] .step b::after { content: ' in Clearance trolley'; }
 .match[data-retailer='newworld'] .plus::after { content: 'Add to New World trolley'; }
 .match[data-retailer='woolworths'] .step b::after { content: ' in Woolworths trolley'; }
 .match[data-retailer='newworld'] .step b::after { content: ' in New World trolley'; }
 .elsewhere { margin: 12px 0 0; padding: 10px 14px; background: var(--soft); border-radius: 12px; }
 #detail[data-elsewhere='yes'][data-retailer='woolworths'] .addBar .plus::after { content: ' Add to Woolworths trolley'; }
+#detail[data-elsewhere='yes'][data-retailer='clearance'] .addBar .plus::after { content: ' Add to Clearance trolley'; }
+#detail[data-elsewhere='yes'][data-retailer='clearance'] .addBar .step b::after { content: ' in Clearance trolley'; }
 #detail[data-elsewhere='yes'][data-retailer='newworld'] .addBar .plus::after { content: ' Add to New World trolley'; }
 /* A div, so the price column's `> span` rules leave it alone. */
 #detail .addBar .adder { flex: 1; min-width: 0; display: flex; }
@@ -1201,3 +1205,12 @@ textarea { font: inherit; color: inherit; border: 0; }
   .aiSay span { background: none; color: var(--ink); }
   .aiWork.busy .aiBeam, .aiLens { opacity: 0; }
 }
+
+/* Each comparison covers only the lines available at that destination. */
+.compareStores { display: flex; gap: 8px; padding-top: 14px; }
+.compareStores button { flex: 1; border-radius: 12px; padding: 10px 6px; background: var(--soft); font-weight: 750; }
+.compareStores button[aria-pressed='true'] { color: var(--store); box-shadow: inset 0 0 0 2px var(--store); }
+.compareStores button small { display: block; margin-top: 3px; font-size: 12px; font-weight: 550; }
+.compareSide small.warn, .match small.warn { color: #b00020; }
+.aiComparison { margin: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); }
+.aiComparison .compared { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
