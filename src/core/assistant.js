@@ -52,7 +52,10 @@ function instructions({ stores, locations, settings, today }) {
 - There is no account there, which they know: do not bring it up unless asked. The Clearance trolley is kept in GCC; its Check out buttons put each shop’s part in that shop’s own cart.${filters.length ? `\n- They have chosen to see only: ${filters.join(', ')}.` : ''}`;
 
   const many = several && `Using more than one store:
-- Pass \`store\` to say which one. Ask the stores in the same turn, and compare like for like by price per kg, litre or item.
+- Pass \`store\` to say which one. Ask the stores in the same turn.
+- Whether their trolley, or a product, is cheaper at another store: use compare_stores, never your own searching and pairing. What it matches is the same product. Anything else is not, however close the name: never call it the same or cheaper than theirs, or offer it in its place. Finding no match is an ordinary answer: say so plainly, without searching for it again.
+- Asked only about other stores, answer with compare_stores alone; swaps within a store are for a cheaper trolley. Never put two replacements for one item in a list.
+- To move something to the cheaper store, call suggest_items with the match and \`replaces_product_id\`.
 - Say which store each thing is from. Do not send them to another store to save a few cents.
 - Each store has its own trolley. One suggest_items call may mix stores, and each Add goes into that store’s trolley.`;
 
@@ -73,7 +76,7 @@ ${[...cards, `- ${needs}`, `- ${settings.budgetCents ? `Budget for the shop: $${
 - Do not suggest alcohol or tobacco unless they ask.${addable.length ? `\n- You can only look at ${list(stores.map((store) => STORE_NAMES[store]))}. If they ask about ${list(addable.map((store) => STORE_NAMES[store])).replace(' and ', ' or ')}, say they can add it with the + button beside the question.` : ''}`,
     `Do the whole job, not the bare minimum. Sort out what someone who shops and cooks well would think of without being asked. Make sensible assumptions and say what they were, rather than stopping to ask.
 - Running low or the usual shop: take what they buy regularly as well as what is running out, and point out which of it is on special.
-- Cheaper trolley: use find_cheaper_swaps, and if it finds little, look for specials and house brands yourself.`,
+- Cheaper trolley: use find_cheaper_swaps, and if it finds little, look for specials and house brands yourself.${several ? ' Run compare_stores as well, for the same things at the other stores.' : ''}`,
     `When they want meals:
 - Plan dishes people look forward to, never just a meat and a starch. Each needs its flavour as much as its main ingredients: a recipe base or seasoning sachet (Maggi, McCormick, Pams and the like), a simmer or stir-fry sauce, curry paste, stock, garlic or herbs. A sachet is often the cheapest way to make dinner taste good, so search for them ("recipe base", "taco seasoning", "simmer sauce") along with the fresh food.
 - Make each a full meal, with vegetables or a side, and everything its sauce or sachet is cooked with.
@@ -104,7 +107,7 @@ export function trimChat(input, limit = CHAT_CHARS) {
 
 export function createAssistant({ service, model: client, now = () => new Date(), rounds = ROUNDS }) {
   const tools = createShopTools({ service });
-  const fresh = () => ({ input: [], known: new Map(), said: [], pricedFor: {}, running: null });
+  const fresh = () => ({ input: [], known: new Map(), matched: new Set(), said: [], pricedFor: {}, running: null });
   const chats = {};
   const chatFor = (retailer) => {
     if (!SHOPS.includes(retailer)) throw new Error(`Unknown retailer: ${retailer}`);

@@ -148,14 +148,14 @@ const FILLER = words(`
 const FAMILY = { sliced: 'slice' };
 const PLURAL_IE = new Set(['cookies', 'brownies', 'pies', 'smoothies', 'veggies']);
 
-function singular(word) {
+export function singular(word) {
   if (word.length < 4 || /(ss|us|is)$/.test(word)) return word;
   if (word.endsWith('oes')) return word.slice(0, -2);
   if (word.endsWith('ies')) return PLURAL_IE.has(word) ? word.slice(0, -1) : `${word.slice(0, -3)}y`;
   return word.endsWith('s') ? word.slice(0, -1) : word;
 }
 
-const plain = (text) =>
+export const plain = (text) =>
   String(text ?? '')
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')

@@ -14,6 +14,7 @@ import { createPriceHistory, priceVerdict } from './prices.js';
 import { totalCents } from './pricing.js';
 import { proteinPerDollar } from './protein.js';
 import { fetchRecipe, ingredientItem, isLink } from './recipe.js';
+import { matchKind, searchesFor, worthChecking } from './sameitem.js';
 import { createSaved, isHit } from './saved.js';
 import { LIST_LIMIT, parseList, quantityFor, rankChoices } from './shoppinglist.js';
 import { CLEARANCE, FILTERS, IN_DATE, SHOP_NAMES, SHOPS } from './shops.js';
@@ -30,6 +31,9 @@ const signedOutAccount = { status: async () => ({ signedIn: false, name: null })
 
 const SWAP_LINES = 60;
 const COMPARE_LINES = 60;
+const ELSEWHERE_LINES = 40;
+const BARCODE_CHECKS = 3; // per item and store, closest names first
+const GIVE_UP_AFTER = 3; // failures in a row before a store is left alone
 const PROTEIN_BATCH = 60;
 const LIST_CACHE_MAX = 120;
 const LIST_CACHE_TTL_MS = 3 * 60000;
@@ -657,6 +661,72 @@ export async function createService(
       });
       if (rows.length && rows.every((row) => row.failed)) throw new Error(rows[0].failed);
       return { rows };
+    },
+
+    /**
+     * Looks in each of `shops` for the very same product as each line of
+     * `retailer`'s trolley, or as each of `products` if given. A row per item:
+     * `found` holds `{ store, product, kind }`, with `kind` as matchKind has it,
+     * `unchecked` the stores that could not be asked and `partly` those that only
+     * half answered. `problems` says why, by store, and `skipped` is how many items
+     * were over the limit.
+     */
+    async findElsewhere(retailer, shops, products) {
+      let items;
+      if (products) items = products.map((product) => ({ product, quantity: product.qtyMin || 1 }));
+      else {
+        await trolley.refreshPrices(retailer).catch((error) => console.warn(`Could not update prices: ${error.message}`));
+        const { lines } = await trolley.view(retailer);
+        items = lines.map(({ product, quantity, totalCents: costCents }) => ({ product: { ...product, ...product.shelf, retailer }, quantity, costCents }));
+      }
+      const skipped = Math.max(0, items.length - ELSEWHERE_LINES);
+      const problems = {};
+      const failures = {}; // in a row, by store
+      // New World and Reduced to Clear only give a barcode on the product's own page.
+      const barcodeOf = async (store, product) => product.barcode || (await this.detail(store, product.id).catch(() => null))?.barcode || null;
+      const rows = await mapConcurrent(items.slice(0, ELSEWHERE_LINES), 3, async (item) => {
+        const row = { ...item, found: [], unchecked: [], partly: [] };
+        let mine = null;
+        for (const store of shops.filter((shop) => shop !== item.product.retailer)) {
+          if (failures[store] >= GIVE_UP_AFTER) {
+            row.unchecked.push(store);
+            continue;
+          }
+          try {
+            mine ??= { ...item.product, barcode: await barcodeOf(item.product.retailer, item.product) };
+            const seen = new Map();
+            for (const query of searchesFor(mine)) {
+              // The same product is the same product, whatever the dietary filter says.
+              const result = await this.list(store, { query, anyDiet: store !== CLEARANCE });
+              if (result.notice) {
+                problems[store] = result.notice;
+                if (!row.partly.includes(store)) row.partly.push(store);
+              }
+              for (const other of result.products) seen.set(other.id, other);
+              if ([...seen.values()].some((other) => ['barcode', 'name'].includes(matchKind(mine, other)))) break;
+            }
+            if (mine.barcode) {
+              const close = [...seen.values()]
+                .map((other) => ({ other, score: worthChecking(mine, other) }))
+                .filter(({ score }) => score >= 0.3)
+                .sort((a, b) => b.score - a.score)
+                .slice(0, BARCODE_CHECKS);
+              for (const { other } of close) seen.set(other.id, { ...other, barcode: await barcodeOf(store, other) });
+            }
+            for (const other of seen.values()) {
+              const kind = matchKind(mine, other);
+              if (kind) row.found.push({ store, product: { ...other, retailer: store }, kind });
+            }
+            failures[store] = 0;
+          } catch (error) {
+            failures[store] = (failures[store] ?? 0) + 1;
+            problems[store] = error.message;
+            row.unchecked.push(store);
+          }
+        }
+        return row;
+      });
+      return { rows, problems, skipped };
     },
 
     async catalogueStatus() {
