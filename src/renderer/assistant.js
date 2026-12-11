@@ -401,7 +401,7 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
           el('small', {}, [shop, metaFor(product), why].filter(Boolean).join(' · ')),
           // Reduced to Clear sells past its dates, so the date is always said.
           product.shop === 'reducedtoclear' && product.promo && el('small', { class: product.pastDate ? 'warn' : '' }, product.promo),
-          replaces && el('small', {}, `Instead of ${replaces.name}`),
+          replaces && el('small', {}, `Instead of ${replaces.name}${replaces.retailer === product.retailer ? '' : ` in your ${NAMES[replaces.retailer]} trolley`}`),
           el('span', { class: 'aiCost' }, el('b', {}, dollars(totalCents([{ product, quantity }]))), ` for ${amount(product, quantity)}`),
         ),
         button,
@@ -419,7 +419,8 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
         el('ul', { class: 'picks', 'data-retailer': store }, here.map((row) => row.node)),
       ];
     });
-    for (const store of from) trolley.ensure(store).catch((error) => toast(error.message));
+    // A swap across stores reads the other trolley too, to know it is still there.
+    for (const store of new Set([...from, ...items.flatMap((item) => item.replaces?.retailer ?? [])])) trolley.ensure(store).catch((error) => toast(error.message));
     const card = el('section', { class: 'aiCard', 'data-retailer': retailer }, el('h3', {}, title), lists.filter(Boolean), items.length > 1 && all);
     const summary = {
       button: all,

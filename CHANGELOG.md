@@ -16,6 +16,7 @@ In Nightly builds, not yet in a release.
 - Home picks from what you have had in your trolley.
 - A **Multi buy** filter on Specials, showing only what gets cheaper when you buy more than one.
 - Compare your whole trolley with the other store: the total there, who is cheaper on each item, and what has no match.
+- Ask GCC can say whether what is in your trolley is cheaper at a store you have added, Clearance included. It counts only the very same product, by barcode or by brand, name and size, and says when it is a different pack size.
 - Clear trolley, which empties the whole trolley at once, with Undo.
 - Remove anything from Your usuals that is not a usual of yours, and put it back later.
 - Choose which stores Ask GCC may use. It uses only the one you are shopping at until you add others, with **+** beside the question box or in **Settings → Ask GCC**.

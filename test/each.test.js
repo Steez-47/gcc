@@ -127,3 +127,15 @@ test('what was bought by the item is offered again by the item', async () => {
   const [{ product, quantity }] = (await service.homePersonal('newworld')).usualShop;
   assert.deepEqual([product.perKg, quantity], [false, 3]);
 });
+
+test('bought by the item, it is still found at a store that sells it by weight', async () => {
+  const theirs = woolworths({ sku: 1, name: 'brown onions', unit: 'Kg', price: { salePrice: 3.5 }, quantity: { min: 0.2, increment: 0.1 } });
+  const service = await newService({ adapters: { newworld: adapter, woolworths: { ...adapter, list: async () => ({ products: [theirs], total: 1 }) } } });
+  const stores = ['newworld', 'woolworths'];
+  const seen = ([{ product, quantity, found }]) => [product.perKg, quantity, found.map((match) => match.kind)];
+
+  await service.setQuantity('newworld', inUnit(onion(), false), 3);
+  assert.deepEqual(seen((await service.findElsewhere('newworld', stores)).rows), [true, 0.54, ['name']]);
+  // The same when a product is named, as Ask GCC does.
+  assert.deepEqual(seen((await service.findElsewhere('newworld', stores, [{ ...inUnit(onion(), false), retailer: 'newworld' }])).rows), [true, 0.18, ['name']]);
+});

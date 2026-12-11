@@ -11,7 +11,7 @@ const STEPS = {
   shopping_habits: { icon: 'usual', say: 'Checking what you usually buy', shelf: true, hunts: () => ['Your usual shop'] },
   view_trolley: { icon: 'basket', say: 'Looking in your trolley', shelf: true, hunts: () => ['Your trolley'] },
   find_cheaper_swaps: { icon: 'special', say: 'Hunting for cheaper swaps', shelf: true, hunts: () => ['Cheaper swaps'] },
-  compare_other_store: { icon: 'special', say: 'Checking the other store' },
+  compare_stores: { icon: 'special', say: 'Checking the other stores', shelf: true, hunts: () => ['The same things elsewhere'] },
   read_recipe: { icon: 'list', say: 'Reading the recipe', hunts: () => ['The recipe'] },
   suggest_items: { icon: 'basket', say: 'Putting it together' },
 };

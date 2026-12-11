@@ -285,7 +285,7 @@ test('only the store being shopped at is used, until others are added', async ()
   await createAssistant({ service, model }).ask('newworld', 'Spaghetti?');
   const [first, second] = model.requests;
   assert.equal(storesOffered(first), undefined);
-  assert.ok(!named(first).includes('compare_other_store'));
+  assert.ok(!named(first).includes('compare_stores'));
   assert.match(first.instructions, /only look at New World.*Woolworths.*\+ button/s);
   // Asking for another store anyway gets nowhere.
   assert.match(outputs(second)[0].error, /not let you use Woolworths/);
@@ -307,7 +307,7 @@ test('added stores are searched, and one suggestion can mix them', async () => {
   await createAssistant({ service, model }).ask('newworld', 'Cheapest?', { onEvent: (event) => events.push(event) });
   const [first, second, third] = model.requests;
   assert.deepEqual(storesOffered(first), ['newworld', 'woolworths', 'clearance']);
-  assert.ok(named(first).includes('compare_other_store'));
+  assert.ok(named(first).includes('compare_stores'));
   assert.match(first.instructions, /also let you use Woolworths and the Clearance tab/);
   assert.deepEqual(asked.sort(), ['clearance', 'newworld', 'woolworths']);
   // A clearance item says which shop it is, and its date is not passed off as a deal.
