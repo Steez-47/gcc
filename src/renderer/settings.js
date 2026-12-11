@@ -2,12 +2,13 @@
 // Nightly, with the assistant on a tab of its own.
 
 import { CARDS, hasCard } from '../core/cards.js';
+import { SHOP_NAMES } from '../core/shops.js';
 import { storeChosen } from '../core/storechoice.js';
 import { closeButton } from './dialogs.js';
 import { openDialog } from './modal.js';
 import { $, NAMES, RETAILERS, call, el, toast } from './ui.js';
 
-export function createSettings({ state, storeLabel, loadStores, chooseStore, changeCard, toggleFold, openData, assistantPanel }) {
+export function createSettings({ state, storeLabel, loadStores, chooseStore, changeCard, changeClearance, toggleFold, openData, assistantPanel }) {
   const dialog = $('#settings');
 
   // The update row outlives the dialog, so a check still running when it is
@@ -118,6 +119,35 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     return el('label', { class: 'setting' }, el('span', {}, `${NAMES[retailer]}: ${CARDS[retailer].name}`, note), toggle);
   }
 
+  const clearanceRow = () =>
+    el(
+      'label',
+      { class: 'setting' },
+      el(
+        'span',
+        {},
+        'Clearance tab',
+        el('small', {}, `Shop ${Object.values(SHOP_NAMES).join(' and ')} as one, with specials, aisles and a trolley kept on this computer. It may break.`),
+      ),
+      el('input', {
+        type: 'checkbox',
+        role: 'switch',
+        'aria-label': 'Clearance tab',
+        checked: Boolean(state.settings.clearance),
+        onchange: async (event) => {
+          const toggle = event.target;
+          toggle.disabled = true;
+          try {
+            await changeClearance(toggle.checked);
+          } catch (error) {
+            toast(error.message);
+          }
+          toggle.checked = Boolean(state.settings.clearance);
+          toggle.disabled = false;
+        },
+      }),
+    );
+
   const panelRow = (key, label, note, shortcut) =>
     el(
       'label',
@@ -167,6 +197,8 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
       el('h3', {}, 'Membership cards'),
       el('p', { class: 'note' }, 'Some prices only apply with a store’s card. Switch a card off if you do not have one, and GCC shows what anyone pays.'),
       RETAILERS.map(cardRow),
+      el('h3', {}, 'Experimental'),
+      clearanceRow(),
       el('h3', {}, 'Layout'),
       panelRow('foldLeft', 'Aisle names', 'The list of aisles beside the shelves', '['),
       panelRow('foldRight', 'Full trolley', 'Items and total, instead of a thin strip', ']'),

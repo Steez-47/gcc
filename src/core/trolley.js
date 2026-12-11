@@ -6,14 +6,17 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { priceLines } from './pricing.js';
 import { freshen } from './saved.js';
+import { CLEARANCE } from './shops.js';
 
 const ADDED_LIMIT = 40; // how many products added here are remembered
 const PRICES_GOOD_FOR = 10 * 60000;
 const round = (quantity) => Math.round(quantity * 1000) / 1000;
 
+const perShop = (make) => ({ woolworths: make(), newworld: make(), [CLEARANCE]: make() });
+
 // `usuals` is everything ever added here. It is not a record of what was bought;
 // the name is the one already in people's saved files.
-const emptyData = () => ({ local: { woolworths: {}, newworld: {} }, usuals: { woolworths: {}, newworld: {} } });
+const emptyData = () => ({ local: perShop(() => ({})), usuals: perShop(() => ({})) });
 
 export async function createTrolley(file, { accounts, adapters, storeFor = () => null }) {
   let data = emptyData();
@@ -24,9 +27,9 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
     if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable trolley file: ${error.message}`);
   }
 
-  const status = { woolworths: { signedIn: false, name: null }, newworld: { signedIn: false, name: null } };
-  const remote = { woolworths: null, newworld: null };
-  const seen = { woolworths: new Map(), newworld: new Map() };
+  const status = perShop(() => ({ signedIn: false, name: null }));
+  const remote = perShop(() => null);
+  const seen = perShop(() => new Map());
   const queues = {};
   const priced = {}; // when saved prices were last checked
   let saving = Promise.resolve();
@@ -156,7 +159,9 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
     const storeId = storeFor(retailer);
     const last = priced[retailer];
     if (!force && last && last.storeId === storeId && Date.now() - last.at < PRICES_GOOD_FOR) return view(retailer);
-    const ids = [...new Set([data.local[retailer], data.usuals[retailer]].flatMap(Object.keys))];
+    // A clearance item is checked a page at a time, so only what is in that trolley is.
+    const priceable = retailer === CLEARANCE ? [data.local[retailer]] : [data.local[retailer], data.usuals[retailer]];
+    const ids = [...new Set(priceable.flatMap(Object.keys))];
     if (force) seen[retailer].clear();
     if (ids.length) {
       const fresh = new Map((await adapters[retailer].lookup(ids)).map((product) => [product.id, product]));

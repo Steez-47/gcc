@@ -174,5 +174,32 @@ await check('trolley for a signed-out shopper', async () => {
   return `${first.name} x2, still there after moving to ${store.name}`;
 });
 
+// The two shops behind the experimental Clearance tab. These only warn: the tab
+// is not worth an issue a day if either shop turns GitHub's runners away.
+async function look(name, run) {
+  try {
+    console.log(`ok    ${name}: ${await run()}`);
+  } catch (error) {
+    console.log(`warn  ${name}: ${error.message}`);
+  }
+}
+
+await look('clearance shops', async () => {
+  const result = await service.list('clearance', { query: 'chocolate' });
+  assert.equal(result.notice, undefined, result.notice);
+  assert.ok(['crackerjack', 'reducedtoclear'].every((shop) => result.products.some((p) => p.shop === shop)));
+  assert.ok(result.products.every((p) => p.priceCents > 0 && p.name && p.url));
+  return `${result.total} hits`;
+});
+for (const shop of ['crackerjack', 'reducedtoclear']) {
+  await look(`${shop} product page`, async () => {
+    const { products } = await service.list('clearance', { query: 'chocolate' });
+    const sample = products.find((p) => p.shop === shop);
+    const detail = await service.detail('clearance', sample.id);
+    assert.ok(detail.sections.length);
+    return sample.name;
+  });
+}
+
 await service.flush();
 process.exit(failures ? 1 : 0);

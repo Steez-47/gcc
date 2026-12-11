@@ -2,10 +2,11 @@
 
 import { priceGap, sameAs, unitGap } from '../core/compare.js';
 import { dealText } from '../core/pricing.js';
+import { CLEARANCE } from '../core/shops.js';
 import { shownUnitPrice } from '../core/units.js';
 import { showHistory } from './history.js';
 import { openDialog, syncInert } from './modal.js';
-import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, toast } from './ui.js';
+import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, shopName, toast } from './ui.js';
 
 export const flagFor = (product) => {
   if (product.inStock === false) return 'Out of stock';
@@ -72,12 +73,14 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
   async function open(product) {
     const mine = ++ticket;
     const dialog = $('#detail');
+    // Clearance stock has no match to compare with.
+    const clearance = product.retailer === CLEARANCE;
     const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
     const gallery = el('div', { class: 'gallery' }, picture(product.image, product.name));
     const barcode = el('span', {}, product.barcode ? `Barcode ${product.barcode}` : '');
     // Held from the start, so the other store's price has its place while it is looked for.
     const heading = () => [el('h3', {}, `At ${NAMES[other]}`), storeNote(other, () => open(product))];
-    const compare = el('section', { class: 'compare' }, heading(), el('p', { class: 'note' }, 'Looking…'));
+    const compare = !clearance && el('section', { class: 'compare' }, heading(), el('p', { class: 'note' }, 'Looking…'));
     const history = el('section', { class: 'history' });
     const body = el('div', {}, el('p', { class: 'note' }, 'Loading details…'));
     const flag = flagFor(product);
@@ -91,7 +94,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
     dialog.dataset.retailer = product.retailer;
     dialog.dataset.elsewhere = elsewhere ? 'yes' : '';
     dialog.replaceChildren(
-      el('div', { class: 'dh' }, el('b', {}, NAMES[product.retailer]), closeButton(dialog)),
+      el('div', { class: 'dh' }, el('b', {}, shopName(product)), closeButton(dialog)),
       el(
         'div',
         { class: 'db' },
@@ -126,7 +129,11 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
           'p',
           { class: 'note row' },
           barcode,
-          el('button', { class: 'link', onclick: () => call('openShopPage', product.url ?? '').catch((error) => toast(error.message)), hidden: !product.url }, 'Open on website ↗'),
+          el(
+            'button',
+            { class: 'link', onclick: () => call('openShopPage', product.url ?? '').catch((error) => toast(error.message)), hidden: !product.url },
+            clearance ? `Open on ${shopName(product)} ↗` : 'Open on website ↗',
+          ),
         ),
         history,
         body,
@@ -140,7 +147,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
     );
     openDialog(dialog);
     dialog.querySelector('.db').scrollTop = 0;
-    showHistory(history, product);
+    if (history) showHistory(history, product);
 
     let code = product.barcode;
     try {
@@ -174,6 +181,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
       body.replaceChildren(el('p', { class: 'warn' }, `Details unavailable: ${error.message}`));
     }
 
+    if (clearance) return;
     try {
       const found = await call('counterpart', product, code);
       if (mine !== ticket) return;

@@ -7,7 +7,7 @@ import { createAssistant, trimChat } from '../src/core/assistant.js';
 import { createModelClient, readEvents } from '../src/core/responses.js';
 import { DEFAULT_STORE } from '../src/core/newworld.js';
 import { createService } from '../src/core/service.js';
-import { sellable, TOOLS } from '../src/core/shoptools.js';
+import { sellable, toolsFor } from '../src/core/shoptools.js';
 
 const product = (id, name, priceCents, extra = {}) => ({ retailer: 'newworld', id, name, brand: '', size: '500g', priceCents, wasCents: null, perKg: false, qtyMin: 1, qtyStep: 1, inStock: true, category: 'Pantry', subcategory: 'Pasta', image: 'x', ...extra });
 const SHELF = [product('p1', 'Spaghetti', 200), product('p2', 'Penne', 150), product('p3', 'Mince', 1500, { perKg: true, qtyMin: 0.5, qtyStep: 0.1, size: 'per kg' })];
@@ -175,7 +175,7 @@ test('every tool is described strictly enough for the model to be held to it', (
     }
     if (schema.items) walk(schema.items);
   };
-  for (const tool of TOOLS) walk(tool.parameters);
+  for (const stores of [['newworld'], ['newworld', 'woolworths', 'clearance']]) for (const tool of toolsFor(stores)) walk(tool.parameters);
   assert.equal(sellable({ perKg: false, qtyMin: 1 }, 0), 1);
   assert.equal(sellable({ perKg: true, qtyMin: 0.5, qtyStep: 0.1 }, 0.1), 0.5);
 });
@@ -245,4 +245,130 @@ test('only the models meant to be shown are offered', async () => {
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ models: [{ slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' }, { slug: 'hidden', visibility: 'hide' }] }) }),
   });
   assert.deepEqual(await client.models(), [{ slug: 'gpt-6-luna', name: 'GPT-6 Luna' }]);
+});
+
+// ---------------------------------------------------------------- more than one store
+
+/** Three stores, each with its own shelf, that note which of them was asked. */
+async function town() {
+  const asked = [];
+  const store = (retailer, items) => ({
+    setStore() {},
+    stores: async () => [],
+    categories: async () => [],
+    // Reduced to Clear shows no former prices, so nothing of its is ever a special.
+    list: async ({ specials } = {}) => {
+      asked.push(retailer);
+      const found = specials ? items.filter((entry) => entry.shop !== 'reducedtoclear') : items;
+      return { products: found, total: found.length };
+    },
+    lookup: async (ids) => items.filter((entry) => ids.includes(entry.id)),
+    detail: async () => ({ sections: [], nutrition: null, protein: null, barcode: null }),
+  });
+  const newworld = store('newworld', [product('n1', 'Spaghetti', 200)]);
+  const woolworths = store('woolworths', [product('w1', 'Spaghetti', 180, { retailer: 'woolworths' })]);
+  const clearance = store('clearance', [
+    product('rtc:cola', 'Cola', 90, { retailer: 'clearance', shop: 'reducedtoclear', promo: 'Past BB 2 Aug 2026' }),
+    product('cj:chips', 'Chips', 150, { retailer: 'clearance', shop: 'crackerjack', wasCents: 300, special: true }),
+  ]);
+  const dir = await mkdtemp(path.join(tmpdir(), 'gcc-'));
+  return { asked, service: await createService(dir, { adapters: { woolworths, newworld, clearance } }) };
+}
+
+const search = (id, extra = {}) => call(id, 'search_products', { queries: ['x'], sort: 'best_match', specials_only: false, ...extra });
+const named = (request) => request.tools[0].tools.map((tool) => tool.name);
+const storesOffered = (request) => request.tools[0].tools.find((tool) => tool.name === 'search_products').parameters.properties.store?.enum;
+
+test('only the store being shopped at is used, until others are added', async () => {
+  const { asked, service } = await town();
+  const model = scripted([search('c1', { store: 'woolworths' })], [says('no')]);
+  await createAssistant({ service, model }).ask('newworld', 'Spaghetti?');
+  const [first, second] = model.requests;
+  assert.equal(storesOffered(first), undefined);
+  assert.ok(!named(first).includes('compare_other_store'));
+  assert.match(first.instructions, /only look at New World.*Woolworths.*\+ button/s);
+  // Asking for another store anyway gets nowhere.
+  assert.match(outputs(second)[0].error, /not let you use Woolworths/);
+  assert.deepEqual(asked, []);
+});
+
+test('added stores are searched, and one suggestion can mix them', async () => {
+  const { asked, service } = await town();
+  await service.setClearance(true);
+  const settings = await service.setAskStores(['clearance', 'woolworths', 'nonsense']);
+  assert.deepEqual(settings.askStores, ['woolworths', 'clearance']);
+  const item = (product_id) => ({ product_id, quantity: 1, replaces_product_id: null, why: null });
+  const model = scripted(
+    [search('c1', { store: 'newworld' }), search('c2', { store: 'woolworths' }), search('c3', { store: 'clearance' })],
+    [call('c4', 'suggest_items', { title: 'Mixed', items: [item('n1'), item('w1'), item('rtc:cola')] })],
+    [says('ok')],
+  );
+  const events = [];
+  await createAssistant({ service, model }).ask('newworld', 'Cheapest?', { onEvent: (event) => events.push(event) });
+  const [first, second, third] = model.requests;
+  assert.deepEqual(storesOffered(first), ['newworld', 'woolworths', 'clearance']);
+  assert.ok(named(first).includes('compare_other_store'));
+  assert.match(first.instructions, /also let you use Woolworths and the Clearance tab/);
+  assert.deepEqual(asked.sort(), ['clearance', 'newworld', 'woolworths']);
+  // A clearance item says which shop it is, and its date is not passed off as a deal.
+  const [cola] = outputs(second)[2].results[0].products;
+  assert.deepEqual([cola.shop, cola.best_before, cola.deal], ['Reduced to Clear', 'Past BB 2 Aug 2026', undefined]);
+  assert.deepEqual(events.find((event) => event.type === 'suggestion').items.map((line) => line.product.retailer), ['newworld', 'woolworths', 'clearance']);
+  assert.deepEqual(outputs(third).at(-1).by_store, { 'New World': '$2.00', Woolworths: '$1.80', Clearance: '$0.90' });
+});
+
+test('looking for specials at Clearance brings Reduced to Clear’s stock too', async () => {
+  const { service } = await town();
+  await service.setClearance(true);
+  const model = scripted(
+    [call('c1', 'browse_aisle', { department: null, aisle: null, specials_only: true }), search('c2', { specials_only: true })],
+    [call('c3', 'suggest_items', { title: 'Worth it', items: [{ product_id: 'rtc:cola', quantity: 1, replaces_product_id: null, why: null }] })],
+    [says('ok')],
+  );
+  const events = [];
+  await createAssistant({ service, model }).ask('clearance', 'What is worth grabbing?', { onEvent: (event) => events.push(event) });
+  const [browsed, searched] = outputs(model.requests[1]);
+  for (const found of [browsed, searched.results[0]]) {
+    assert.deepEqual(found.products.map((entry) => entry.id), ['cj:chips']);
+    assert.deepEqual(found.reduced_to_clear.map((entry) => [entry.id, entry.best_before]), [['rtc:cola', 'Past BB 2 Aug 2026']]);
+  }
+  // What came that way can be suggested like anything else.
+  assert.equal(events.find((event) => event.type === 'suggestion').items[0].product.id, 'rtc:cola');
+});
+
+test('a store taken away is closed to the next question, though the talk carries on', async () => {
+  const { service } = await town();
+  await service.setAskStores(['woolworths']);
+  const item = { product_id: 'w1', quantity: 1, replaces_product_id: null, why: null };
+  const model = scripted([search('c1', { store: 'woolworths' })], [says('one')], [call('c2', 'product_details', { product_id: 'w1' }), call('c3', 'suggest_items', { title: 'Old', items: [item] })], [says('two')]);
+  const assistant = createAssistant({ service, model });
+  await assistant.ask('newworld', 'first');
+  await service.setAskStores([]);
+  await assistant.ask('newworld', 'second');
+  assert.equal(model.requests[2].input[0].content, 'first');
+  const [details, suggestion] = outputs(model.requests[3]).slice(-2);
+  assert.match(details.error, /not let you use Woolworths/);
+  assert.match(suggestion.error, /None of those ids/);
+});
+
+test('the Clearance tab can ask too, and is left out everywhere while turned off', async () => {
+  const { asked, service } = await town();
+  await service.setAskStores(['clearance']);
+  const model = scripted([says('one')], [search('c1'), call('c2', 'shopping_habits', {})], [says('two')]);
+  const assistant = createAssistant({ service, model });
+  await assistant.ask('newworld', 'first');
+  assert.equal(storesOffered(model.requests[0]), undefined);
+  await assert.rejects(assistant.ask('clearance', 'first'), /turned off/);
+
+  await service.setClearance(true);
+  await service.setAskStores([]);
+  await service.setQuantity('clearance', product('rtc:cola', 'Cola', 90, { retailer: 'clearance', shop: 'reducedtoclear' }), 1);
+  await service.setQuantity('clearance', product('rtc:cola', 'Cola', 90, { retailer: 'clearance' }), 0);
+  await assistant.ask('clearance', 'What is cheap?');
+  assert.match(model.requests[1].instructions, /shopper is at the Clearance tab/);
+  assert.doesNotMatch(model.requests[1].instructions, /membership card/);
+  assert.deepEqual(asked, ['clearance']);
+  const [, habits] = outputs(model.requests[2]);
+  assert.deepEqual(habits.only_added_to_trolley.map((entry) => entry.id), ['rtc:cola']);
+  assert.match(habits.note, /no account/);
 });

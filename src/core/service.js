@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { standardSpecials } from './cards.js';
 import { createCatalogueStore } from './catalogue.js';
+import { createClearance } from './clearance.js';
 import { pickMatch } from './compare.js';
 import { createHomeData } from './home.js';
 import { jsonFile } from './jsonfile.js';
@@ -15,6 +16,7 @@ import { proteinPerDollar } from './protein.js';
 import { fetchRecipe, ingredientItem, isLink } from './recipe.js';
 import { createSaved, isHit } from './saved.js';
 import { LIST_LIMIT, parseList, quantityFor, rankChoices } from './shoppinglist.js';
+import { CLEARANCE, FILTERS, IN_DATE, SHOP_NAMES, SHOPS } from './shops.js';
 import { amountOf, findSwaps } from './swaps.js';
 import { createTrolley } from './trolley.js';
 import { parseSize } from './units.js';
@@ -82,6 +84,7 @@ export async function createService(
     adapters: stores = { woolworths: createWoolworths(), newworld: createNewWorld() },
     accounts = { woolworths: signedOutAccount, newworld: signedOutAccount },
     readRecipe = fetchRecipe,
+    clearanceFetch,
   } = {},
 ) {
   const catalogues = createCatalogueStore(dataDirectory);
@@ -90,7 +93,7 @@ export async function createService(
   const detailCache = createLruCache(DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS);
   // `retailer` stays null until the shopper has picked where to shop.
   // `storePicked` marks a location chosen in the app, which a store account does not override.
-  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, storePicked: {}, cards: { woolworths: true, newworld: true }, budgetCents: null, diet: [], nightly: false };
+  let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, storePicked: {}, cards: { woolworths: true, newworld: true }, budgetCents: null, diet: [], nightly: false, clearance: false, clearanceFilters: [], askStores: [] };
 
   let saved;
   let trolley = null;
@@ -117,10 +120,11 @@ export async function createService(
   // Prices with and without a card are different prices, so each has its own diary.
   const bookOf = (retailer) => (hasCard(retailer) ? settings.stores[retailer] : `${settings.stores[retailer] || 'default'}:no-card`);
 
+  const clearanceShops = stores[CLEARANCE] ?? createClearance({ fetchImpl: clearanceFetch });
   // Every price the app is shown goes into the price diary on the way past.
   const adapters = Object.fromEntries(
-    RETAILERS.map((retailer) => {
-      const store = stores[retailer];
+    SHOPS.map((retailer) => {
+      const store = retailer === CLEARANCE ? clearanceShops : stores[retailer];
       const noting = async (work, pick) => {
         const book = bookOf(retailer);
         const result = await work;
@@ -128,6 +132,12 @@ export async function createService(
         return result;
       };
       const watched = Object.create(store);
+      watched.lookup = (ids) => noting(store.lookup(ids), (products) => products);
+      // The clearance adapter does its own sifting.
+      if (retailer === CLEARANCE) {
+        watched.list = (options) => noting(store.list(options), (result) => result.products);
+        return [retailer, watched];
+      }
       // Neither store can pick out multibuys, or leave card-only specials out, so both are sifted here.
       watched.list = ({ multibuy, ...options } = {}) => {
         const read = (page) => store.list({ ...options, page });
@@ -138,7 +148,6 @@ export async function createService(
         else work = store.list(options);
         return noting(work, (result) => result.products);
       };
-      watched.lookup = (ids) => noting(store.lookup(ids), (products) => products);
       return [retailer, watched];
     }),
   );
@@ -149,19 +158,25 @@ export async function createService(
   }
 
   const adapter = (retailer) => {
-    if (!RETAILERS.includes(retailer)) throw new Error(`Unknown retailer: ${retailer}`);
+    if (!SHOPS.includes(retailer)) throw new Error(`Unknown retailer: ${retailer}`);
     return adapters[retailer];
+  };
+  /** For what only the two supermarkets can do. */
+  const supermarket = (retailer) => {
+    if (retailer === CLEARANCE) throw new Error('The Clearance tab can’t do that');
+    return adapter(retailer);
   };
 
   trolley = await createTrolley(path.join(dataDirectory, 'trolley.json'), {
-    accounts,
+    accounts: { ...accounts, [CLEARANCE]: signedOutAccount },
     adapters,
     // Woolworths account trolleys get their store on the Woolworths site.
     storeFor: (retailer) => (retailer === 'newworld' ? settings.stores.newworld : null),
   });
 
-  // Only New World tags its products well enough to filter on.
-  const dietOf = (retailer) => (retailer === 'newworld' ? (settings.diet ?? []) : []);
+  // Only New World tags its products well enough to filter on. The Clearance tab's
+  // own filters travel the same way.
+  const dietOf = (retailer) => (retailer === 'newworld' ? (settings.diet ?? []) : retailer === CLEARANCE ? (settings.clearanceFilters ?? []) : []);
   const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf, cardOf: hasCard, notUsualOf: saved.notUsualIds });
 
   /** Today's prices for bundles and watched products. Old ones stay if the store is unreachable. */
@@ -213,10 +228,30 @@ export async function createService(
     homePersonal: (retailer) => (adapter(retailer), home.personal(retailer)),
     homePairs: (retailer) => (adapter(retailer), home.pairs(retailer)),
     homeFeed: (retailer, cursor) => (adapter(retailer), home.feed(retailer, cursor)),
+    /** The latest at Reduced to Clear. */
+    homeFresh: () => home.fresh(CLEARANCE),
+
+    /** Which clearance shop to show, and whether to hide what is past its date. */
+    async setFilters(tags) {
+      const picked = FILTERS.filter((tag) => tags?.includes(tag));
+      // Both shops is the same as neither being picked out.
+      const both = Object.values(SHOP_NAMES).every((name) => picked.includes(name));
+      settings.clearanceFilters = both ? picked.filter((tag) => tag === IN_DATE) : picked;
+      await saveSettings();
+      home.forget(CLEARANCE);
+      return settings;
+    },
+
+    /** The stores Ask GCC may use besides the one being shopped at. */
+    async setAskStores(wanted) {
+      settings.askStores = SHOPS.filter((shop) => wanted?.includes(shop));
+      await saveSettings();
+      return settings;
+    },
 
     /** Whether the shopper has the store's membership card; without one, member-only prices are left out. */
     async setCard(retailer, on) {
-      adapter(retailer);
+      supermarket(retailer);
       settings.cards[retailer] = Boolean(on);
       adapters[retailer].setCard?.(Boolean(on));
       forgetRetailerCache(retailer);
@@ -235,13 +270,25 @@ export async function createService(
 
     async setRetailer(retailer) {
       adapter(retailer);
+      if (retailer === CLEARANCE && !settings.clearance) throw new Error('The Clearance tab is turned off');
+      // Where to go back to if the Clearance tab is turned off.
+      const supermarket = retailer === CLEARANCE ? settings.retailer : retailer;
+      if (RETAILERS.includes(supermarket)) settings.supermarket = supermarket;
       settings.retailer = retailer;
       await saveSettings();
       return settings;
     },
 
+    /** Shows or hides the experimental Clearance tab. */
+    async setClearance(on) {
+      settings.clearance = Boolean(on);
+      if (!settings.clearance && settings.retailer === CLEARANCE) settings.retailer = settings.supermarket ?? 'newworld';
+      await saveSettings();
+      return settings;
+    },
+
     async setStore(retailer, id) {
-      adapter(retailer);
+      supermarket(retailer);
       settings.storePicked[retailer] = true;
       await useStore(retailer, id);
       // A deliberate choice in the app also moves the account trolley.
@@ -284,17 +331,17 @@ export async function createService(
     clearTrolley: (retailer) => (adapter(retailer), trolley.clear(retailer)),
     trolley: (retailer) => trolley.view(retailer),
     refreshPrices: (retailer) => (adapter(retailer), trolley.refreshPrices(retailer)),
-    usuals: async (retailer) => (adapter(retailer), home.usuals(retailer)),
-    removedUsuals: (retailer) => (adapter(retailer), saved.removedUsuals(retailer)),
+    usuals: async (retailer) => (supermarket(retailer), home.usuals(retailer)),
+    removedUsuals: (retailer) => (supermarket(retailer), saved.removedUsuals(retailer)),
 
     async removeUsual(retailer, product) {
-      adapter(retailer);
+      supermarket(retailer);
       await saved.removeUsual(retailer, product);
       return saved.removedUsuals(retailer);
     },
 
     async restoreUsual(retailer, id) {
-      adapter(retailer);
+      supermarket(retailer);
       await saved.restoreUsual(retailer, id);
       return saved.removedUsuals(retailer);
     },
@@ -319,6 +366,7 @@ export async function createService(
     // ---- price history and watching
 
     async priceHistory(retailer, product) {
+      adapter(retailer);
       if (!history.summary(retailer, bookOf(retailer), product.id)) await adapter(retailer).lookup([product.id]).catch(() => {});
       const summary = history.summary(retailer, bookOf(retailer), product.id);
       return { summary, verdict: priceVerdict(summary, { special: Boolean(product.special) }), watch: saved.watch(retailer, product.id) };
@@ -345,7 +393,7 @@ export async function createService(
     /** Watches that have newly reached their price, for a notification. */
     async checkWatches() {
       const found = [];
-      for (const retailer of RETAILERS) {
+      for (const retailer of settings.clearance ? SHOPS : RETAILERS) {
         if (!saved.watches(retailer).length || (await refreshSaved(retailer))) continue;
         found.push(...(await saved.due(retailer)));
       }
@@ -457,7 +505,7 @@ export async function createService(
 
     /** Grams of protein per dollar, by product id. Null where the store does not say. */
     async protein(retailer, products) {
-      adapter(retailer);
+      supermarket(retailer);
       const book = nutrition[retailer];
       const wanted = products.slice(0, PROTEIN_BATCH);
       const results = await Promise.allSettled(
@@ -523,7 +571,12 @@ export async function createService(
       const store = adapter(retailer);
       const fullOptions = { ...options, diet: anyDiet ? [] : dietOf(retailer) };
       const key = `${retailer}:${settings.stores[retailer]}:${hasCard(retailer)}:${JSON.stringify(fullOptions)}`;
-      return listCache.get(key, () => store.list(fullOptions));
+      return listCache.get(key, async () => {
+        const result = await store.list(fullOptions);
+        // Half an answer (one of the clearance shops was down) is asked for afresh next time.
+        if (result.notice) listCache.clearPrefix(key);
+        return result;
+      });
     },
     detail(retailer, id) {
       const store = adapter(retailer);
@@ -532,6 +585,7 @@ export async function createService(
     },
     /** Looks for `product` (with `barcode` if known) in the other store. */
     async counterpart(product, barcode) {
+      if (!RETAILERS.includes(product.retailer)) return [];
       const other = product.retailer === 'woolworths' ? 'newworld' : 'woolworths';
       const brand = product.brand ?? ''; // an account trolley line may not say
       const nameWords = product.name.replace(new RegExp(`^${brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'i'), '').split(/\s+/);
@@ -577,7 +631,7 @@ export async function createService(
      * can be shown as it comes. Neither trolley is changed.
      */
     async compareTrolley(retailer, only) {
-      adapter(retailer);
+      supermarket(retailer);
       await trolley.refreshPrices(retailer).catch((error) => console.warn(`Could not update prices: ${error.message}`));
       const { lines } = await trolley.view(retailer);
       const wanted = (only ? lines.filter((line) => only.includes(line.product.id)) : lines).slice(0, COMPARE_LINES);
@@ -617,6 +671,7 @@ export async function createService(
     },
 
     async downloadCatalogue(retailer, onProgress) {
+      supermarket(retailer);
       if (downloads.has(retailer)) throw new Error('That download is already running');
       const controller = new AbortController();
       downloads.set(retailer, controller);

@@ -63,6 +63,8 @@ export async function createDesktopAssistant({ service, directory, send }) {
       } catch (error) {
         console.warn(`The assistant failed: ${error.message}`);
         return { ok: false, error: error.message, code: error.code ?? null, status: status() };
+      } finally {
+        send({ retailer, turn, type: 'end' });
       }
     },
 

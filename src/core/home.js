@@ -8,10 +8,12 @@ import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickEssentials, 
 const DAY = 86400000;
 const FRESH_FOR = 15 * 60000;
 const CACHE_LIMIT = 64;
-const SPECIAL_PAGES = { woolworths: [{ page: 1, size: 120 }, { page: 2, size: 120 }], newworld: [{ page: 1 }, { page: 2 }, { page: 3 }, { page: 4 }] };
+// The clearance shops hand over their specials all at once.
+const SPECIAL_PAGES = { woolworths: [{ page: 1, size: 120 }, { page: 2, size: 120 }], newworld: [{ page: 1 }, { page: 2 }, { page: 3 }, { page: 4 }], clearance: [{ page: 1 }] };
 const LOOKUPS = 24; // products repriced per visit, of those bought and of those only added
 const FEED_BATCH = 4; // sections handed over at a time
 const FEED_FEWEST = 4; // a thinner shelf is not worth a section
+const ADDED_SHOWN = 8; // offered to add again, where there is no account
 
 export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], cardOf = () => true, notUsualOf = () => new Set(), random = Math.random }) {
   const cache = new Map();
@@ -72,7 +74,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       ]);
       const added = [...trolley.added(retailer).map((entry) => entry.product), ...(await inTrolley(retailer))];
       const shelves = (products) => new Set(products.map((product) => product.subcategory).filter(Boolean));
-      const plan = planFeed(tree, { bought: shelves(mine.products), added: shelves(added), popular: shelves(pickEssentials(best, { count: 40 })), random });
+      const plan = planFeed(tree, { bought: shelves(mine.products), added: shelves(added), popular: shelves(pickEssentials(best, { count: 40 })), random, collections: adapters[retailer].collections });
       // Two requests can get here together; both must see the same order.
       if (stale()) feeds.set(key, { plan, signedIn: knownAs, claimed: new Map() });
     }
@@ -128,7 +130,8 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
   /** The products for one place in the feed, before any are ruled out. */
   async function stock(retailer, entry) {
     if (entry.kind === 'collection') {
-      const { fits } = COLLECTIONS.find((collection) => collection.id === entry.id);
+      const { fits, from } = (adapters[retailer].collections ?? COLLECTIONS).find((collection) => collection.id === entry.id);
+      if (from) return from({ diet: dietOf(retailer) });
       const { products } = await specials(retailer);
       return products.filter(fits);
     }
@@ -136,6 +139,23 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     const { department, aisle, shelf } = entry;
     const result = await remember(`shelf:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}:${diet}:${department}>${aisle}>${shelf}`, () => adapters[retailer].list({ department, aisle, shelf, diet }));
     return result.products;
+  }
+
+  /** With no account to say what was bought, only what has been in the trolley here, to add again. */
+  async function addedBefore(retailer) {
+    const errors = [];
+    const added = trolley.added(retailer).slice(0, ADDED_SHOWN).map((entry) => entry.product);
+    const priced = new Map((await repriced(retailer, added.map((product) => product.id), errors)).map((product) => [product.id, product]));
+    return {
+      signedIn: false,
+      usualShop: added.map((product) => priced.get(product.id) ?? product).filter(canSuggest).map((product) => ({ product, quantity: 1 })),
+      regulars: [],
+      buyAgain: [],
+      runningLow: [],
+      onSpecial: [],
+      picks: [],
+      errors,
+    };
   }
 
   return {
@@ -170,6 +190,9 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       return products.filter((product) => !notUsual.has(product.id));
     },
 
+    /** The latest arrivals, where a shop can say what they are. */
+    fresh: (retailer) => remember(`fresh:${retailer}:${dietOf(retailer)}`, () => adapters[retailer].fresh({ diet: dietOf(retailer) })),
+
     /** The next few sections from `cursor`. `next` is null at the very end. */
     async feed(retailer, cursor = 0) {
       let next = Math.max(0, Math.trunc(cursor) || 0);
@@ -196,6 +219,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
      * have bought. What was only put in the trolley is offered back as a pick.
      */
     async personal(retailer) {
+      if (!accounts[retailer]) return addedBefore(retailer);
       const signedIn = trolley.status(retailer).signedIn;
       const mine = await bought(retailer);
       const errors = [...mine.errors];

@@ -1,9 +1,12 @@
 // Small pieces shared by the views: DOM building, icons, money.
 
 import { photoFor } from '../core/images.js';
+import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
 
 export const RETAILERS = ['woolworths', 'newworld'];
-export const NAMES = { woolworths: 'Woolworths', newworld: 'New World' };
+export const NAMES = { woolworths: 'Woolworths', newworld: 'New World', [CLEARANCE]: 'Clearance' };
+/** Who sells it: a clearance item is from one of two shops. */
+export const shopName = (product) => SHOP_NAMES[product.shop] ?? NAMES[product.retailer];
 export const call = (name, ...args) => window.gcc.call(name, ...args);
 export const $ = (selector) => document.querySelector(selector);
 
@@ -71,6 +74,7 @@ const ICONS = {
   close: 'M5 5l14 14M19 5 5 19',
   check: 'M5 12.5 9.5 17 19 7.5',
   up: 'M12 19V5M6 11l6-6 6 6',
+  plus: 'M12 5v14M5 12h14',
   stop: 'M8 8h8v8H8z',
   minimize: 'M5 12h14',
   maximize: 'M6 6h12v12H6z',
@@ -79,6 +83,15 @@ const ICONS = {
   bundle: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
   bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
   leaf: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8',
+  filter: 'M4 5h16l-6 7.500V20l-4-2v-5.500z',
+  // The clearance aisles.
+  chocolate: 'M6 3h12v18H6zM6 9h12M6 15h12M12 3v18',
+  sweet: 'M8.5 12a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0zM8.5 12 3 8v8zM15.5 12 21 8v8z',
+  crisps: 'M7 3h10l-1.5 3L17.5 18 16 21H8l-1.5-3 2-12zM8.5 6h7',
+  biscuit: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9 9h.01M15 10h.01M10 15h.01M15 15h.01',
+  cup: 'M5 9h12v5a6 6 0 0 1-12 0zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v3M11 3v3M14 3v3',
+  tin: 'M6 5.5c0-3.3 12-3.3 12 0v13c0 3.3-12 3.3-12 0zM6 5.5c0 3.3 12 3.3 12 0',
+  globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18',
 };
 
 /** "$6.50" or "6.5" -> 650. Null when it is not an amount. */
@@ -123,6 +136,8 @@ const AISLE_ICONS = [
 ];
 
 export const aisleIcon = (name) => icon(/meat.*seafood/i.test(name) ? 'meat' : (AISLE_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? 'aisle'));
+/** A department's own icon where it names one, otherwise one read from its name. */
+export const departmentIcon = (department) => (department.glyph ? icon(department.glyph) : aisleIcon(department.name));
 
 export const dollars = (cents) => (cents == null ? '—' : `$${(cents / 100).toFixed(2)}`);
 
@@ -167,16 +182,15 @@ export function keepIn(container, cache, items, keyOf, make) {
 }
 
 /** Stands in for a whole page of shelves when the store cannot be reached. */
-export function storeDown({ retailer, message, retry, shopAt }) {
-  const other = RETAILERS.find((name) => name !== retailer);
+export function storeDown({ retailer, message, retry, shopAt, other = RETAILERS.find((name) => name !== retailer) }) {
   const theirs = /answered HTTP/.test(message);
   return el(
     'div',
     { class: 'storeDown' },
     el('span', { class: 'mark' }, icon('offline')),
-    el('h2', {}, `${NAMES[retailer]} isn’t answering right now`),
+    el('h2', {}, retailer === CLEARANCE ? 'Neither clearance shop is answering right now' : `${NAMES[retailer]} isn’t answering right now`),
     el('p', {}, theirs ? 'The problem is on their website, not your computer.' : 'Check your internet connection, then try again.'),
-    el('p', { class: 'note' }, 'Your trolley, bundles and price watches are saved on this computer.'),
+    el('p', { class: 'note' }, retailer === CLEARANCE ? 'Your trolley is saved on this computer.' : 'Your trolley, bundles and price watches are saved on this computer.'),
     el(
       'div',
       { class: 'row' },

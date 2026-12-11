@@ -2,6 +2,7 @@
 // No box around it, so rows of them read as things standing on a shelf.
 
 import { dealText, percentOff as off } from '../core/pricing.js';
+import { SHOP_NAMES } from '../core/shops.js';
 import { flagFor, metaFor } from './dialogs.js';
 import { dollars, el, picture, price } from './ui.js';
 
@@ -23,6 +24,8 @@ export function createTiles({ trolley, openDetail }) {
       { class: `tile ${product.inStock === false ? 'gone' : ''}` },
       el('div', { class: 'shot' }, open(product, picture(product.image, '', 140)), badge && el('em', {}, badge), trolley.control(product)),
       el('div', { class: 'cost' }, price(product.priceCents, product.perKg ? '/kg' : ''), product.wasCents && el('s', {}, dollars(product.wasCents))),
+      // Which of the two clearance shops sells it.
+      product.shop && el('small', { class: 'from' }, SHOP_NAMES[product.shop]),
       el('button', { class: 'title', onclick: () => openDetail(product), title: product.name }, product.name),
       meta && el('div', { class: 'meta ell', title: metaFor(product) }, metaFor(product)),
       flag && el('span', { class: 'flag' }, flag),

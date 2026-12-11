@@ -7,7 +7,8 @@ for Linux and Windows. Pick a store, fill your trolley, sign in to your own
 account and check out on the store's own page.
 
 > **Unofficial.** GCC is not affiliated with, endorsed by or supported by
-> Woolworths, New World or Foodstuffs. Their names and trademarks belong to them.
+> Woolworths, New World, Foodstuffs, CrackerJack or Reduced to Clear. Their names
+> and trademarks belong to them.
 > The app relies on the undocumented services their websites use, which can change
 > or be blocked at any time. Check the stores' terms before using it; you use it
 > at your own risk.
@@ -62,12 +63,37 @@ Turning it off again keeps the build you have until a newer release is out.
 - **Settings** (bottom left): store locations, membership cards, layout, data export and updates, with Ask GCC on its own tab.
 - **Data & export** (in Settings): download a store's product list as CSV or JSON.
 
+### Clearance tab (experimental)
+
+Turn on **Settings → Experimental → Clearance tab** for a third tab that shops
+[CrackerJack](https://www.crackerjack.co.nz) and
+[Reduced to Clear](https://reducedtoclearonline.co.nz) together, as though they
+were one shop. It is off unless you turn it on, and may break.
+
+It works much like the supermarket tabs:
+
+- A **home page** with the biggest drops, what has just arrived at Reduced to Clear, what is popular, deals by aisle and shelves that carry on as you scroll.
+- **Aisles** (chocolate, lollies, chips, drinks and so on), search, and sorting by price or unit price.
+- **Specials** and **Multi buy**. These are CrackerJack's: Reduced to Clear shows no former prices.
+- **Filters** (bottom left): one shop or both, and hide what is past its date.
+- Shopping lists, bundles, price watches, price history and cheaper swaps.
+- **Ask GCC**, if you use it (below).
+
+Things to know:
+
+- From CrackerJack you get its grocery and confectionery shelves, including the seasonal sweets. Its household, health, pet and other goods are left out.
+- All of Reduced to Clear's online shop can be searched, but only its food is in the aisles. It is placed there by what its name says, so some of it will be on the wrong shelf.
+- Each item says which shop it is from. Reduced to Clear's show their best-before date where the shop gives one, and many are **past it** (“Past BB”).
+- The trolley is kept on your computer, split by shop. GCC cannot sign in to either or fill their carts: **Open on …** takes you to the item on the shop's own site.
+- With no account there are no usuals or order history (**Add again** offers what you have had in this trolley) and no comparing with the supermarkets. Neither shop gives allergen or nutrition information.
+
 ### Ask GCC (optional)
 
 An assistant that runs on **your own ChatGPT plan** (Go, Plus, Pro or Business), so GCC needs no API key and no server. Open **Ask GCC** beside the aisles and choose **Continue with ChatGPT**; OpenAI's sign-in page opens in your browser. The account, which model answers and your usage are under **Settings → Ask GCC** (the cog at the top of the page).
 
 - Ask things like *three cheap dinners*, *what am I about to run out of?*, *make my trolley cheaper*, or paste a recipe link.
-- It can search and browse the store you are shopping at, read product details and price history, look at what you buy often and what you have added before, your trolley, budget, dietary needs, bundles and price watches, and compare with the other store.
+- It can search and browse the store you are shopping at, read product details and price history, and look at what you buy often and what you have added before, your trolley, budget, dietary needs, bundles and price watches.
+- **It uses only that store unless you say otherwise.** Press **+** beside the question box to add Woolworths, New World or Clearance (once its tab is on), or switch them on under **Settings → Ask GCC**. A store you add stays added until you remove it. With more than one it can search them all and, with both supermarkets, compare them; suggestions are grouped by store and each **Add** goes into that store's trolley.
 - It **suggests**; you press **Add** or **Swap**. It cannot change your trolley, check out or place an order.
 - It can be wrong. Check what you add, and read the label for allergies.
 
@@ -95,8 +121,8 @@ Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to sear
 - Each store's sign-in session, your trolley, settings, bundles, watched prices and price history are kept only on your computer (`~/.config/GCC` on Linux, `%APPDATA%\GCC` on Windows). **Sign out** erases that store's session.
 - You stay signed in after closing GCC, until the store ends the session. A New World sign-in lasts half an hour at a time, so GCC renews it by loading New World's site out of sight.
 - The New World location you pick is kept, and your account trolley is moved to it. A change made on New World's own checkout page is followed.
-- GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates. If you paste a recipe link, it fetches that one page from that website.
-- **Ask GCC is the exception, and only if you sign in with ChatGPT:** what you ask, your trolley and what you have added to it before, what you buy often (from your store purchase history, when signed in to the store), saved bundles and price watches, budget, dietary needs, your store location and the products it looks up are sent to OpenAI, as the question calls for them. Your store sign-ins and name are not. Conversations are not saved on your computer. The ChatGPT sign-in is kept in `chatgpt.json` beside your other data, encrypted where your system can; signing out ends it.
+- GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates, and to CrackerJack and Reduced to Clear if you turn on the Clearance tab. If you paste a recipe link, it fetches that one page from that website.
+- **Ask GCC is the exception, and only if you sign in with ChatGPT:** what you ask is sent to OpenAI, along with the products it looks up and, for each store you let it use, your trolley and what you have added to it before, what you buy often (from your store purchase history, when signed in to the store), saved bundles and price watches, budget, dietary needs and your store location, as the question calls for them. Your store sign-ins and name are not. Conversations are not saved on your computer. The ChatGPT sign-in is kept in `chatgpt.json` beside your other data, encrypted where your system can; signing out ends it.
 
 ## Known limits
 
@@ -116,6 +142,7 @@ Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to sear
 - Woolworths' aisles are not split into shelves (GCC only reads its departments and aisles), so a Woolworths department opens as aisles but an aisle is one list, and its Specials are one list.
 - Finding a product at the other store is a guess unless the barcode matches.
 - New World Club+ points are not shown.
+- **The Clearance tab is experimental.** Sorting by unit price sorts the items loaded so far. CrackerJack sorts by the price before a special, so a marked-down item can move up the list as more loads. Its item count can be a little high. Where its unit price for a multipack does not fit the weight in the name, none is shown. Either shop can change its site or turn GCC away; if one does, the other is still shown.
 
 ## Build from source
 

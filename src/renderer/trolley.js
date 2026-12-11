@@ -4,6 +4,7 @@
 // and only the text that differs is rewritten, so photos and buttons stay still.
 
 import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
+import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
 import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, photoAt, picture, price, setText, toast } from './ui.js';
 
 /** What completing a multibuy would do, in a few words. */
@@ -14,11 +15,11 @@ const nudgeText = ({ need, extraCents, deal }) => {
 };
 
 export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChanged, onSwaps, onBundles, onCompare, extra = () => null }) {
-  const views = { woolworths: null, newworld: null };
-  const lineMaps = { woolworths: new Map(), newworld: new Map() };
-  const latest = { woolworths: 0, newworld: 0 };
-  const pending = { woolworths: 0, newworld: 0 };
-  const busy = { woolworths: null, newworld: null };
+  const views = { woolworths: null, newworld: null, [CLEARANCE]: null };
+  const lineMaps = { woolworths: new Map(), newworld: new Map(), [CLEARANCE]: new Map() };
+  const latest = { woolworths: 0, newworld: 0, [CLEARANCE]: 0 };
+  const pending = { woolworths: 0, newworld: 0, [CLEARANCE]: 0 };
+  const busy = { woolworths: null, newworld: null, [CLEARANCE]: null };
   // Keyed by `${retailer}:${id}` for O(1) control updates instead of scanning every product on screen.
   const controls = new Map();
   let justAdded = null; // the product whose stepper should spring into view
@@ -241,6 +242,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       extra: el('div'),
       go: el('button', { class: 'go' }),
       budget: budgetMeter(),
+      // The Clearance trolley is two shops' worth, so each has its own list.
+      shops: Object.entries(SHOP_NAMES).map(([shop, name]) => {
+        const sum = el('b');
+        const list = el('div');
+        return { shop, sum, list, rows: new Map(), node: el('section', { class: 'shopGroup', 'data-shop': shop, hidden: true }, el('header', {}, el('b', {}, name), sum), list) };
+      }),
       tools: el(
         'div',
         { class: 'cartTools' },
@@ -260,7 +267,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       { class: 'full' },
       el('div', { class: 'ch' }, open.title, open.clear, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
       open.status,
-      el('div', { class: 'lines' }, open.rows, open.notes),
+      el('div', { class: 'lines' }, open.rows, open.shops.map((group) => group.node), open.notes),
       open.tools,
       el('div', { class: 'sum' }, el('div', { class: 'r' }, el('span', { class: 'sumLeft' }, open.label, open.compare), open.total), open.save, open.budget.node, open.extra, open.go),
     );
@@ -341,6 +348,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     let nudge = null;
     const hint = el('button', { class: 'nudge', hidden: true, onclick: () => setQuantity(row.product, quantityOf(row.product) + nudge.need) });
     const old = el('small', { class: 'stale', hidden: true }, 'Price may be out of date');
+    // Clearance stock is bought on the shop's own site, and can sell out for good.
+    const shop = line.product.shop;
+    const gone = shop && el('small', { class: 'stale', hidden: true }, 'Sold out or no longer listed');
+    const visit =
+      shop &&
+      el('button', { type: 'button', class: 'link visit', onclick: () => call('openShopPage', row.product.url).catch((error) => toast(error.message)) }, `Open on ${SHOP_NAMES[shop]} ↗`);
     const remove = el('button', {
       type: 'button',
       class: 'bin',
@@ -353,18 +366,20 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
           run: () => {
             setQuantity(product, had);
             // It comes back at the end of the list, which may be out of sight.
-            queueMicrotask(() => rows.get(keyOf(product))?.node.scrollIntoView({ block: 'nearest' }));
+            const lists = [rows, ...panel.open.shops.map((group) => group.rows)];
+            queueMicrotask(() => lists.find((list) => list.has(keyOf(product)))?.get(keyOf(product)).node.scrollIntoView({ block: 'nearest' }));
           },
         });
       },
     }, icon('bin'));
     const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) }, image);
-    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, el('span', { class: 'lnTools' }, steps, remove), old, hint), total);
+    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, name, el('span', { class: 'lnTools' }, steps, remove), old, gone, hint, visit), total);
     row.update = (next) => {
       nudge = next.nudge;
       hint.hidden = !nudge;
       if (nudge) setText(hint, nudgeText(nudge));
       old.hidden = !next.product.stalePrice;
+      if (gone) gone.hidden = next.product.inStock !== false;
       row.product = next.product;
       setText(name, next.product.name);
       name.title = next.product.name;
@@ -405,6 +420,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const count = lines.reduce((sum, line) => sum + (line.product.perKg ? 1 : line.quantity), 0);
     const total = view?.subtotalCents ?? 0;
     const signedIn = Boolean(view?.account.signedIn);
+    const clearance = retailer === CLEARANCE;
 
     open.layer.inert = state.foldRight;
     folded.layer.inert = !state.foldRight;
@@ -414,12 +430,24 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     open.clear.disabled = Boolean(busy[retailer]);
     setText(
       open.status,
-      busy[retailer] ?? (signedIn ? `In your ${NAMES[retailer]} account${view.account.name ? `, ${view.account.name}` : ''}` : 'Saved on this computer. Sign in when you are ready to check out.'),
+      busy[retailer] ??
+        (signedIn
+          ? `In your ${NAMES[retailer]} account${view.account.name ? `, ${view.account.name}` : ''}`
+          : clearance
+            ? 'Saved on this computer. Buy these on each shop’s own site.'
+            : 'Saved on this computer. Sign in when you are ready to check out.'),
     );
     open.status.className = `status ${busy[retailer] ? 'busy' : signedIn ? 'in' : ''}`;
 
     const nudges = new Map(multibuyNudges(lines).map((nudge) => [nudge.productId, nudge]));
-    keepIn(open.rows, rows, lines.map((line) => ({ ...line, nudge: nudges.get(line.product.id) })), (line) => keyOf(line.product), makeRow);
+    const shown = lines.map((line) => ({ ...line, nudge: nudges.get(line.product.id) }));
+    keepIn(open.rows, rows, clearance ? [] : shown, (line) => keyOf(line.product), makeRow);
+    for (const group of open.shops) {
+      const own = clearance ? shown.filter((line) => line.product.shop === group.shop) : [];
+      group.node.hidden = !own.length;
+      setText(group.sum, dollars(own.reduce((sum, line) => sum + line.totalCents, 0)));
+      keepIn(group.list, group.rows, own, (line) => keyOf(line.product), makeRow);
+    }
 
     const elsewhere = signedIn && view.store && state.settings.stores[retailer] && view.store.id !== state.settings.stores[retailer];
     const notes = [
@@ -427,6 +455,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       view?.unavailable.length && ['warn', `Not available here: ${view.unavailable.join(', ')}`],
       ...(view?.problems ?? []).map((problem) => ['warn', problem]),
       elsewhere && ['warn', `Your account trolley is priced for ${view.store.name}. Change that at checkout.`],
+      clearance && lines.length && ['empty', 'GCC can’t fill these shops’ carts. Open each item to add it on their site.'],
     ].filter(Boolean);
     const noteKey = JSON.stringify(notes);
     if (open.notes.dataset.key !== noteKey) {
@@ -440,7 +469,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     open.label.title = signedIn ? '' : 'Worked out from the prices shown here. The store confirms the final total at checkout.';
     setPrice(open.total, total);
     setText(open.compare, `Compare with ${NAMES[retailer === 'woolworths' ? 'newworld' : 'woolworths']}`);
-    open.compare.hidden = !lines.length;
+    open.compare.hidden = clearance || !lines.length;
     setText(open.save, view?.savingsCents > 0 ? `You save ${dollars(view.savingsCents)}` : '');
     open.budget.update(total);
     open.tools.hidden = !lines.length;
@@ -452,6 +481,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       open.extra.replaceChildren(...(perks ? [perks] : []));
     }
 
+    // No account or checkout of its own: each item links to its shop.
+    open.go.hidden = clearance;
     // Saving does not dim the button: checkout waits its turn behind the save.
     open.go.disabled = Boolean(busy[retailer]) || (signedIn && !lines.length);
     setText(open.go, signedIn ? 'Check out' : lines.length ? 'Sign in & check out' : 'Sign in');
@@ -515,7 +546,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
         // A change made meanwhile will bring its own, newer view.
         if (!busy[retailer] && !pending[retailer]) show(view);
       } catch (error) {
-        toast(isOutage(error.message) ? `${NAMES[retailer]} isn’t answering, so these are saved prices.` : `Showing saved prices. ${NAMES[retailer]}: ${error.message}`);
+        const quiet = retailer === CLEARANCE ? 'The clearance shops aren’t answering' : `${NAMES[retailer]} isn’t answering`;
+        toast(isOutage(error.message) ? `${quiet}, so these are saved prices.` : `Showing saved prices. ${NAMES[retailer]}: ${error.message}`);
       }
     },
   };

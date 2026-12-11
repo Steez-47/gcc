@@ -17,6 +17,8 @@ In Nightly builds, not yet in a release.
 - Compare your whole trolley with the other store: the total there, who is cheaper on each item, and what has no match.
 - Clear trolley, which empties the whole trolley at once, with Undo.
 - Remove anything from Your usuals that is not a usual of yours, and put it back later.
+- Choose which stores Ask GCC may use. It uses only the one you are shopping at until you add others, with **+** beside the question box or in **Settings → Ask GCC**.
+- An experimental Clearance tab, turned on in Settings, that shops CrackerJack (food only) and Reduced to Clear as one. It has its own home page and aisles, CrackerJack's specials and multi buys, filters by shop and best-before date, shopping lists, bundles, price watches and cheaper swaps. It keeps its own trolley on your computer, with a link to each item on the shop's site. Ask GCC works there too.
 
 ### Changed
 
@@ -34,6 +36,7 @@ In Nightly builds, not yet in a release.
 - The smallest window shows two products side by side instead of one.
 - On smaller or scaled screens the window no longer opens behind the taskbar, which hid the Ask GCC chat box.
 - The welcome screen no longer leaves the covered header reachable from the keyboard.
+- The end of an Ask GCC answer, or all of a very quick one, could be dropped before it showed.
 
 ## [2.0.0] - 2026-12-10
 

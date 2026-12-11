@@ -18,11 +18,13 @@
   --lime: #cdfb3c;
   --woolworths: #0d7a3e;
   --newworld: #d11335;
+  --clearance: #b4540a;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --lift: 0 6px 18px -6px rgb(16 16 20 / 30%);
 }
 #app.woolworths, [data-retailer='woolworths'] { --store: var(--woolworths); }
 #app.newworld, [data-retailer='newworld'] { --store: var(--newworld); }
+#app.clearance, [data-retailer='clearance'] { --store: var(--clearance); }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
@@ -227,6 +229,9 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 /* On the usuals page: takes one off the list. */
 .item > .forget { position: absolute; z-index: 1; top: 4px; right: calc(var(--gap) / 2 + 2px); display: grid; place-items: center; width: 30px; height: 30px; background: #fff; color: var(--muted); box-shadow: 0 2px 10px -3px rgb(16 16 20 / 35%); }
 .forget .ic { width: 15px; height: 15px; }
+/* On the Clearance tab: which of the two shops has it. */
+.item > .shopTag { position: absolute; z-index: 1; top: 6px; left: 2px; width: auto; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font-size: 10.5px; font-weight: 700; pointer-events: none; }
+.shopTag ~ .ph img { height: 158px; } /* leaves room above the photo for the name */
 .item > .forget:hover { background: #e5484d; color: #fff; }
 .ph { height: 184px; display: flex; justify-content: center; align-items: flex-end; padding: 6px 10px 0; border-radius: 16px 16px 0 0; }
 .ph:active:not(:disabled) { transform: none; }
@@ -301,6 +306,9 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .ln .step button:hover { background: #ffffff22; }
 .ln .step b { font-size: 12.5px; }
 .lnTools { display: flex; align-items: center; gap: 6px; }
+.shopGroup header { display: flex; justify-content: space-between; gap: 10px; padding: 10px 8px 2px; color: #a6a6b0; font-size: 12px; font-weight: 750; }
+.ln .visit { display: block; margin-top: 5px; text-align: left; font-size: 11.5px; color: #c9c9d1; }
+.ln .visit:hover { color: #fff; }
 .bin { display: grid; place-items: center; width: 26px; height: 26px; margin-top: 5px; color: #a6a6b0; opacity: 0; }
 .bin .ic { width: 15px; height: 15px; }
 .ln:hover .bin, .bin:focus-visible { opacity: 1; }
@@ -640,6 +648,7 @@ button.brand:active:not(:disabled) { transform: none; }
 .tile .shot em { position: absolute; left: 0; top: 0; padding: 4px 10px; border-radius: 999px; background: var(--special); font-style: normal; font-weight: 800; font-size: 12px; pointer-events: none; }
 .tile .act { top: auto; right: 0; bottom: -6px; }
 .tile .price { font-size: 27px; }
+.tile .from { margin-top: -3px; color: var(--muted); font-size: 11px; font-weight: 700; }
 .tile .title { font-size: 13px; line-height: 1.3; height: 34px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .tile .flag { height: 20px; line-height: 20px; font-size: 11px; }
 
@@ -1057,7 +1066,7 @@ textarea { font: inherit; color: inherit; border: 0; }
 
 /* asking */
 .aiFoot { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; max-width: 720px; margin: 0 auto; }
-.aiBox { display: flex; align-items: flex-end; gap: 10px; width: 100%; padding: 6px 6px 6px 20px; background: var(--soft); border-radius: 26px; transition: box-shadow 0.16s; }
+.aiBox { display: flex; align-items: flex-end; gap: 10px; width: 100%; padding: 6px; background: var(--soft); border-radius: 26px; transition: box-shadow 0.16s; }
 .aiBox:focus-within { box-shadow: 0 0 0 3px #4527ff66; }
 .aiBox textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 120px; padding: 10px 0; field-sizing: content; background: none; resize: none; outline: 0; line-height: 1.4; }
 .aiBox textarea:focus-visible { outline: 0; }
@@ -1067,6 +1076,23 @@ textarea { font: inherit; color: inherit; border: 0; }
 .aiSend .ic { stroke-width: 2.4; }
 .aiSend.busy .ic { fill: currentColor; }
 .aiSend.busy::before { content: ''; position: absolute; inset: -4px; border-radius: 50%; background: conic-gradient(transparent 20%, var(--violet)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); animation: aiSpin 0.9s linear infinite; }
+.aiAsker { position: relative; width: 100%; }
+.aiAdd { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #fff; }
+.aiAdd:hover, .aiAdd[aria-expanded='true'] { background: var(--ink); color: #fff; }
+.aiMenu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 6; width: min(300px, 100%); padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 18px 50px -12px #0005; animation: drop 0.18s var(--ease); }
+.aiMenu p { padding: 6px 12px 4px; font-size: 12px; color: var(--muted); }
+.aiMenu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 12px; border-radius: 10px; text-align: left; font-weight: 700; }
+.aiMenu button:hover:not(:disabled) { background: var(--soft); }
+.aiMenu button:disabled { color: var(--muted); }
+.aiMenu button > span { display: flex; flex-direction: column; min-width: 0; }
+.aiMenu button small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.aiMenu button .ic { flex: none; width: 18px; height: 18px; color: var(--store); stroke-width: 2.4; }
+.aiUsing { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; padding: 0 8px; font-size: 12px; color: var(--muted); }
+.aiStore { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--store) 12%, #fff); color: var(--store); font-weight: 750; }
+.aiStore button { display: grid; place-items: center; width: 18px; height: 18px; margin-right: -5px; border-radius: 50%; }
+.aiStore button:hover { background: var(--store); color: #fff; }
+.aiStore .ic { width: 11px; height: 11px; stroke-width: 2.6; }
+.aiFrom { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-size: 12.5px; font-weight: 750; color: var(--store); }
 .aiPlan { display: flex; align-items: center; gap: 5px; padding: 1px 10px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .aiPlan:hover { color: var(--ink); }
 .aiPlan .ic { width: 12px; height: 12px; }

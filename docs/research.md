@@ -130,6 +130,32 @@ The rules are in `src/core/recommend.js`:
 - Whether two products are the same kind of thing is judged from their names: flavour, fat, cut, form and the like must agree (`src/core/alike.js`). The word lists are hand-written and will miss things.
 - At New World only the first 50 products of a shelf are read, cheapest per unit first. For 35 real products on longer shelves, reading two more pages changed none of the suggestions.
 
+## Clearance shops (experimental, looked at 11 December 2026)
+
+**CrackerJack** (`https://www.crackerjack.co.nz`), its own site, no published API.
+
+- `GET /api/collection/nz?p=1&q=milk&f[category][]=17&f[category][]=4&s[relevance]=desc` is what its search page asks. Without `q`, `cid=83` is everything and `s[popular]=desc` orders it. Several `f[category][]` are OR'd. Food: 17 Grocery, 4 Confectionery, 372, 376, 584 and 813 the seasonal sweets.
+- Pages are 24, though some come back shorter. A page past the last repeats the last.
+- `s[price]=asc` orders by `baseunitprice`, the price before any special.
+- Multibuys are `variants[].upsell` with `type: "multibuy"`; items sharing `upselloptions[].saleid` count together.
+- `cid` narrows what the filters pick: `cid=83` with an aisle's number is that aisle, and `cid=619` (Price Drop) is the markdowns, about 108 of them food.
+- Each product lists its categories in `stylecolour.categoryids`. The numbers used for aisles are in `src/core/clearanceaisles.js`.
+- There is no filter for multibuys (a filter it does not know gets HTTP 422) and no way to ask for bigger pages.
+- `quantitativePricing` is its own unit price. Some multipacks are wrong: where the name gives the whole pack's weight (“153g 12pk”), it is multiplied by 12 again. GCC drops a unit price that does not fit the name. On a multipack, `size` holds one piece.
+- There is no endpoint for one product. Its page holds it as `window.product = {…};`, in plain JSON.
+- Photos are over 1 MB unless asked with `?width=400&height=400&fit=bounds`.
+- It lists no ingredients, allergens or nutrition.
+- Plain `curl` was answered HTTP 406; Node and Chromium were answered.
+
+**Reduced to Clear** (`https://reducedtoclearonline.co.nz`), Shopify. `reducedtoclear.co.nz` is only a brochure.
+
+- `GET /products.json?limit=250&page=N` is the whole range (219 products), and `/collections/{handle}/products.json` a part of it. `GET /products/{handle}.js` adds the barcode, with prices in cents.
+- No product had a `compare_at_price`, so there are no former prices and nothing to call a special.
+- Best-before dates are typed into the description, day first, in a dozen shapes (`BBD: 23-01-27`, `BBD - 08-2026`, `USE BY DATE - 17-10-2027`).
+- From the same computer, with the same headers, it answered **Electron's Node** `fetch` with HTTP 429 (4 of 4 tries) and Chromium's `net.fetch` with 200 (4 of 4). The app therefore asks both clearance shops through `net.fetch`.
+
+Neither shop's cart is filled by GCC, and neither shop's terms have been read.
+
 ## Matching products across stores
 
 New World search results have no barcode, so candidates are ranked on brand, pack

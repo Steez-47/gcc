@@ -1,8 +1,10 @@
 // The assistant page: signing in with ChatGPT, the conversation, and what it
-// suggests, each with a button that puts it in the trolley. The account, model
-// and usage live on its own tab in Settings.
+// suggests, each with a button that puts it in the trolley. It uses the store
+// being shopped at; others are added with + beside the question. The account,
+// model, usage and stores live on its own tab in Settings.
 
 import { totalCents } from '../core/pricing.js';
+import { CLEARANCE, SHOP_NAMES, SHOPS, storesFor } from '../core/shops.js';
 import { createActivity, enter } from './activity.js';
 import { metaFor } from './dialogs.js';
 import { openDialog } from './modal.js';
@@ -14,8 +16,16 @@ const IDEAS = [
   { ask: 'Make my trolley cheaper', note: 'Swaps for what is in it', glyph: 'special' },
   { ask: 'Put my usual shop together', note: 'The things you always get', glyph: 'usual' },
 ];
+// The clearance shops have no account, so nothing is known of a usual shop.
+const CLEARANCE_IDEAS = [
+  { ask: 'What’s worth grabbing this week?', note: 'The best of the markdowns', glyph: 'special' },
+  { ask: 'Snacks for a movie night under $15', note: 'Chips, lollies and drinks', glyph: 'sweet' },
+  { ask: 'Fill a week of lunchboxes with in-date snacks', note: 'Nothing past its date', glyph: 'meal' },
+  { ask: 'Make my trolley cheaper', note: 'Swaps for what is in it', glyph: 'cup' },
+];
+const CLEARANCE_SHOPS = Object.values(SHOP_NAMES).join(' and ');
 const LIMIT_CODE = 'subscription_sharing_usage_limit_exceeded';
-const PRIVACY = 'What you ask, your trolley and what you have added to it before, what you buy often and the products looked up are sent to OpenAI. GCC never places an order.';
+const PRIVACY = 'What you ask is sent to OpenAI, with the products looked up and, for each store it uses, your trolley, what you have added to it before and what you buy often. GCC never places an order.';
 
 const bold = (line) => line.split(/\*\*(.+?)\*\*/).map((part, index) => (index % 2 ? el('b', {}, part) : part));
 
@@ -57,15 +67,19 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
   let models = [];
   let modelsFailed = false;
   let turns = 0;
+  const ends = new Map(); // turn id -> told when its last event is in
   let rows = []; // suggestions on screen, whose buttons follow the trolley
 
   const head = el('div', { class: 'aiHead' });
   const body = el('div', { class: 'aiBody' });
   const input = el('textarea', { rows: 1, 'aria-label': 'Ask the assistant', maxLength: 8000 });
   const send = el('button', { class: 'aiSend', type: 'submit' });
-  const composer = el('form', { class: 'aiBox' }, input, send);
+  const add = el('button', { class: 'aiAdd', type: 'button', 'aria-label': 'Add another store', title: 'Add another store', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => openMenu(menu.hidden) }, icon('plus'));
+  const menu = el('div', { class: 'aiMenu', role: 'menu', 'aria-label': 'Stores it can use', hidden: true });
+  const using = el('div', { class: 'aiUsing', hidden: true });
+  const composer = el('form', { class: 'aiBox' }, add, input, send);
   const plan = el('button', { class: 'aiPlan', title: 'Model, account and usage', onclick: openSettings }, icon('spark'), 'Using ChatGPT plan');
-  const foot = el('div', { class: 'aiFoot', hidden: true }, composer, plan);
+  const foot = el('div', { class: 'aiFoot', hidden: true }, using, el('div', { class: 'aiAsker' }, menu, composer), plan);
   const settings = el('div', { class: 'aiSettings' }); // outlives the dialog it is shown in
   root.append(head, body, foot);
 
@@ -79,6 +93,71 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
     return (chats[retailer] = { log, turn: null });
   }
   const busy = () => Boolean(chats[state.retailer]?.turn && !chats[state.retailer].turn.over);
+
+  // ---------------------------------------------------------------- which stores
+
+  /** Those added to the one being shopped at. */
+  const added = () => storesFor(state.retailer, state.settings).slice(1);
+
+  async function useStore(store, on) {
+    const wanted = (state.settings.askStores ?? []).filter((entry) => entry !== store);
+    try {
+      state.settings = await call('setAskStores', on ? [...wanted, store] : wanted);
+    } catch (error) {
+      toast(error.message);
+    }
+    renderStores();
+  }
+
+  function openMenu(open) {
+    menu.hidden = !open;
+    add.setAttribute('aria-expanded', String(open));
+    if (open) menu.querySelector('button:not(:disabled)')?.focus();
+  }
+
+  const unavailable = (store) => store === CLEARANCE && !state.settings.clearance;
+  const aboutStore = (store) => (unavailable(store) ? 'Turn on the Clearance tab in Settings first' : store === CLEARANCE ? CLEARANCE_SHOPS : 'Supermarket');
+
+  function renderStores() {
+    const here = state.retailer;
+    const extra = added();
+    using.hidden = !extra.length;
+    using.replaceChildren(
+      el('span', {}, 'Using'),
+      el('span', { class: 'aiStore', 'data-retailer': here }, NAMES[here]),
+      ...extra.map((store) =>
+        el(
+          'span',
+          { class: 'aiStore', 'data-retailer': store },
+          NAMES[store],
+          el('button', { type: 'button', 'aria-label': `Stop using ${NAMES[store]}`, title: `Stop using ${NAMES[store]}`, onclick: () => useStore(store, false) }, icon('close')),
+        ),
+      ),
+    );
+    menu.replaceChildren(
+      el('p', {}, `As well as ${NAMES[here]}`),
+      ...SHOPS.filter((store) => store !== here).map((store) => {
+        const on = extra.includes(store);
+        return el(
+          'button',
+          {
+            type: 'button',
+            role: 'menuitemcheckbox',
+            'aria-checked': String(on),
+            'data-retailer': store,
+            disabled: unavailable(store),
+            onclick: async () => {
+              await useStore(store, !on);
+              menu.querySelector(`[data-retailer="${store}"]`)?.focus();
+            },
+          },
+          el('span', {}, NAMES[store], el('small', {}, aboutStore(store))),
+          on && icon('check'),
+        );
+      }),
+    );
+    input.placeholder = `Ask about ${[here, ...extra].map((store) => NAMES[store]).join(', ').replace(/, ([^,]*)$/, ' and $1')}…`;
+  }
 
   // ---------------------------------------------------------------- signing in
 
@@ -227,6 +306,21 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
     return setting('Model', 'Which model answers your questions', choice, 'label');
   }
 
+  const storeSwitch = (store) =>
+    el(
+      'label',
+      { class: 'setting' },
+      el('span', {}, NAMES[store], el('small', {}, aboutStore(store))),
+      el('input', {
+        type: 'checkbox',
+        role: 'switch',
+        'aria-label': `Ask GCC may use ${NAMES[store]}`,
+        checked: !unavailable(store) && Boolean(state.settings.askStores?.includes(store)),
+        disabled: unavailable(store),
+        onchange: (event) => useStore(store, event.target.checked),
+      }),
+    );
+
   function renderSettings() {
     if (!account) return settings.replaceChildren(el('p', { class: 'note' }, 'Loading…'));
     settings.replaceChildren(
@@ -237,6 +331,9 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
         !waiting && account.signedIn && !account.plan && setting('Plan use', 'Allow it to ask questions here', el('button', { class: 'solid', onclick: () => signIn() }, 'Continue with ChatGPT')),
         ready() && modelRow(),
         ready() && setting('Usage', 'See and limit what GCC uses of your plan', el('button', { class: 'plain', onclick: usage }, 'Manage usage')),
+        el('h3', {}, 'Stores it can use'),
+        el('p', { class: 'note' }, 'It always uses the store you are shopping at. Switch others on to let it use them as well, or add them with + beside the question.'),
+        ...SHOPS.map(storeSwitch),
         el('p', { class: 'note' }, PRIVACY),
       ].filter(Boolean),
     );
@@ -249,11 +346,11 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
       'div',
       { class: 'aiIntro' },
       hero(),
-      el('h2', {}, `What do you need from ${NAMES[state.retailer]}?`),
+      el('h2', {}, `What do you need from ${state.retailer === CLEARANCE ? 'the clearance shops' : NAMES[state.retailer]}?`),
       el(
         'div',
         { class: 'aiIdeas' },
-        IDEAS.map(({ ask: question, note, glyph }, index) =>
+        (state.retailer === CLEARANCE ? CLEARANCE_IDEAS : IDEAS).map(({ ask: question, note, glyph }, index) =>
           enter(el('button', { class: 'aiIdea', onclick: () => ask(question) }, el('span', {}, icon(glyph)), el('span', {}, el('b', {}, question), el('small', {}, note))), index * 60),
         ),
       ),
@@ -267,8 +364,13 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
   }
 
   /** Puts a suggestion in the trolley, without ever lowering what is already there. */
-  function take({ product, quantity, replaces }) {
+  async function take({ product, quantity, replaces }) {
     if (product.inStock === false) return;
+    try {
+      await Promise.all([product, replaces].filter(Boolean).map((each) => trolley.ensure(each.retailer)));
+    } catch (error) {
+      return toast(error.message);
+    }
     if (replaces && replaces.id !== product.id && trolley.quantity(replaces)) trolley.set(replaces, 0);
     if (trolley.quantity(product) < quantity) trolley.set(product, quantity);
   }
@@ -282,11 +384,12 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
     if (added) enter(row.button, 0, 'scale(1.3)');
   }
 
-  function suggestionCard({ title, items }) {
+  function suggestionCard({ title, items, retailer }) {
     const all = el('button', { class: 'solid wide', onclick: () => items.forEach(take) });
     const mine = items.map((item, index) => {
       const { product, quantity, replaces, why } = item;
       const button = el('button', { class: 'solid', onclick: () => take(item) });
+      const shop = SHOP_NAMES[product.shop];
       const node = el(
         'li',
         {},
@@ -295,7 +398,9 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
           'div',
           {},
           el('b', {}, product.name),
-          el('small', {}, [metaFor(product), why].filter(Boolean).join(' · ')),
+          el('small', {}, [shop, metaFor(product), why].filter(Boolean).join(' · ')),
+          // Reduced to Clear sells past its dates, so the date is always said.
+          product.shop === 'reducedtoclear' && product.promo && el('small', { class: product.pastDate ? 'warn' : '' }, product.promo),
           replaces && el('small', {}, `Instead of ${replaces.name}`),
           el('span', { class: 'aiCost' }, el('b', {}, dollars(totalCents([{ product, quantity }]))), ` for ${amount(product, quantity)}`),
         ),
@@ -304,13 +409,18 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
       enter(node, 120 + Math.min(index, 10) * 70, 'translateX(-14px)');
       return { item, button, node };
     });
-    const card = el(
-      'section',
-      { class: 'aiCard', 'data-retailer': items[0].product.retailer },
-      el('h3', {}, title),
-      el('ul', { class: 'picks' }, mine.map((row) => row.node)),
-      items.length > 1 && all,
-    );
+    // One list per store when it is not simply the store being shopped at.
+    const from = [...new Set(items.map((item) => item.product.retailer))];
+    const apart = from.length > 1 || from[0] !== retailer;
+    const lists = from.flatMap((store) => {
+      const here = mine.filter((row) => row.item.product.retailer === store);
+      return [
+        apart && el('h4', { class: 'aiFrom', 'data-retailer': store }, el('span', {}, `Goes in your ${NAMES[store]} trolley`), el('b', {}, dollars(totalCents(here.map((row) => row.item))))),
+        el('ul', { class: 'picks', 'data-retailer': store }, here.map((row) => row.node)),
+      ];
+    });
+    for (const store of from) trolley.ensure(store).catch((error) => toast(error.message));
+    const card = el('section', { class: 'aiCard', 'data-retailer': retailer }, el('h3', {}, title), lists.filter(Boolean), items.length > 1 && all);
     const summary = {
       button: all,
       node: all,
@@ -361,7 +471,11 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
     enter(asked);
     enter(turn.work.node, 120);
     toEnd();
+    // The reply can overtake the events sent before it, so the end is marked among them.
+    const ended = new Promise((resolve) => ends.set(turn.id, resolve));
     const result = await call('assistantAsk', retailer, question, turn.id).catch((error) => ({ ok: false, error: error.message }));
+    await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    ends.delete(turn.id);
     turn.over = true;
     turn.work.remove();
     turn.text?.classList.remove('live');
@@ -377,6 +491,7 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
 
   /** Words, the tool being used, what it found, or suggestions, as the answer comes in. */
   function onEvent(event) {
+    if (event.type === 'end') return ends.get(event.turn)?.();
     const turn = chats[event.retailer]?.turn;
     if (!turn || turn.id !== event.turn || turn.over) return;
     // Follow the answer down, unless the reader has scrolled up to look at something.
@@ -458,12 +573,23 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
       body.replaceChildren(start);
       body.scrollTop = 0;
     }
-    input.placeholder = `Ask about ${NAMES[state.retailer]}…`;
+    renderStores();
     renderSend();
   }
 
+  // The list of stores goes away with a press elsewhere, or Escape.
+  document.addEventListener('pointerdown', (event) => {
+    if (!menu.hidden && !menu.contains(event.target) && !add.contains(event.target)) openMenu(false);
+  });
+  foot.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || menu.hidden) return;
+    openMenu(false);
+    add.focus();
+  });
+
   composer.addEventListener('submit', (event) => {
     event.preventDefault();
+    openMenu(false);
     if (busy()) call('assistantStop', state.retailer);
     else ask(input.value);
   });
@@ -485,7 +611,13 @@ export function createAssistantView({ state, trolley, openDetail, openSettings }
       if (ready()) input.focus();
     },
     hide() {
+      openMenu(false);
       root.hidden = true;
+    },
+    /** A setting elsewhere has changed which stores can be added. */
+    onSettings() {
+      renderSettings();
+      if (!root.hidden) renderStores();
     },
     /** The assistant's tab in Settings. */
     settingsPanel() {

@@ -1,16 +1,17 @@
-// The side panels for saving money and time: shopping list, bundles, price watch
-// and dietary needs. Cheaper swaps has a file of its own.
+// The side panels for saving money and time: shopping list, bundles, price watch,
+// dietary needs and the Clearance tab's filters. Cheaper swaps has a file of its own.
 
 import { bestRateCents, totalCents } from '../core/pricing.js';
+import { CLEARANCE, IN_DATE, SHOP_NAMES } from '../core/shops.js';
 import { createCompare } from './compare.js';
 import { metaFor } from './dialogs.js';
 import { openDialog } from './modal.js';
 import { createSwaps } from './swaps.js';
 import { $, NAMES, amount, call, dollars, el, icon, picture, toast } from './ui.js';
 
-export function createTools({ state, trolley, openDetail, onDiet, storeNote }) {
+export function createTools({ state, trolley, openDetail, onDiet, onFilters, storeNote }) {
   const dialog = $('#tools');
-  const drafts = { woolworths: '', newworld: '' };
+  const drafts = { woolworths: '', newworld: '', [CLEARANCE]: '' };
   let showing = 0; // so a slow answer never lands on a different panel
 
   /** Opens the panel and returns its body, and a test for whether it is still showing. */
@@ -69,7 +70,8 @@ export function createTools({ state, trolley, openDetail, onDiet, storeNote }) {
       input,
       find,
     );
-    panel.body.replaceChildren(note(`One item per line. Nothing is added until you say so. Searching ${NAMES[panel.retailer]}.`), form, results);
+    const where = panel.retailer === CLEARANCE ? Object.values(SHOP_NAMES).join(' and ') : NAMES[panel.retailer];
+    panel.body.replaceChildren(note(`One item per line. Nothing is added until you say so. Searching ${where}.`), form, results);
     input.focus();
   }
 
@@ -289,5 +291,44 @@ export function createTools({ state, trolley, openDetail, onDiet, storeNote }) {
     );
   }
 
-  return { shoppingList, bundles, watches, compare, swaps, diet };
+  // ---------------------------------------------------------------- clearance filters
+
+  function filters() {
+    const panel = open('Filters');
+    const now = state.settings.clearanceFilters ?? [];
+    const shops = [['', 'Both shops'], ...Object.values(SHOP_NAMES).map((name) => [name, `${name} only`])];
+    const choices = shops.map(([value, label]) => {
+      const radio = el('input', { type: 'radio', name: 'shop', value, checked: value ? now.includes(value) : !shops.some(([name]) => now.includes(name)) });
+      return { radio, node: el('label', {}, radio, label) };
+    });
+    const inDate = el('input', { type: 'checkbox', checked: now.includes(IN_DATE) });
+    const save = async (tags) => {
+      try {
+        await onFilters(tags);
+        dialog.close();
+      } catch (error) {
+        toast(error.message);
+      }
+    };
+    panel.body.replaceChildren(
+      note('Home, search, aisles and specials show only what passes these.'),
+      el(
+        'form',
+        {
+          onsubmit: (event) => {
+            event.preventDefault();
+            save([choices.find(({ radio }) => radio.checked)?.radio.value, inDate.checked && IN_DATE].filter(Boolean));
+          },
+        },
+        el('h3', {}, 'Shop'),
+        el('div', { class: 'tags' }, choices.map((choice) => choice.node)),
+        el('h3', {}, 'Best-before dates'),
+        el('div', { class: 'tags' }, el('label', {}, inDate, 'Hide what is past its date')),
+        el('div', { class: 'row' }, el('button', { class: 'solid', type: 'submit' }, 'Save'), el('button', { class: 'plain', type: 'button', onclick: () => save([]) }, 'Clear all')),
+      ),
+      el('p', { class: 'note' }, `Only ${SHOP_NAMES.reducedtoclear} writes down its dates, so ${SHOP_NAMES.crackerjack} items always stay.`),
+    );
+  }
+
+  return { shoppingList, bundles, watches, compare, swaps, diet, filters };
 }

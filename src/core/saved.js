@@ -6,7 +6,8 @@ import { jsonFile } from './jsonfile.js';
 import { bestRateCents } from './pricing.js';
 
 const NAME_LIMIT = 60;
-const empty = () => ({ bundles: { woolworths: [], newworld: [] }, watches: { woolworths: {}, newworld: {} }, notUsual: { woolworths: {}, newworld: {} } });
+const perShop = (make) => ({ woolworths: make(), newworld: make(), clearance: make() });
+const empty = () => ({ bundles: perShop(() => []), watches: perShop(() => ({})), notUsual: perShop(() => ({})) });
 
 /** A newer copy of a saved product, without losing what only the old one knew. */
 export const freshen = (old, fresh) =>

@@ -8,7 +8,7 @@ import Base from '../layouts/Base.astro';
     <li>You type your password into the store's own sign-in page, in a separate window that GCC's interface cannot reach into.</li>
     <li>Sign-in sessions, your trolley, settings, bundles, watched prices and price history are kept only on your computer (<code>~/.config/GCC</code> on Linux, <code>%APPDATA%\GCC</code> on Windows). <strong>Sign out</strong> erases that store's session.</li>
     <li>You stay signed in after closing GCC until the store ends the session. A New World sign-in lasts half an hour at a time, so GCC renews it by loading New World's site out of sight.</li>
-    <li>GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates. If you paste a recipe link, it fetches that one page.</li>
+    <li>GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates, and to CrackerJack and Reduced to Clear if you turn on the experimental Clearance tab. If you paste a recipe link, it fetches that one page.</li>
   </ul>
   <h2>Ask GCC</h2>
   <p>This is the exception, only in builds that have it and only if you sign in with ChatGPT. See <a href="/ask-gcc/">what is sent to OpenAI</a>. Conversations are not saved on your computer. The ChatGPT sign-in is kept in <code>chatgpt.json</code> beside your other data, encrypted where your system can; signing out ends it.</p>

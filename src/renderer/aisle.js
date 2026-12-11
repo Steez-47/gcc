@@ -4,6 +4,7 @@
 // A bay is only asked of the store as it comes near the screen, a few at a time,
 // and is as tall empty as it is full, so nothing moves while they fill in.
 
+import { CLEARANCE } from '../core/shops.js';
 import { badgeFor, createTiles } from './tiles.js';
 import { $, NAMES, call, el, icon, isOutage, storeDown } from './ui.js';
 
@@ -16,7 +17,7 @@ const items = (total, capped) => `${total.toLocaleString()}${capped ? '+' : ''} 
 
 const waitingRow = () => el('div', { class: 'bayWaiting', 'aria-label': 'Loading' }, Array.from({ length: 8 }, () => el('div', { class: 'skeleton' })));
 
-export function createAisle({ state, trolley, openDetail, go, order, serverSort, diet, showEverything, emptySpecials, bayNote, shopAt }) {
+export function createAisle({ state, trolley, openDetail, go, order, serverSort, emptyPage, bayNote, shopAt, onNotice }) {
   const root = $('#bays');
   const { tile } = createTiles({ trolley, openDetail });
   const queue = [];
@@ -147,6 +148,7 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
       if (serverSort()) options.sort = state.sort;
       const result = await call('list', state.retailer, options);
       if (mine !== run) return;
+      if (result.notice) onNotice(result.notice);
       draw(bay, result);
     } catch (error) {
       if (mine !== run) return;
@@ -173,7 +175,7 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     const retry = () => show(plan);
     root.replaceChildren(
       isOutage(message)
-        ? storeDown({ retailer: state.retailer, message, retry, shopAt })
+        ? storeDown({ retailer: state.retailer, message, retry, shopAt, other: state.retailer === CLEARANCE ? (state.settings.supermarket ?? 'newworld') : undefined })
         : el('div', { class: 'bayFoot' }, el('p', { class: 'warn' }, `Could not load this page: ${message}`), el('button', { class: 'solid', onclick: retry }, 'Try again')),
     );
     return true;
@@ -183,16 +185,7 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
   function settle() {
     if (unreachable()) return;
     if (!bays.every((bay) => bay.state === 'empty')) return foot.replaceChildren(...bayNote());
-    const only = diet();
-    if (only.length && !state.anyDiet) {
-      foot.replaceChildren(
-        el('h2', {}, `Nothing here is tagged ${only.join(', ')}`),
-        el('p', { class: 'note' }, 'That does not mean nothing is suitable: much fresh food has no tags at all.'),
-        el('button', { class: 'solid', onclick: showEverything }, 'Show everything'),
-      );
-    } else {
-      foot.replaceChildren(...(emptySpecials() ?? [el('h2', {}, 'No products found'), el('p', { class: 'note' }, 'Try a different aisle.')]));
-    }
+    foot.replaceChildren(...(emptyPage() ?? [el('h2', {}, 'No products found'), el('p', { class: 'note' }, 'Try a different aisle.')]));
   }
 
   // ---------------------------------------------------------------- the page

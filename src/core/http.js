@@ -61,7 +61,8 @@ export function createClient({
     hostHealth.set(host, state);
   }
 
-  async function request(url, { method = 'GET', headers = {}, body, idempotent = true } = {}) {
+  /** Answers are read as JSON, unless `as` is 'text' for a page. */
+  async function request(url, { method = 'GET', headers = {}, body, idempotent = true, as = 'json' } = {}) {
     const host = new URL(url).host;
     const health = hostHealth.get(host);
     const degraded = Boolean(health && Date.now() < health.degradedUntil);
@@ -86,6 +87,7 @@ export function createClient({
           throw error;
         }
         noteSuccess(host);
+        if (as === 'text') return text;
         try {
           return JSON.parse(text);
         } catch {

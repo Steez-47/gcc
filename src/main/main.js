@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, Notification, screen, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toCsv } from '../core/catalogue.js';
 import { bestRateCents } from '../core/pricing.js';
 import { createService, RETAILERS } from '../core/service.js';
+import { SHOP_NAMES } from '../core/shops.js';
 import { clearStoreSession, createAccounts, openStoreWindow } from './stores.js';
 import { applyAppTuning } from './tuning.js';
 
@@ -12,7 +13,7 @@ applyAppTuning(app);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, '../renderer/index.html');
-const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz']);
+const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz', 'www.crackerjack.co.nz', 'reducedtoclearonline.co.nz']);
 const USAGE_PAGE = 'https://chatgpt.com/settings/usage';
 const CALLS = [
   'getSettings',
@@ -21,7 +22,11 @@ const CALLS = [
   'homePersonal',
   'homePairs',
   'homeFeed',
+  'homeFresh',
+  'setFilters',
+  'setAskStores',
   'setRetailer',
+  'setClearance',
   'setStore',
   'setCard',
   'stores',
@@ -64,7 +69,7 @@ let window = null;
 
 async function openShopPage(address) {
   const url = new URL(address);
-  if (url.protocol !== 'https:' || !SHOP_HOSTS.has(url.host)) throw new Error('Only Woolworths and New World pages can be opened');
+  if (url.protocol !== 'https:' || !SHOP_HOSTS.has(url.host)) throw new Error('Only the shops’ own pages can be opened');
   await shell.openExternal(url.href);
 }
 
@@ -292,7 +297,7 @@ function watchPrices(service) {
         const deal = product.multibuy ? ` when you buy ${product.multibuy.qty}` : '';
         const note = new Notification({
           title: `${product.name} is ${rate}${deal}`,
-          body: `At your price at ${product.retailer === 'newworld' ? 'New World' : 'Woolworths'}.`,
+          body: `At your price at ${SHOP_NAMES[product.shop] ?? (product.retailer === 'newworld' ? 'New World' : 'Woolworths')}.`,
           icon: path.join(here, '../../assets/icon.png'),
         });
         note.on('click', () => {
@@ -331,7 +336,8 @@ if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
     .then(async () => {
       const accounts = createAccounts();
       // The window comes first. What it needs from the saved data is waited for.
-      const servicing = createService(app.getPath('userData'), { accounts });
+      // Reduced to Clear turns away Electron's Node requests as too many, but answers the browser's.
+      const servicing = createService(app.getPath('userData'), { accounts, clearanceFetch: (url, options) => net.fetch(url, options) });
       const loaded = createWindow();
       let updating;
       const ready = servicing.then((service) => {

@@ -7,13 +7,14 @@
 import { departmentsOf } from '../core/bays.js';
 import { CARDS, hasCard } from '../core/cards.js';
 import { dealText, percentOff as off, savingCents as saving, totalCents } from '../core/pricing.js';
+import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
 import { metaFor } from './dialogs.js';
 import { createTiles } from './tiles.js';
-import { $, NAMES, aisleIcon, amount, call, dollars, el, icon, isOutage, keepIn, picture, price, setText, storeDown, toast } from './ui.js';
+import { $, NAMES, aisleIcon, amount, call, departmentIcon, dollars, el, icon, isOutage, keepIn, picture, price, setText, storeDown, toast } from './ui.js';
 
 const SPREAD_FROM = 5; // fewer specials than this cannot fill the big layout
 const CHIPS_UP_TO = 3; // a short usual shop has room to say what is in it
-const PART_NAMES = { homeDeals: 'deals', homePersonal: 'personal', homePairs: 'pairs', homeEssentials: 'essentials' };
+const PART_NAMES = { homeDeals: 'deals', homePersonal: 'personal', homePairs: 'pairs', homeEssentials: 'essentials', homeFresh: 'fresh' };
 
 /** "$6.29", "2 × $4.71" or "1.5 kg · $3.89/kg". */
 const usualPrice = (product, quantity) =>
@@ -60,7 +61,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   // Asks for more of the feed while its end is near the bottom of the view.
   const nearEnd = new IntersectionObserver(([entry]) => entry.isIntersecting && loadFeed(), { root: $('#main'), rootMargin: '0px 0px 900px 0px' });
 
-  const diet = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
+  const clearance = () => state.retailer === CLEARANCE;
+  const diet = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : clearance() ? (state.settings.clearanceFilters ?? []) : []);
   const card = () => hasCard(state.settings, state.retailer);
   const key = () => `${state.retailer}:${state.settings.stores[state.retailer]}:${diet()}:${card()}`;
   const visible = () => !root.hidden;
@@ -144,6 +146,15 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   function usualCard(personal) {
     const have = (product) => trolley.quantity(product) > 0;
     const entries = personal.usualShop;
+    if (!entries.length && clearance()) {
+      return el(
+        'div',
+        { class: 'usual empty' },
+        el('small', { class: 'kicker' }, 'Add again'),
+        el('b', {}, 'What you add will appear here'),
+        el('p', {}, 'Things you put in your Clearance trolley are one click away next time. Stock here comes and goes.'),
+      );
+    }
     if (!entries.length) {
       return el(
         'div',
@@ -160,7 +171,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         !personal.signedIn && el('button', { class: 'light', onclick: () => trolley.signIn(state.retailer) }, `Sign in to ${NAMES[state.retailer]}`),
       );
     }
-    const title = el('b', {}, 'Your usual shop');
+    const title = el('b', {}, clearance() ? 'Add again' : 'Your usual shop');
     const detail = el('p');
     const add = el('button', { class: 'light' });
     const chips = entries.length <= CHIPS_UP_TO;
@@ -192,7 +203,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       const total = totalCents(list);
       const there = entries.filter(({ product }) => have(product)).length;
       const how = `Click ${chips ? 'one' : 'a photo'} to leave it out.`;
-      setText(detail, there ? `${there} already in your trolley. ${how}` : `What you buy most. ${how}`);
+      setText(detail, there ? `${there} already in your trolley. ${how}` : `${clearance() ? 'From your trolley before' : 'What you buy most'}. ${how}`);
       setText(add, list.length ? `Add ${list.length} ${list.length === 1 ? 'item' : 'items'} · ${dollars(total)}` : there ? 'All in your trolley' : 'Nothing selected');
       add.disabled = !list.length;
     }
@@ -287,7 +298,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         class: `aisleTile hue${index % 4}`,
         onclick: () => (department ? go({ kind: 'aisle', department: department.value }) : go({ kind: 'search', query: entry.name })),
       },
-      el('span', { class: 'words' }, aisleIcon(entry.name), el('b', {}, entry.name), el('small', {}, `Up to ${entry.upTo}% off`)),
+      el('span', { class: 'words' }, department ? departmentIcon(department) : aisleIcon(entry.name), el('b', {}, entry.name), el('small', {}, `Up to ${entry.upTo}% off`)),
       picture(entry.image, '', 82),
     );
   }
@@ -306,7 +317,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const note = collection ? group.note : group.familiar ? 'You’ve bought from this shelf' : where;
     const section = band(collection ? `fed collection hue${index % 4}` : 'fed', group.title, note);
     const all = el('button', { class: 'seeAll', onclick: () => seeAll(group), 'aria-label': `See all: ${collection ? 'specials' : group.title}` }, collection ? 'All specials' : 'See all', icon('right'));
-    section.node.querySelector('header .note').after(all);
+    if (group.all !== false) section.node.querySelector('header .note').after(all);
     // Most sections are one row; every third is two, to break up the page.
     const deep = !collection && index % 3 === 2 && group.products.length >= 8;
     section.fill(group.products, () => el('div', { class: `strip ${deep ? 'pantry' : ''}` }, group.products.map((product) => tile(product))));
@@ -373,13 +384,14 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       { class: 'shortcuts' },
       el('button', { onclick: openList }, icon('list'), 'Add from a list or recipe'),
       el('button', { onclick: () => go({ kind: 'specials' }) }, icon('special'), 'All specials'),
-      el('button', { onclick: () => go({ kind: 'usuals' }) }, icon('usual'), 'Your usuals'),
+      !clearance() && el('button', { onclick: () => go({ kind: 'usuals' }) }, icon('usual'), 'Your usuals'),
     );
     const highlights = el('div', { class: 'highlights', hidden: true });
     const bands = {
       watched: band('watched', 'At your price', 'Things you asked GCC to watch'),
       low: band('low', 'Running low?', 'Based on how often you buy these'),
       deals: band('deals', 'Biggest drops this week'),
+      fresh: band('fresh', `Just in at ${SHOP_NAMES.reducedtoclear}`, 'The latest to arrive'),
       yours: band('yours', 'You buy these, and they’re cheaper'),
       pairs: band('pairs', 'Goes with your trolley'),
       essentials: band('essentials', 'Everyday essentials'),
@@ -396,6 +408,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       bands.watched.node,
       bands.low.node,
       bands.deals.node,
+      bands.fresh.node,
       bands.yours.node,
       bands.pairs.node,
       bands.essentials.node,
@@ -443,7 +456,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     aisles.dataset.shown = shown;
     aisles.replaceChildren(
       el('h2', {}, 'Shop by aisle'),
-      el('div', { class: 'pills' }, tree.map((department) => el('button', { onclick: () => go({ kind: 'aisle', department: department.value }) }, aisleIcon(department.name), department.name))),
+      el('div', { class: 'pills' }, tree.map((department) => el('button', { onclick: () => go({ kind: 'aisle', department: department.value }) }, departmentIcon(department), department.name))),
     );
   }
 
@@ -451,11 +464,16 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const name = trolley.account(state.retailer)?.name;
     setText(page.hello, name ? `${greeting()}, ${name.split(' ')[0]}` : greeting());
     const total = memo().deals?.total;
-    const only = diet().length ? ` · ${diet().join(', ')} only` : '';
+    // On Clearance, picking one shop is a filter, and is said by naming it.
+    const picked = clearance() ? diet().find((tag) => Object.values(SHOP_NAMES).includes(tag)) : undefined;
+    const rest = diet().filter((tag) => tag !== picked);
+    const only = rest.length ? ` · ${rest.join(', ')} only` : '';
     // Without a card the count is only what turned up, so there is no honest number to give.
     const noCard = card() ? '' : ` · no ${CARDS[state.retailer].name} needed`;
     const capped = Boolean(memo().deals?.capped);
-    const specials = total && card() ? `${total.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'special' : 'specials'} at ${NAMES[state.retailer]} this week` : `Shopping at ${NAMES[state.retailer]}`;
+    const here = clearance() ? (picked ?? Object.values(SHOP_NAMES).join(' and ')) : NAMES[state.retailer];
+    const counted = `${total?.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'special' : 'specials'}`;
+    const specials = total && card() ? `${counted} ${clearance() ? `at ${SHOP_NAMES.crackerjack}` : `at ${here}`} this week` : `Shopping at ${here}`;
     setText(page.sub, `${specials}${only}${noCard}`);
     const summary = rewards.summary(state.retailer);
     page.perks.hidden = !summary;
@@ -476,7 +494,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (none) bands.deals.hide();
     else {
       bands.deals.title(!few ? 'Biggest drops this week' : without ? `No ${CARDS[state.retailer].name} needed` : 'This week’s specials');
-      bands.deals.note(few && without ? 'Specials open to everyone this week' : '');
+      bands.deals.note(few && without ? 'Specials open to everyone this week' : clearance() ? `At ${SHOP_NAMES.crackerjack}, the one that shows former prices` : '');
       bands.deals.fill(deals.top, (arrows) => (few ? el('div', { class: 'dealCards' }, deals.top.map(dealCard)) : spread(deals.top, arrows)));
     }
     // One or two tiles on their own look like something failed to load.
@@ -485,9 +503,16 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     greet();
   }
 
+  function showFresh(products) {
+    const band = page.bands.fresh;
+    if (!products.length) return band.hide();
+    band.fill(products, () => el('div', { class: 'strip' }, products.map((product) => tile(product, undefined, { meta: true }))));
+  }
+
   function showEssentials(products) {
     const band = page.bands.essentials;
     if (products.length < 4) return band.hide();
+    band.title(clearance() ? 'Popular right now' : 'Everyday essentials');
     band.note(state.retailer === 'newworld' ? 'New World’s best sellers, one of each kind' : 'One of each kind, ready to add');
     band.fill(products, () => el('div', { class: 'strip pantry staples' }, products.map((product) => tile(product))));
   }
@@ -559,6 +584,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
       toast(`Your history: ${error.message}`);
     });
   const loadPairs = () => fetchPart('homePairs', showPairs, (error) => console.warn(error.message));
+  const loadFresh = () =>
+    fetchPart('homeFresh', showFresh, () => page.bands.fresh.fill('down', () => el('p', { class: 'warn' }, `${SHOP_NAMES.reducedtoclear} isn’t answering right now.`)));
   const loadEssentials = () =>
     fetchPart('homeEssentials', showEssentials, (error) => {
       console.warn(error.message);
@@ -603,11 +630,13 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     else page.bands.deals.loading(card() ? 'spreadShape' : 'dealsShape');
     if (seen.essentials) showEssentials(seen.essentials);
     else page.bands.essentials.loading('staplesShape');
+    if (seen.fresh) showFresh(seen.fresh);
     if (seen.personal) showPersonal(seen.personal);
     if (seen.pairs) showPairs(seen.pairs);
     trolley.prune?.();
     fetchPart('homeDeals', showDeals, (error) => {
-      if (isOutage(error.message)) {
+      // Clearance specials come from one of the two shops, so the rest carries on.
+      if (isOutage(error.message) && !clearance()) {
         page.down = true;
         page.tail.replaceChildren();
         // The one message covers whatever else could not be loaded.
@@ -621,6 +650,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     loadEssentials();
     loadPairs();
     loadWatched();
+    if (clearance()) loadFresh();
     nearEnd.observe(page.tail);
   }
 

@@ -3,6 +3,7 @@
 import { baysFor, countOf } from '../core/bays.js';
 import { CARDS, hasCard } from '../core/cards.js';
 import { columnsFor } from '../core/layout.js';
+import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
 import { storeChosen } from '../core/storechoice.js';
 import { createAisle } from './aisle.js';
 import { createAssistantView } from './assistant.js';
@@ -14,7 +15,7 @@ import { createTitleBar } from './titlebar.js';
 import { createTools } from './tools.js';
 import { createTrolleyPanel } from './trolley.js';
 import { createUpdateButton } from './update.js';
-import { $, NAMES, RETAILERS, aisleIcon, call, dollars, el, icon, isOutage, picture, price, storeDown, toast } from './ui.js';
+import { $, NAMES, RETAILERS, call, departmentIcon, dollars, el, icon, isOutage, picture, price, storeDown, toast } from './ui.js';
 
 const remembered = (key) => {
   try {
@@ -26,13 +27,13 @@ const remembered = (key) => {
 
 const emptyListing = () => ({ products: [], total: 0, page: 0, hasMore: false, loading: false, error: null, capped: false });
 
-// Only New World can be asked for one department's specials.
-const SPECIALS_BY_DEPARTMENT = { newworld: true };
+// New World and the clearance shops can be asked for one department's specials.
+const SPECIALS_BY_DEPARTMENT = { newworld: true, [CLEARANCE]: true };
 
 const state = {
   retailer: 'woolworths',
   settings: null,
-  stores: { woolworths: [], newworld: [] },
+  stores: { woolworths: [], newworld: [], [CLEARANCE]: [] },
   categories: {},
   section: null, // { kind: 'home' | 'assistant' | 'usuals' | 'specials' | 'aisle' | 'search', department, aisle, shelf, query, multibuy }
   plan: null, // the bays an aisle page is made of, or null when the page is one list
@@ -97,6 +98,7 @@ const openSettings = createSettings({
   loadStores: (retailer) => loadStores(retailer),
   chooseStore: (retailer, after) => chooseStore(retailer, after),
   changeCard: (retailer, on) => changeCard(retailer, on),
+  changeClearance: (on) => changeClearance(on),
   toggleFold,
   openData: createDataDialog(),
   assistantPanel: () => assistant.settingsPanel(),
@@ -108,6 +110,10 @@ const tools = createTools({
   openDetail: (product) => openDetail(product),
   async onDiet(tags) {
     state.settings = await call('setDiet', tags);
+    go(state.section);
+  },
+  async onFilters(tags) {
+    state.settings = await call('setFilters', tags);
     go(state.section);
   },
 });
@@ -130,21 +136,29 @@ const bayView = createAisle({
   go: (section) => go(section),
   order: (products) => sorted(products),
   serverSort: () => serverSort(),
-  diet: () => dietNow(),
-  showEverything: () => setAnyDiet(true),
-  emptySpecials: () => (multibuysOnly() ? noMultibuys() : cardFreeSpecials() ? noCardSpecials() : null),
+  // Why a page of bays turned out to have nothing on it, where there is a reason.
+  emptyPage: () => (noClearanceSpecials() ? clearanceSpecialsOff() : dietNow().length && !state.anyDiet ? filteredOut() : multibuysOnly() ? noMultibuys() : cardFreeSpecials() ? noCardSpecials() : null),
   // A short page of multibuys needs explaining, even when something is on it.
-  bayNote: () => (multibuysOnly() && cardFreeSpecials() ? [cardFreeNote()] : []),
+  bayNote: () => (multibuysOnly() && cardFreeSpecials() ? [cardFreeNote()] : clearanceSpecialsNote()),
   shopAt: (retailer) => switchRetailer(retailer),
+  onNotice: (notice) => {
+    state.listing.notice = notice;
+    renderStoreNotice();
+  },
 });
 
-const dietNow = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : []);
+// New World's dietary needs, or the Clearance tab's filters: each thins out every list.
+const dietNow = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : onClearance() ? (state.settings.clearanceFilters ?? []) : []);
 const multibuysOnly = () => state.section?.kind === 'specials' && Boolean(state.section.multibuy);
+const onClearance = () => state.retailer === CLEARANCE;
 // New World sorts the whole result itself; otherwise only what has loaded is sorted.
 // Multibuys all load at once, so sorting them here saves reading them again.
-const serverSort = () => state.retailer === 'newworld' && state.section?.kind !== 'usuals' && !multibuysOnly() && (state.sort === 'price' || state.sort === 'unit');
+// The clearance shops can put the cheapest first, though not by unit price.
+const serverSort = () =>
+  state.section?.kind !== 'usuals' && !multibuysOnly() && (state.sort === 'price' || state.sort === 'unit') && (state.retailer === 'newworld' || (onClearance() && state.sort === 'price'));
 // New World's own price order counts card prices, which are not the ones shown to someone without a card.
-const storeOrderFits = () => serverSort() && hasCard(state.settings, state.retailer);
+// CrackerJack's goes by the price before a special, so what has loaded is sorted again here.
+const storeOrderFits = () => serverSort() && !onClearance() && hasCard(state.settings, state.retailer);
 // Whether more products simply go on the end of what is showing.
 const inStoreOrder = () => !state.sort || storeOrderFits();
 // Protein per dollar follows the price, which depends on the card.
@@ -199,6 +213,13 @@ let noticePutOff = false; // "Not now", until GCC is next opened
 /** For anyone who has not said where they shop at one chain or the other. */
 function renderStoreNotice() {
   const box = $('#storeNotice');
+  if (onClearance()) {
+    // Said when one of the two shops could not be reached, so the list is only the other's.
+    const { notice } = state.listing;
+    box.hidden = !notice;
+    box.replaceChildren(...(notice ? [el('p', {}, notice)] : []));
+    return;
+  }
   const missing = RETAILERS.filter((retailer) => !storeChosen(state.settings, retailer));
   box.hidden = noticePutOff || !missing.length;
   if (box.hidden) return box.replaceChildren();
@@ -275,6 +296,7 @@ async function load({ more = false } = {}) {
     // Without a card the specials are thinned out of bigger pages, so all that is known is what has turned up.
     const total = result.partial ? listing.products.length : result.total;
     Object.assign(listing, { total, page: result.page, hasMore: result.hasMore, capped: Boolean(result.capped), loading: false });
+    if (result.notice) listing.notice = result.notice;
     // A stretch that was mostly card-only deals can come back thin: carry on until there is a page's worth.
     again = Boolean(result.partial && result.hasMore && listing.products.length < 24 && (listing.fills = (listing.fills ?? 0) + 1) <= 2);
     // Adding to the end keeps the reader's place; a view sorted here must redraw.
@@ -289,6 +311,7 @@ async function load({ more = false } = {}) {
   }
   renderTitle();
   renderFoot();
+  if (onClearance()) renderStoreNotice();
   if (again && ticket === state.ticket) load({ more: true });
 }
 
@@ -381,10 +404,12 @@ async function rankProtein() {
   }
 }
 
-const planFor = (section) => baysFor(state.categories[state.retailer], section, { specialsByDepartment: SPECIALS_BY_DEPARTMENT[state.retailer] });
+const planFor = (section) =>
+  noClearanceSpecials() ? null : baysFor(state.categories[state.retailer], section, { specialsByDepartment: SPECIALS_BY_DEPARTMENT[state.retailer] });
 
 /** Whether `section` would be laid out as bays, if only the aisles had arrived. */
-const couldBeBays = (section) => (section.kind === 'aisle' && !section.shelf) || (section.kind === 'specials' && !section.department && SPECIALS_BY_DEPARTMENT[state.retailer]);
+const couldBeBays = (section) =>
+  !noClearanceSpecials() && ((section.kind === 'aisle' && !section.shelf) || (section.kind === 'specials' && !section.department && SPECIALS_BY_DEPARTMENT[state.retailer]));
 
 const visited = []; // where you have been in this store, newest last
 
@@ -401,7 +426,7 @@ function back() {
   go(previous);
 }
 
-function go(section) {
+function go(section, { anyDiet = false } = {}) {
   const from = state.section;
   if (from && JSON.stringify(from) !== JSON.stringify(section)) {
     visited.push(from);
@@ -409,7 +434,7 @@ function go(section) {
   }
   $('#back').disabled = !visited.length;
   state.section = section;
-  state.anyDiet = false;
+  state.anyDiet = anyDiet;
   state.plan = null;
   state.waitingForAisles = false;
   if (section.aisle) state.openAisles.add(aisleKey(section.department));
@@ -459,19 +484,23 @@ async function enter(retailer, section) {
   state.retailer = retailer;
   state.listing = emptyListing();
   state.ticket++;
+  // Protein is not known for clearance stock.
+  if (retailer === CLEARANCE && state.sort === 'protein') state.sort = '';
   renderFrame();
   renderHeader();
   renderRail();
   home.hide();
   clearShelves();
-  loadStores(retailer).then(renderHeader);
+  // The clearance shops have no store to pick and no account.
+  if (retailer !== CLEARANCE) loadStores(retailer).then(renderHeader);
   loadCategories(retailer);
   trolley.load(retailer).then(async () => {
     // Ask the store once per run whether we are still signed in.
-    if (!state.refreshed.has(retailer) && !trolley.isBusy(retailer)) {
+    if (retailer !== CLEARANCE && !state.refreshed.has(retailer) && !trolley.isBusy(retailer)) {
       state.refreshed.add(retailer);
       await trolley.refresh(retailer, { quiet: true });
     }
+    if (retailer === CLEARANCE) state.refreshed.add(retailer);
     await trolley.reprice(retailer);
   });
   go(section ?? { kind: 'home' });
@@ -482,8 +511,9 @@ async function switchRetailer(retailer) {
   const previous = state.section;
   state.settings = await call('setRetailer', retailer);
   // A search follows you to the other store; aisles differ between stores, and so
-  // does what can be asked of the specials.
-  await enter(retailer, previous?.kind === 'aisle' ? null : previous?.kind === 'specials' ? { kind: 'specials', multibuy: previous.multibuy } : previous);
+  // does what can be asked of the specials. Clearance has no usuals.
+  const kept = previous?.kind === 'aisle' ? null : previous?.kind === 'specials' ? { kind: 'specials', multibuy: previous.multibuy } : previous;
+  await enter(retailer, retailer === CLEARANCE && kept?.kind === 'usuals' ? null : kept);
 }
 
 /** After a change of store location: the same page again, unless it is an aisle the new one may not have. */
@@ -526,10 +556,37 @@ async function changeCard(retailer, on) {
   if (retailer === state.retailer) go(state.section);
 }
 
+/** Shows or hides the experimental Clearance tab, from Settings. */
+async function changeClearance(on) {
+  state.settings = await call('setClearance', on);
+  // Turned off while looking at it: back to the supermarket.
+  if (!on && onClearance()) await enter(state.settings.retailer);
+  else renderHeader();
+  // Whether Ask GCC may be given the clearance shops goes with it.
+  assistant.onSettings();
+}
+
 // ---------------------------------------------------------------- header
 
 function renderFrame() {
   $('#app').className = [state.retailer, state.foldLeft && 'foldLeft', state.foldRight && 'foldRight'].filter(Boolean).join(' ');
+}
+
+/** The experimental third tab: two clearance shops searched as one. */
+function clearanceTab() {
+  const active = onClearance();
+  return el(
+    'button',
+    {
+      class: active ? 'on' : '',
+      'data-retailer': CLEARANCE,
+      'aria-pressed': String(active),
+      title: `${active ? '' : 'Search '}${Object.values(SHOP_NAMES).join(' and ')}${active ? '' : ' together'}`,
+      onclick: () => (active ? go({ kind: 'home' }) : switchRetailer(CLEARANCE)),
+    },
+    el('b', {}, NAMES[CLEARANCE]),
+    el('small', {}, el('span', { class: 'ell' }, 'Experimental')),
+  );
 }
 
 function renderHeader() {
@@ -550,8 +607,9 @@ function renderHeader() {
         el('small', {}, el('span', { class: 'ell' }, label || (active ? 'Choose store' : 'Switch')), active && icon('down')),
       );
     }),
+    ...(state.settings.clearance ? [clearanceTab()] : []),
   );
-  $('#query').placeholder = `Search ${NAMES[state.retailer]}`;
+  $('#query').placeholder = `Search ${onClearance() ? Object.values(SHOP_NAMES).join(' & ') : NAMES[state.retailer]}`;
   renderStoreNotice();
   renderAccount();
   rewards.renderButton(state.retailer);
@@ -564,6 +622,7 @@ function renderAccount() {
   const key = [retailer, account?.signedIn, account?.name, !account?.signedIn && trolley.isBusy(retailer)].join('|');
   if (box.dataset.key === key) return;
   box.dataset.key = key;
+  if (retailer === CLEARANCE) return box.replaceChildren();
   if (!account?.signedIn) {
     box.replaceChildren(el('button', { onclick: () => trolley.signIn(retailer), disabled: trolley.isBusy(retailer) }, icon('user'), el('span', {}, 'Sign in')));
     return;
@@ -598,7 +657,7 @@ function departmentBlock(department) {
       { class: 'deptRow' },
       railButton({
         label: department.name,
-        glyph: aisleIcon(department.name),
+        glyph: departmentIcon(department),
         onclick: () => {
           // With the panel folded, a second click opens it up to show the aisles.
           if (state.foldLeft && state.section?.department === department.value) {
@@ -651,7 +710,8 @@ function buildRail() {
     'div',
     { class: 'aisles' },
     railButton({ label: 'Home', glyph: icon('home'), 'data-kind': 'home', onclick: () => go({ kind: 'home' }) }),
-    railButton({ label: 'Your usuals', hint: 'things you have bought before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
+    // Usuals come from a supermarket account.
+    !onClearance() && railButton({ label: 'Your usuals', hint: 'things you have bought before', glyph: icon('usual'), 'data-kind': 'usuals', onclick: () => go({ kind: 'usuals' }) }),
     railButton({ label: 'Specials', hint: 'everything marked down this week', glyph: icon('special'), 'data-kind': 'specials', onclick: () => go({ kind: 'specials' }) }),
     railButton({ label: 'Ask GCC', hint: 'an assistant that runs on your ChatGPT plan', glyph: icon('spark'), 'data-kind': 'assistant', onclick: () => go({ kind: 'assistant' }) }),
     el('p', { class: 'railLabel' }, 'Plan & save'),
@@ -674,6 +734,7 @@ function buildRail() {
       { class: 'railFoot' },
       // Only an icon shows, so it is lit while a diet is filtering what you see.
       state.retailer === 'newworld' && railButton({ label: dietNow().join(', ') || 'Dietary needs', class: dietNow().length ? 'nav lit' : 'nav', glyph: icon('leaf'), onclick: () => tools.diet() }),
+      onClearance() && railButton({ label: dietNow().join(', ') || 'Filters', class: dietNow().length ? 'nav lit' : 'nav', glyph: icon('filter'), onclick: () => tools.filters() }),
       railButton({ label: 'Settings', glyph: icon('settings'), onclick: openSettings }),
       foldButton,
     ),
@@ -758,7 +819,7 @@ function renderTitle() {
     ['price', 'Price', 'Lowest price first'],
     ['unit', 'Unit price', 'Best value per kg or litre'],
     // Reading nutrition is done a list at a time.
-    !bays && ['protein', 'Protein', 'Most protein per $'],
+    !bays && !onClearance() && ['protein', 'Protein', 'Most protein per $'],
   ].filter(Boolean);
   const reach = bays ? 'Sorts the products on each shelf' : inStoreOrder() || multibuysOnly() ? 'Sorts everything in this list' : 'Sorts the items loaded so far';
   const sort = el(
@@ -793,11 +854,12 @@ function renderTitle() {
         )
       : '',
     cardFreeSpecials() ? el('span', { class: 'cardChip' }, `No ${CARDS[state.retailer].name} needed`) : '',
+    onClearance() && section.kind === 'specials' && !noClearanceSpecials() ? el('span', { class: 'cardChip', title: SPECIALS_NOTE }, `${SHOP_NAMES.crackerjack} only`) : '',
     diet.length
       ? el(
           'button',
-          { class: `dietChip ${state.anyDiet ? 'off' : ''}`, title: state.anyDiet ? 'Filter by your dietary needs again' : 'Show everything in this list', onclick: () => setAnyDiet(!state.anyDiet) },
-          icon('leaf'),
+          { class: `dietChip ${state.anyDiet ? 'off' : ''}`, title: state.anyDiet ? `Filter by your ${onClearance() ? 'choices' : 'dietary needs'} again` : 'Show everything in this list', onclick: () => setAnyDiet(!state.anyDiet) },
+          icon(onClearance() ? 'filter' : 'leaf'),
           el('span', { class: 'ell' }, state.anyDiet ? 'Showing everything' : `Only ${diet.join(', ')}`),
           state.anyDiet ? '' : icon('close'),
         )
@@ -821,6 +883,8 @@ function setMultibuy(on) {
 }
 
 function setAnyDiet(on) {
+  // Clearance's specials are bays or a message depending on this, so lay the page out again.
+  if (onClearanceSpecials()) return go(state.section, { anyDiet: on });
   state.anyDiet = on;
   if (state.plan) bayView.reload();
   else load();
@@ -897,6 +961,7 @@ function shelfItem(product) {
   return el(
     'article',
     { class: `item ${product.inStock === false ? 'gone' : ''}` },
+    product.shop && el('span', { class: 'shopTag', 'data-shop': product.shop }, SHOP_NAMES[product.shop]),
     state.section?.kind === 'usuals' &&
       el('button', { type: 'button', class: 'forget', onclick: () => removeUsual(product), 'aria-label': `Remove ${product.name} from your usuals`, title: 'Not a usual? Remove it from this list' }, icon('bin')),
     el('button', { class: 'ph', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 172)),
@@ -944,30 +1009,31 @@ function renderFoot() {
   const section = state.section;
   if (section?.kind === 'home') return;
   const foot = $('#listFoot');
+  // Where to send someone the Clearance tab has nothing for: the supermarket they were last in.
+  const supermarket = state.settings.supermarket ?? 'newworld';
   if (error && !products.length && isOutage(error)) {
-    foot.replaceChildren(storeDown({ retailer: state.retailer, message: error, retry: () => enter(state.retailer, state.section), shopAt: switchRetailer }));
+    const other = onClearance() ? supermarket : undefined;
+    foot.replaceChildren(storeDown({ retailer: state.retailer, message: error, retry: () => enter(state.retailer, state.section), shopAt: switchRetailer, other }));
   } else if (error) {
     foot.replaceChildren(el('p', { class: 'warn' }, error), el('button', { class: 'solid', onclick: () => load({ more: products.length > 0 }) }, 'Try again'));
   } else if (loading) {
     foot.replaceChildren(el('p', { class: 'note' }, products.length ? 'Loading more…' : multibuysOnly() ? 'Looking through the specials for multi buys…' : ''));
+  } else if (!products.length && noClearanceSpecials()) {
+    foot.replaceChildren(...clearanceSpecialsOff());
   } else if (!products.length && section.kind !== 'usuals' && dietNow().length && !state.anyDiet) {
-    foot.replaceChildren(
-      el('h2', {}, `Nothing here is tagged ${dietNow().join(', ')}`),
-      el('p', { class: 'note' }, 'That does not mean nothing is suitable: much fresh food has no tags at all.'),
-      el('button', { class: 'solid', onclick: () => setAnyDiet(true) }, 'Show everything'),
-    );
+    foot.replaceChildren(...filteredOut());
   } else if (!products.length && !hasMore && multibuysOnly()) {
     foot.replaceChildren(...noMultibuys());
   } else if (!products.length && !hasMore && cardFreeSpecials()) {
     foot.replaceChildren(...noCardSpecials());
   } else if (!products.length && !hasMore && section.kind === 'search') {
-    const other = RETAILERS.find((name) => name !== state.retailer);
+    const other = onClearance() ? supermarket : RETAILERS.find((name) => name !== state.retailer);
     foot.replaceChildren(
       el(
         'div',
         { class: 'noResults' },
         el('span', { class: 'mark' }, icon('search')),
-        el('h2', {}, `Nothing for “${section.query}” at ${NAMES[state.retailer]}`),
+        el('h2', {}, `Nothing for “${section.query}” at ${onClearance() ? Object.values(SHOP_NAMES).join(' or ') : NAMES[state.retailer]}`),
         el('p', { class: 'note' }, 'Check the spelling, try a shorter word, or look somewhere else.'),
         el(
           'div',
@@ -1002,6 +1068,7 @@ function renderFoot() {
     foot.replaceChildren(
       ...[
         cardFreeSpecials() && cardFreeNote(),
+        ...clearanceSpecialsNote(),
         hasMore && el('button', { class: 'solid', onclick: () => load({ more: true }) }, 'Show more'),
         removedList(),
       ].filter(Boolean),
@@ -1009,12 +1076,33 @@ function renderFoot() {
   }
 }
 
+/** Why a list is empty when a filter is on. */
+function filteredOut() {
+  const only = dietNow().join(', ');
+  return [
+    el('h2', {}, onClearance() ? 'Nothing here with your filters' : `Nothing here is tagged ${only}`),
+    el('p', { class: 'note' }, onClearance() ? `Only ${only} is being shown.` : 'That does not mean nothing is suitable: much fresh food has no tags at all.'),
+    el('button', { class: 'solid', onclick: () => setAnyDiet(true) }, 'Show everything'),
+  ];
+}
+
+const SPECIALS_NOTE = `${SHOP_NAMES.crackerjack}’s markdowns, and the multi buys among its best sellers (press Multi buy for all of them). ${SHOP_NAMES.reducedtoclear} shows no former prices, so it has no specials.`;
+const onClearanceSpecials = () => onClearance() && state.section?.kind === 'specials';
+const clearanceSpecialsNote = () => (onClearanceSpecials() ? [el('p', { class: 'note' }, SPECIALS_NOTE)] : []);
+/** The specials with CrackerJack filtered out, which leaves none. */
+const noClearanceSpecials = () => onClearanceSpecials() && !state.anyDiet && dietNow().includes(SHOP_NAMES.reducedtoclear);
+const clearanceSpecialsOff = () => [
+  el('h2', {}, `${SHOP_NAMES.reducedtoclear} has no specials`),
+  el('p', { class: 'note' }, 'It shows no former prices. Everything there is clearance stock.'),
+  el('button', { class: 'solid', onclick: () => setAnyDiet(true) }, `Show ${SHOP_NAMES.crackerjack}’s`),
+];
+
 /** Specials, for someone with no card: most of what is on special needs one. */
 const cardFreeSpecials = () => state.section?.kind === 'specials' && !hasCard(state.settings, state.retailer);
 const cardFreeNote = () => el('p', { class: 'note' }, `Showing only ${multibuysOnly() ? 'multi buys' : 'specials'} open to everyone. Ones that need ${CARDS[state.retailer].a} are left out.`);
 
 function noMultibuys() {
-  const { a } = CARDS[state.retailer];
+  const a = CARDS[state.retailer]?.a; // the clearance shops have no card
   const without = cardFreeSpecials();
   return [
     el('h2', {}, without ? `No multi buys here without ${a}` : 'No multi buys here right now'),

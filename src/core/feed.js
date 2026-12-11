@@ -81,8 +81,9 @@ function dealt(shelves, random) {
  * from, `added` those you have only put things in the trolley from, and
  * `popular` those the store sells most from. Every shelf bought from comes
  * before any that was only added from, and only the first sort says so.
+ * `collections` are the shop's own, where it has some.
  */
-export function planFeed(tree, { bought = new Set(), added = new Set(), popular = new Set(), random = Math.random } = {}) {
+export function planFeed(tree, { bought = new Set(), added = new Set(), popular = new Set(), random = Math.random, collections = COLLECTIONS } = {}) {
   const shelves = shuffled(shelvesOf(tree), random);
   const known = [
     ...shelves.filter((shelf) => bought.has(shelf.title)).map((shelf) => ({ ...shelf, familiar: true })),
@@ -98,9 +99,9 @@ export function planFeed(tree, { bought = new Set(), added = new Set(), popular 
     const familiarTurn = knownIdx < known.length && (plan.length % FAMILIAR_AT === 0 || mixedIdx >= mixed.length);
     plan.push(familiarTurn ? known[knownIdx++] : mixed[mixedIdx++]);
   }
-  COLLECTION_AT.forEach((at, index) => {
-    const { id, title, note } = COLLECTIONS[index];
-    plan.splice(Math.min(at, plan.length), 0, { kind: 'collection', id, title, note });
+  collections.slice(0, COLLECTION_AT.length).forEach(({ id, title, note, all }, index) => {
+    // `all: false` is for one that is not specials, so has no "All specials" to go to.
+    plan.splice(Math.min(COLLECTION_AT[index], plan.length), 0, { kind: 'collection', id, title, note, ...(all === false && { all }) });
   });
   return plan;
 }
