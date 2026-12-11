@@ -32,14 +32,16 @@ export function baysFor(tree, section, { specialsByDepartment = false } = {}) {
     if (section.department || !specialsByDepartment) return null;
     const departments = departmentsOf(tree);
     if (departments.length < 2) return null;
+    // The multibuy filter carries into each bay, and into the list behind it.
+    const only = section.multibuy ? { multibuy: true } : {};
     return {
       noun: 'department',
       label: 'Specials by department',
       bays: departments.map((department) => ({
         id: department.value,
         title: department.name,
-        query: { department: department.value, specials: true },
-        open: { kind: 'specials', department: department.value },
+        query: { department: department.value, specials: true, ...only },
+        open: { kind: 'specials', department: department.value, ...only },
       })),
     };
   }

@@ -264,6 +264,7 @@ export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
       total: data.totalHits ?? 0,
       capped: (data.totalHits ?? 0) >= RESULT_CAP,
       page,
+      pages: data.totalPages ?? 0,
       hasMore: items.length > 0 && page < (data.totalPages ?? 0),
       store: store.name,
       sorted: Boolean(SORTS[sort]),
