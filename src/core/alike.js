@@ -167,7 +167,12 @@ const SIZES = /(\d+\s*x\s*)?\d+(\.\d+)?\s*(mg|kg|ml|g|l|pk|pack|sheets?|ea)\b/g;
 
 function tokens(text) {
   let out = ` ${text.replace(SIZES, ' ')} `;
-  for (const [pattern, to] of PHRASES) out = out.replace(pattern, to).replace(/\s+/g, ' ');
+  // Collapse spaces after the first rule and whenever a later rule changes the text.
+  for (const rule of PHRASES) {
+    const [pattern, to] = rule;
+    const next = out.replace(pattern, to);
+    if (rule === PHRASES[0] || next !== out) out = next.replace(/\s+/g, ' ');
+  }
   return out
     .split(/[^a-z0-9]+/)
     .filter((word) => word && !/^\d+$/.test(word))
@@ -188,11 +193,13 @@ export function describe(product) {
   // those are read from past its first word, which is only a name ("Red Bull").
   // What the thing is comes from after the whole brand.
   const first = brand.split(/\s+/)[0];
-  const all = tokens(first && name.startsWith(first) ? name.slice(first.length) : name);
+  const afterFirst = first && name.startsWith(first) ? name.slice(first.length) : name;
+  const all = tokens(afterFirst);
+  const ownWords = own === afterFirst ? all : tokens(own);
   const relaxed = SCENTLESS.test(product.category ?? '');
   const variety = new Set(all.filter((word) => (relaxed ? USE : VARIETY).has(word)));
   const kind = new Set(
-    [...tokens(own), ...all.filter((word) => word === 'wheatbiscuit')].filter((word) => !VARIETY.has(word) && !KEEP.has(word) && !FILLER.has(word)),
+    [...ownWords, ...all.filter((word) => word === 'wheatbiscuit')].filter((word) => !VARIETY.has(word) && !KEEP.has(word) && !FILLER.has(word)),
   );
   found = {
     variety,
@@ -205,8 +212,6 @@ export function describe(product) {
   return found;
 }
 
-const shares = (a, b) => [...a].some((word) => b.has(word));
-
 /**
  * Whether `other` could stand in for `product`. `sameShelf` says the store itself
  * puts them together, which is enough when a name has no word for what it is.
@@ -214,11 +219,11 @@ const shares = (a, b) => [...a].some((word) => b.has(word));
 export function alike(product, other, { sameShelf = false } = {}) {
   const mine = describe(product);
   const theirs = describe(other);
-  if (mine.variety.size !== theirs.variety.size || [...mine.variety].some((word) => !theirs.variety.has(word))) return false;
-  if ([...mine.keep].some((word) => !theirs.keep.has(word))) return false;
+  if (mine.variety.size !== theirs.variety.size || !mine.variety.isSubsetOf(theirs.variety)) return false;
+  if (!mine.keep.isSubsetOf(theirs.keep)) return false;
   if (mine.ply && theirs.ply < mine.ply) return false;
-  if (mine.kind.size && theirs.kind.size) return shares(mine.kind, theirs.kind);
-  return sameShelf || shares(mine.all, theirs.all);
+  if (mine.kind.size && theirs.kind.size) return !mine.kind.isDisjointFrom(theirs.kind);
+  return sameShelf || !mine.all.isDisjointFrom(theirs.all);
 }
 
 /**
@@ -234,10 +239,12 @@ export function likeness(product, others) {
     const theirs = describe(other).all;
     let shared = 0;
     let total = 0;
-    for (const word of new Set([...mine, ...theirs])) {
-      total += weight(word);
-      if (mine.has(word) && theirs.has(word)) shared += weight(word);
+    for (const word of mine) {
+      const value = weight(word);
+      total += value;
+      if (theirs.has(word)) shared += value;
     }
+    for (const word of theirs) if (!mine.has(word)) total += weight(word);
     return total ? shared / total : 0;
   };
 }

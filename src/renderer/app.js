@@ -16,6 +16,7 @@ import { createTools } from './tools.js';
 import { createTrolleyPanel } from './trolley.js';
 import { createUpdateButton } from './update.js';
 import { $, NAMES, RETAILERS, call, departmentIcon, dollars, el, icon, isOutage, picture, price, storeDown, toast } from './ui.js';
+import { createShelfChunks } from './shelves.js';
 
 const remembered = (key) => {
   try {
@@ -943,6 +944,18 @@ function setAnyDiet(on) {
 
 let layoutMetrics = null;
 let lastCompact = null;
+const shelfChunks = createShelfChunks({ container: $('#shelves'), chunkRows: 2 });
+const shelfProducts = new WeakMap();
+
+$('#shelves').addEventListener('click', (event) => {
+  const button = event.target?.closest?.('button.ph, button.nm, button.forget');
+  if (!button) return;
+  const item = button.closest('.item');
+  const product = item && shelfProducts.get(item);
+  if (!product) return;
+  if (button.classList.contains('forget')) removeUsual(product);
+  else openDetail(product);
+});
 
 function readLayoutMetrics() {
   const compact = window.innerWidth <= 1180;
@@ -954,6 +967,8 @@ function readLayoutMetrics() {
   const shelfStyle = getComputedStyle(shelves);
   const mainStyle = getComputedStyle(main);
   const frame = parseFloat(appStyle.getPropertyValue('--frame-x'));
+  const row = parseFloat(shelfStyle.getPropertyValue('--row')) || 338;
+  const space = parseFloat(shelfStyle.getPropertyValue('--space')) || 30;
   layoutMetrics = {
     gap: parseFloat(shelfStyle.getPropertyValue('--gap')) || (compact ? 10 : 14),
     minCell: parseFloat(shelfStyle.getPropertyValue('--min-cell')) || (compact ? 156 : 184),
@@ -962,21 +977,19 @@ function readLayoutMetrics() {
     padLeft: parseFloat(mainStyle.paddingLeft) || (compact ? 16 : 22),
     // The space left of the side panels: Classic pads the frame by 10px, Glass floats its panels instead.
     frame: frame >= 0 ? frame : 10,
-    stride: (parseFloat(shelfStyle.getPropertyValue('grid-auto-rows')) || 338) + (parseFloat(shelfStyle.getPropertyValue('row-gap')) || 30),
+    stride: row + space,
   };
   return layoutMetrics;
 }
 
 function clearShelves() {
-  $('#shelves').replaceChildren();
+  shelfChunks.clear();
   trolley.prune?.();
 }
 
 function appendShelves(fresh) {
   if (!fresh.length) return;
-  const fragment = document.createDocumentFragment();
-  for (const product of fresh) fragment.append(shelfItem(product));
-  $('#shelves').append(fragment);
+  shelfChunks.append(fresh.map(shelfItem));
 }
 
 /**
@@ -995,10 +1008,11 @@ function fitColumns() {
   if (columns === before) return;
   // After a window resize, keep the same product at the top of the view. Only
   // for a list that is showing: elsewhere this would move the reader's place.
-  const anchored = before && !shelves.hidden && shelves.childElementCount > 0;
+  const anchored = before && !shelves.hidden && shelfChunks.count() > 0;
   const into = anchored ? main.scrollTop - shelves.offsetTop : 0;
   shelves.dataset.columns = columns;
   shelves.style.setProperty('--columns', columns);
+  shelfChunks.setColumns(columns);
   if (anchored && into > 0) {
     const first = Math.floor(into / stride) * before;
     main.scrollTop = shelves.offsetTop + Math.floor(first / columns) * stride + (into % stride);
@@ -1010,28 +1024,32 @@ function shelfItem(product) {
   const grams = state.sort === 'protein' ? state.protein.get(proteinKey(product)) : undefined;
   const protein = grams === undefined ? '' : grams === null ? 'No protein figure' : `${grams}g protein per $`;
   const meta = el('div', { class: 'meta ell' });
-  return el(
+  const item = el(
     'article',
     { class: `item ${product.inStock === false ? 'gone' : ''}` },
     state.section?.kind === 'usuals' &&
-      el('button', { type: 'button', class: 'forget', onclick: () => removeUsual(product), 'aria-label': `Remove ${product.name} from your usuals`, title: 'Not a usual? Remove it from this list' }, icon('bin')),
-    el('button', { class: 'ph', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 172)),
+      el('button', { type: 'button', class: 'forget', 'aria-label': `Remove ${product.name} from your usuals`, title: 'Not a usual? Remove it from this list' }, icon('bin')),
+    el('button', { class: 'ph', 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 172)),
     el(
       'div',
       { class: 'ticket' },
       trolley.control(product),
       el('div', { class: 'flag ell' }, flag),
       trolley.priced(product, el('div', { class: 'cost' }), (shown) => {
-        meta.title = metaFor(shown);
-        meta.replaceChildren(...(protein ? [el('b', {}, protein), shown.size ? ` · ${shown.size}` : ''] : [metaFor(shown)]));
+        const metaText = metaFor(shown);
+        meta.title = metaText;
+        if (protein) meta.replaceChildren(el('b', {}, protein), shown.size ? ` · ${shown.size}` : '');
+        else meta.textContent = metaText;
         return [price(shown.priceCents, shown.perKg ? '/kg' : ''), shown.wasCents && el('s', { class: 'old' }, dollars(shown.wasCents))];
       }),
       // Which of the two clearance shops sells it.
       product.shop && el('small', { class: 'from' }, SHOP_NAMES[product.shop]),
-      el('button', { class: 'nm', onclick: () => openDetail(product), title: product.name }, el('span', {}, product.name)),
+      el('button', { class: 'nm', title: product.name }, el('span', {}, product.name)),
       meta,
     ),
   );
+  shelfProducts.set(item, product);
+  return item;
 }
 
 function sorted(products) {
@@ -1048,16 +1066,13 @@ function sorted(products) {
 
 function renderShelves() {
   const { products, loading } = state.listing;
-  const shelves = $('#shelves');
   fitColumns();
   if (loading && !products.length) {
-    shelves.replaceChildren(...Array.from({ length: 12 }, () => el('div', { class: 'item ghost' })));
+    shelfChunks.showGhosts(12, () => el('div', { class: 'item ghost' }));
     trolley.prune?.();
     return;
   }
-  const fragment = document.createDocumentFragment();
-  for (const product of sorted(products)) fragment.append(shelfItem(product));
-  shelves.replaceChildren(fragment);
+  shelfChunks.replace(sorted(products).map(shelfItem));
   trolley.prune?.();
 }
 

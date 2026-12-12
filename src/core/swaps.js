@@ -20,7 +20,7 @@ const shelfPrice = (product) => product.shelf?.priceCents ?? product.priceCents;
 const cost = (product, quantity) => totalCents([{ product, quantity }]);
 
 /** Unit price after any deal that buying `quantity` would earn. */
-const rate = (product, quantity) => (product.unitPrice.cents * cost(product, quantity)) / (shelfPrice(product) * quantity);
+const rate = (product, quantity, cents = cost(product, quantity)) => (product.unitPrice.cents * cents) / (shelfPrice(product) * quantity);
 
 /** What one pack holds, in the same measure as the unit price, or null if unsure. */
 function packOf(product) {
@@ -78,31 +78,34 @@ function buy(other, need, quantity, paying) {
 export function findSwaps({ product, quantity }, candidates, { count = 3 } = {}) {
   const unit = product.unitPrice;
   if (!unit?.cents || !(shelfPrice(product) > 0) || !(quantity > 0)) return [];
-  const mine = rate(product, quantity);
+  const paying = cost(product, quantity);
+  const mine = rate(product, quantity, paying);
   const need = amountOf(product, quantity);
   // Loose food has no pack, however it is counted.
   const onePack = need && (product.perKg || hasEach(product) ? need : need / quantity);
-  const paying = cost(product, quantity);
   const sameShelf = Boolean(product.subcategory);
-  const similarity = likeness(product, candidates);
+  let similarity;
 
-  const found = candidates.flatMap((other) => {
-    if (other.id === product.id || other.inStock === false) return [];
-    if (other.unitPrice?.per !== unit.per || !(other.unitPrice.cents > 0) || !(other.priceCents > 0)) return [];
+  const found = [];
+  for (const other of candidates) {
+    if (other.id === product.id || other.inStock === false) continue;
+    if (other.unitPrice?.per !== unit.per || !(other.unitPrice.cents > 0) || !(other.priceCents > 0)) continue;
     // A tiny packet or a huge sack is not a swap for what you chose.
     const pack = other.perKg ? null : packOf(other);
-    if (onePack && pack && (pack < onePack * 0.4 || pack > Math.max(onePack * 3, need * 1.25))) return [];
+    if (onePack && pack && (pack < onePack * 0.4 || pack > Math.max(onePack * 3, need * 1.25))) continue;
     // Cheap test first: almost every candidate is dearer, and reading names costs more.
-    if (rate(other, quantity) > mine * 1.6 && !other.multibuy) return [];
-    if (!alike(product, other, { sameShelf })) return [];
+    if (!other.multibuy && rate(other, quantity) > mine * 1.6) continue;
+    if (!alike(product, other, { sameShelf })) continue;
     const way = buy(other, need, quantity, paying);
-    if (!way) return [];
-    const share = rate(other, way.quantity) / mine;
+    if (!way) continue;
     const costCents = cost(other, way.quantity);
+    const share = rate(other, way.quantity, costCents) / mine;
     const savedCents = paying - costCents;
     const limit = LIMITS[way.kind];
-    if (share > limit.share || savedCents < limit.cents) return [];
-    return [{
+    if (share > limit.share || savedCents < limit.cents) continue;
+    // Only build shelf-wide word frequencies if a swap needs ranking.
+    similarity ??= likeness(product, candidates);
+    found.push({
       product: other,
       quantity: way.quantity,
       kind: way.kind,
@@ -111,8 +114,8 @@ export function findSwaps({ product, quantity }, candidates, { count = 3 } = {})
       percent: Math.round((1 - share) * 100),
       amount: amountOf(other, way.quantity),
       similarity: similarity(other),
-    }];
-  });
+    });
+  }
 
   // The more like what you had, the less it has to save to come first.
   const worth = (swap) => (swap.kind === 'more' ? swap.percent : swap.savedCents) * (0.25 + swap.similarity ** 2);

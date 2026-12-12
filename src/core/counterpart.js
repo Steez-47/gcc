@@ -19,10 +19,14 @@ export async function searchOtherStore(service, product, store) {
   const mine = await withBarcode(service, product);
   const seen = new Map();
   const checked = new Set();
+  // New barcode data replaces the listing object. Cache only the identity
+  // check, since eligibility for a name fallback changes after a detail call.
+  const kinds = new Map();
   // When we have a source barcode, only fall back to a name match after
   // attempting to verify the other listing. A search budget is not evidence.
   function kindOf(other) {
-    const kind = matchKind(mine, other);
+    if (!kinds.has(other)) kinds.set(other, matchKind(mine, other));
+    const kind = kinds.get(other);
     if (kind === 'name' && mine.barcode && !other.barcode && !checked.has(other.id)) return null;
     return kind;
   }
@@ -64,8 +68,14 @@ export async function searchOtherStore(service, product, store) {
   }
 
   const found = () => {
-    const kinds = [...seen.values()].filter(available).map(kindOf);
-    return kinds.includes('barcode') ? 'barcode' : kinds.includes('name') ? 'name' : null;
+    let fallback = null;
+    for (const other of seen.values()) {
+      if (!available(other)) continue;
+      const kind = kindOf(other);
+      if (kind === 'barcode') return kind;
+      if (kind === 'name') fallback = kind;
+    }
+    return fallback;
   };
   const queries = searchesFor(mine);
   try {
@@ -88,9 +98,10 @@ export async function searchOtherStore(service, product, store) {
     notice ||= error.message;
   }
 
+  const brand = brandKey(mine.brand);
   const entries = [...seen.values()].map((other) => {
     const kind = kindOf(other);
-    const similarity = brandKey(mine.brand) === brandKey(other.brand) ? nameScore(mine, other) : 0;
+    const similarity = brand === brandKey(other.brand) ? nameScore(mine, other) : 0;
     return { product: other, kind, sameBarcode: kind === 'barcode', similarity };
   }).filter((entry) => entry.kind || entry.similarity >= 0.4)
     .sort((a, b) => Number(available(b.product)) - Number(available(a.product))

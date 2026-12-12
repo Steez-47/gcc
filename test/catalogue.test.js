@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createCatalogueStore } from '../src/core/catalogue.js';
+import { createCatalogueStore, exportChunks } from '../src/core/catalogue.js';
 
 const catalogue = (count) => ({
   retailer: 'newworld',
@@ -48,4 +48,23 @@ test('an unreadable catalogue is ignored', async () => {
   const store = createCatalogueStore(directory);
   assert.equal(await store.status('newworld'), null);
   assert.deepEqual(await store.products(['newworld']), []);
+});
+
+test('batched exports preserve row order, escaping and JSON indentation across batches', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'gcc-export-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'products');
+  const products = catalogue(1025).products;
+  products[512].name = '=Kūmara, "red"\n1kg';
+  products[1024].unitPrice = { cents: 321, per: 'kg' };
+  await writeFile(file, exportChunks(products, 'json'));
+  assert.equal(await readFile(file, 'utf8'), JSON.stringify(products, null, 2));
+  assert.equal([...exportChunks([], 'json')].join(''), '[]');
+
+  const rows = products.map(({ id }) => `,${id},,Product ${id},,,,,,,,,,`);
+  rows[512] = `,512,,"'=Kūmara, ""red""\n1kg",,,,,,,,,,`;
+  rows[1024] = ',1024,,Product 1024,,,,,,,,3.21,kg,';
+  const header = 'retailer,id,barcode,name,brand,size,category,price,was,member_only,promo,unit_price,unit,url';
+  await writeFile(file, exportChunks(products, 'csv'));
+  assert.equal(await readFile(file, 'utf8'), [header, ...rows, ''].join('\n'));
 });

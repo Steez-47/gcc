@@ -20,12 +20,31 @@ export const available = (product) => product.inStock !== false && product.price
 
 /** Prefer verified matches, then the cheapest listing for the quantity being bought. */
 export function pickMatch(product, candidates, quantity = 1) {
-  const same = candidates.filter((entry) => sameAs(product, entry));
-  const cost = (entry) => totalCents([{ product: entry.product, quantity }]);
-  const [found] = same.filter((entry) => available(entry.product)).sort((a, b) =>
-    Number(sameAs(product, b) === 'barcode') - Number(sameAs(product, a) === 'barcode') || cost(a) - cost(b));
-  if (found) return { match: found.product, kind: sameAs(product, found), closest: null, outOfStock: false };
-  return { match: null, kind: null, closest: (same[0] ?? candidates[0])?.product ?? null, outOfStock: same.some((entry) => entry.product.inStock === false) };
+  let match = null;
+  let kind = null;
+  let closest = null;
+  let outOfStock = false;
+  let bestCost;
+  for (const entry of candidates) {
+    const next = sameAs(product, entry);
+    if (!next) continue;
+    const other = entry.product;
+    closest ??= other;
+    if (!available(other)) {
+      outOfStock ||= other.inStock === false;
+      continue;
+    }
+    if (kind === 'barcode' && next !== 'barcode') continue;
+    const cost = totalCents([{ product: other, quantity }]);
+    // Keep the first listing on ties, as in a stable sort.
+    if (!match || (next === 'barcode' && kind !== 'barcode') || cost < bestCost) {
+      match = other;
+      kind = next;
+      bestCost = cost;
+    }
+  }
+  if (match) return { match, kind, closest: null, outOfStock: false };
+  return { match, kind, closest: closest ?? candidates[0]?.product ?? null, outOfStock };
 }
 
 export const sourceAvailable = ({ product, costCents }) =>

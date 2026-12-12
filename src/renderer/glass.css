@@ -131,11 +131,10 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
   --row: 300px;
   --space: 20px;
   --photo: 168px;
-  grid-auto-rows: var(--row);
-  gap: var(--space) var(--gap);
+}
+.shelfChunk {
   background: var(--shelf) 0 var(--photo) / 100% calc(var(--row) + var(--space)) repeat-y;
 }
-.item { contain-intrinsic-size: auto var(--row); }
 .item:not(.ghost)::after { top: calc(var(--photo) + 20px); bottom: 6px; background: var(--divider); }
 .item > .forget { top: 6px; }
 .ph { height: var(--photo); padding: 10px 8px 0; }
