@@ -133,3 +133,38 @@ test('Woolworths searches once for the same kind of thing', async () => {
   await ww.similar({ name: 'Anchor Salted Butter', brand: 'Anchor' });
   assert.equal(searches, 1);
 });
+
+test('swaps price the whole trolley even when checking one line of a shared deal', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'gcc-swaps-'));
+  const multibuy = { id: 'mix', mix: true, qty: 2, cents: 1500 };
+  const original = thing('a', 'Anchor Tasty Cheese', 1000, '500g', { multibuy });
+  const other = thing('b', 'Anchor Mild Cheese', 1000, '500g', { multibuy });
+  const store = {
+    setStore() {},
+    lookup: async () => [original, other],
+    similar: async () => [thing('c', 'Pams Tasty Cheese', 800, '500g'), thing('d', 'Value Tasty Cheese', 400, '500g')],
+  };
+  const service = await createService(directory, { adapters: { woolworths: store, newworld: store } });
+  t.after(async () => {
+    await service.flush();
+    await rm(directory, { recursive: true, force: true });
+  });
+  await service.setQuantity('newworld', original, 1);
+  const before = await service.setQuantity('newworld', other, 1);
+  const { swaps } = await service.swaps('newworld', ['a']);
+  // The $8 pack would raise the $15 trolley to $18. Only the $4 pack saves money.
+  assert.deepEqual(swaps[0].options.map((option) => [option.product.id, option.savedCents]), [['d', 100]]);
+  const [choice] = swaps[0].options;
+  await service.setQuantity('newworld', choice.product, choice.quantity);
+  const after = await service.setQuantity('newworld', original, 0);
+  assert.equal(before.subtotalCents - after.subtotalCents, choice.savedCents);
+});
+
+test('swaps credit a newly completed deal and respect a special already used up', () => {
+  const from = { product: thing('a', 'Anchor Tasty Cheese', 1000, '500g'), quantity: 1 };
+  const pack = thing('b', 'Pams Tasty Cheese', 800, '500g');
+  const quote = (product) => findSwaps(from, [product], { lines: [from, { product, quantity: 1 }] });
+  const [choice] = quote({ ...pack, multibuy: { id: 'pair', qty: 2, cents: 1400 } });
+  assert.equal(choice.savedCents, 400);
+  assert.deepEqual(quote({ ...pack, limit: 1, wasCents: 1200 }), []);
+});

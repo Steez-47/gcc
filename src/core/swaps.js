@@ -3,6 +3,7 @@
 
 import { alike, likeness } from './alike.js';
 import { totalCents } from './pricing.js';
+import { swappedLines } from './shop-plan.js';
 import { hasEach, parseSize } from './units.js';
 
 const MEASURES = { kg: 'g', L: 'ml', ea: 'ea', '100 sheets': 'sheet' };
@@ -47,25 +48,30 @@ function loose(product, grams) {
  * `save` costs less for about as much, `less` costs less for a smaller amount, and
  * `more` costs more but gets a good deal more for it.
  */
-function buy(other, need, quantity, paying) {
+function buy(other, need, quantity, quote) {
   const pack = other.perKg ? null : packOf(other);
   if (need === null || (!other.perKg && pack === null)) {
     // Without sizes all that can be compared is like for like.
-    return cost(other, quantity) < paying ? { kind: 'save', quantity } : null;
+    const same = quote(quantity);
+    return same.savedCents > 0 ? { kind: 'save', ...same } : null;
   }
   if (other.perKg) {
     const wanted = loose(other, need);
     const gets = wanted * 1000;
     if (gets < need * SMALLEST) return null;
-    if (cost(other, wanted) < paying) return { kind: gets >= need * ENOUGH ? 'save' : 'less', quantity: wanted };
-    return gets >= need * 1.2 && gets <= need * 3 ? { kind: 'more', quantity: wanted } : null;
+    const loosePrice = quote(wanted);
+    if (loosePrice.savedCents > 0) return { kind: gets >= need * ENOUGH ? 'save' : 'less', ...loosePrice };
+    return gets >= need * 1.2 && gets <= need * 3 ? { kind: 'more', ...loosePrice } : null;
   }
-  const enough = Math.max(1, Math.ceil((need * ENOUGH) / pack - 1e-9));
-  if (cost(other, enough) < paying) return { kind: 'save', quantity: enough };
+  const enough = quote(Math.max(1, Math.ceil((need * ENOUGH) / pack - 1e-9)));
+  if (enough.savedCents > 0) return { kind: 'save', ...enough };
   const near = Math.max(1, Math.round(need / pack));
-  if (near < enough && near * pack >= need * SMALLEST && cost(other, near) < paying) return { kind: 'less', quantity: near };
-  const gets = enough * pack;
-  return gets >= need * 1.2 && gets <= need * 3 ? { kind: 'more', quantity: enough } : null;
+  if (near < enough.quantity && near * pack >= need * SMALLEST) {
+    const smaller = quote(near);
+    if (smaller.savedCents > 0) return { kind: 'less', ...smaller };
+  }
+  const gets = enough.quantity * pack;
+  return gets >= need * 1.2 && gets <= need * 3 ? { kind: 'more', ...enough } : null;
 }
 
 /**
@@ -75,10 +81,13 @@ function buy(other, need, quantity, paying) {
  * `savedCents` is what comes off the till (below zero for `more`), `percent` how
  * much cheaper it is per unit, and `amount` what you would get, if known.
  */
-export function findSwaps({ product, quantity }, candidates, { count = 3 } = {}) {
+export function findSwaps(from, candidates, { count = 3, lines = [from] } = {}) {
+  const { product, quantity } = from;
   const unit = product.unitPrice;
   if (!unit?.cents || !(shelfPrice(product) > 0) || !(quantity > 0)) return [];
   const paying = cost(product, quantity);
+  const held = new Set(lines.map((line) => line.product.id));
+  let before;
   const mine = rate(product, quantity, paying);
   const need = amountOf(product, quantity);
   // Loose food has no pack, however it is counted.
@@ -96,21 +105,25 @@ export function findSwaps({ product, quantity }, candidates, { count = 3 } = {})
     // Cheap test first: almost every candidate is dearer, and reading names costs more.
     if (!other.multibuy && rate(other, quantity) > mine * 1.6) continue;
     if (!alike(product, other, { sameShelf })) continue;
-    const way = buy(other, need, quantity, paying);
+    // Most substitutions affect only the two products. For shared discounts
+    // or a top-up, compare both trolleys before ranking or truncating options.
+    const combined = product.multibuy?.mix || other.multibuy?.mix || held.has(other.id);
+    const way = buy(other, need, quantity, (n) => {
+      const costCents = cost(other, n);
+      const savedCents = combined
+        ? (before ??= totalCents(lines)) - totalCents(swappedLines(lines, from, { product: other, quantity: n }))
+        : paying - costCents;
+      return { quantity: n, costCents, savedCents };
+    });
     if (!way) continue;
-    const costCents = cost(other, way.quantity);
-    const share = rate(other, way.quantity, costCents) / mine;
-    const savedCents = paying - costCents;
+    const share = rate(other, way.quantity, way.costCents) / mine;
     const limit = LIMITS[way.kind];
-    if (share > limit.share || savedCents < limit.cents) continue;
+    if (share > limit.share || way.savedCents < limit.cents) continue;
     // Only build shelf-wide word frequencies if a swap needs ranking.
     similarity ??= likeness(product, candidates);
     found.push({
       product: other,
-      quantity: way.quantity,
-      kind: way.kind,
-      costCents,
-      savedCents,
+      ...way,
       percent: Math.round((1 - share) * 100),
       amount: amountOf(other, way.quantity),
       similarity: similarity(other),

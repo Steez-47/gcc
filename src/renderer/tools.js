@@ -15,19 +15,29 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
   const drafts = new Map();
   const listKey = (retailer) => `unmatched:${retailer}`;
   function draft(retailer) {
-    if (drafts.has(retailer)) return drafts.get(retailer);
-    try {
-      return localStorage.getItem(listKey(retailer)) ?? '';
-    } catch {
-      return '';
+    if (!drafts.has(retailer)) {
+      let value = '';
+      try {
+        value = localStorage.getItem(listKey(retailer)) ?? '';
+      } catch {
+        // Storage may be disabled.
+      }
+      drafts.set(retailer, { value, kept: value, extra: '' });
     }
+    return drafts.get(retailer);
   }
 
-  function saveDraft(retailer, value, keep = false) {
-    drafts.set(retailer, value);
+  function saveDraft(retailer, value, kept = '', extra = '') {
+    drafts.set(retailer, { value, kept, extra });
+    persist(retailer);
+  }
+
+  function persist(retailer) {
+    const { kept, extra } = draft(retailer);
     try {
       // Persist just the leftovers. Free-form input and recipe URLs stay in memory.
-      if (keep && value) localStorage.setItem(listKey(retailer), value);
+      const saved = [kept, extra].filter(Boolean).join('\n');
+      if (saved) localStorage.setItem(listKey(retailer), saved);
       else localStorage.removeItem(listKey(retailer));
     } catch {
       // The draft remains available until the app closes.
@@ -75,11 +85,11 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     const results = el('div');
     const input = el('textarea', {
       rows: 8,
-      value: draft(panel.retailer),
+      value: draft(panel.retailer).value,
       placeholder: '2 x milk 2L\nbread\n6 eggs\n500g beef mince\n\n…or paste a link to a recipe',
       'aria-label': 'Your list, one item per line, or a recipe link',
       oninput: () => {
-        saveDraft(panel.retailer, input.value);
+        saveDraft(panel.retailer, input.value, '', draft(panel.retailer).extra);
         results.replaceChildren();
       },
     });
@@ -101,7 +111,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
                 panel.body.replaceChildren(intro, form, results);
                 input.focus();
               } }, '← Edit list');
-              panel.body.replaceChildren(edit, review(panel, found));
+              panel.body.replaceChildren(edit, review(panel, found, draft(panel.retailer)));
               edit.focus();
             }
           } catch (error) {
@@ -119,7 +129,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     input.focus();
   }
 
-  function review(panel, { title, rows, remaining = [] }) {
+  function review(panel, { title, rows, remaining = [] }, submitted) {
     const add = el('button', { class: 'solid wide' });
     const chosen = () => entries.filter((entry) => entry.tick.checked).map((entry) => ({ product: entry.option().product, quantity: entry.quantity }));
     const plan = () => additions(trolley.lines(panel.retailer), chosen());
@@ -180,7 +190,16 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
       for (const field of panel.body.querySelectorAll('button, input, select, textarea')) field.disabled = true;
       const failed = await applyChanges(changes);
       for (const { product, quantity } of failed) left.push(product.perKg ? `${quantity}kg ${product.name}` : `${quantity} x ${product.name}`);
-      saveDraft(panel.retailer, left.join('\n'), true);
+      const current = draft(panel.retailer);
+      // A reopened list may have been edited while these writes were in flight.
+      // Carry its older leftovers into the next result without changing its text.
+      if (current === submitted) {
+        const value = [...left, current.extra].filter(Boolean).join('\n');
+        saveDraft(panel.retailer, value, value);
+      } else if (left.length) {
+        current.extra = [current.extra, ...left].filter(Boolean).join('\n');
+        persist(panel.retailer);
+      }
       if (panel.current()) dialog.close();
       const count = changes.length - failed.length;
       const added = changes.length ? `Added ${count} ${count === 1 ? 'item' : 'items'}.` : '';

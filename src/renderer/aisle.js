@@ -9,6 +9,7 @@ import { badgeFor, createTiles, shelfArrows } from './tiles.js';
 import { $, NAMES, call, el, icon, isOutage, storeDown } from './ui.js';
 
 const SHOWN = 16; // products on a bay before "See all"
+const MAX_PAGES = 3; // only look further when a filtered page came back empty
 const AT_ONCE = 3; // bays asked of the store at the same time
 const CHIPS_FROM = 3; // fewer bays than this need no directory
 
@@ -78,7 +79,12 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     return bay;
   }
 
-  function draw(bay, { products, total, capped }) {
+  function draw(bay, { products, total, capped, partial, hasMore }) {
+    if (!products.length && partial && hasMore) {
+      bay.state = 'ready';
+      bay.body.replaceChildren(el('p', { class: 'note' }, 'No matches on the first few pages. Choose See all to keep looking.'));
+      return;
+    }
     if (!products.length) {
       // An empty shelf (a dietary filter can do that) is left out, not shown bare.
       bay.state = 'empty';
@@ -123,12 +129,17 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     busy++;
     bay.state = 'loading';
     try {
-      const options = { ...bay.spec.query, page: 1, anyDiet: state.anyDiet };
+      const options = { ...bay.spec.query, anyDiet: state.anyDiet };
       if (serverSort()) options.sort = state.sort;
-      const result = await call('list', state.retailer, options);
-      if (mine !== run) return;
-      if (result.notice) onNotice(result.notice);
-      draw(bay, result);
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const result = await call('list', state.retailer, { ...options, page });
+        if (mine !== run) return;
+        if (result.notice) onNotice(result.notice);
+        if (result.products.length || !result.partial || !result.hasMore || page === MAX_PAGES) {
+          draw(bay, result);
+          break;
+        }
+      }
     } catch (error) {
       if (mine !== run) return;
       fail(bay, error);

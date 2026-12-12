@@ -1,9 +1,9 @@
 // The cheaper swaps panel: what you have above what you could have instead, with
 // the prices in one column to compare. It fills in as each item is checked.
 
-import { budgetPlan } from '../core/shop-plan.js';
+import { budgetPlan, planSwaps } from '../core/shop-plan.js';
 import { hasEach, shownUnitPrice } from '../core/units.js';
-import { amount, call, dollars, el, picture, price } from './ui.js';
+import { amount, call, dollars, el, picture, price, toast } from './ui.js';
 
 const AT_ONCE = 4;
 const MOST = 60; // the most expensive lines are looked at, up to this many
@@ -85,14 +85,15 @@ export function createSwaps({ open, trolley, openDetail, state }) {
     const keyOf = (entry) => `${panel.retailer}:${entry.line.product.id}`;
     const isOpen = (entry) => entry.found && !entry.done && !passed.has(keyOf(entry));
     // What "Swap all" would do: only swaps that get you about as much for less.
-    const ready = () => entries.filter((entry) => isOpen(entry) && entry.found.options[0].kind === 'save');
+    const ready = () => planSwaps(entries.filter((entry) => isOpen(entry) && entry.found.options[0].kind === 'save')
+      .map((entry) => ({ entry, choice: entry.found.options[0] })), trolley.lines(panel.retailer));
 
     function showBudget() {
       const limit = state.settings.budgetCents;
       const over = limit && trolley.total(panel.retailer) - limit;
       budget.hidden = !finished || !(over > 0);
       if (budget.hidden || working) return;
-      const plan = budgetPlan(entries.filter(isOpen), over);
+      const plan = budgetPlan(entries.filter(isOpen), over, trolley.lines(panel.retailer));
       if (!plan.length) {
         budget.hidden = true;
         return;
@@ -122,7 +123,8 @@ export function createSwaps({ open, trolley, openDetail, state }) {
     }
 
     function summarise() {
-      const savings = ready().reduce((sum, entry) => sum + entry.found.options[0].savedCents, 0);
+      const plan = ready();
+      const savings = plan.reduce((sum, { choice }) => sum + choice.savedCents, 0);
       const done = entries.filter((entry) => entry.done);
       const swapped = done.reduce((sum, entry) => sum + entry.done.savedCents, 0);
       const waitingOn = entries.filter(isOpen).length;
@@ -136,7 +138,7 @@ export function createSwaps({ open, trolley, openDetail, state }) {
       else if (failed.length === entries.length && entries.length) total.replaceChildren(el('b', {}, 'Could not check'));
       else total.replaceChildren(el('b', {}, entries.length ? 'Good value already' : 'Nothing to check'));
 
-      const count = ready().length;
+      const count = plan.length;
       status.textContent = !finished
         ? `Checked ${checked} of ${several(queue.length, 'item', 'items')}`
         : savings
@@ -224,6 +226,7 @@ export function createSwaps({ open, trolley, openDetail, state }) {
     function option(entry, choice, label) {
       const { from } = entry.found;
       const { badge, why } = offer(from, choice);
+      if (from.costCents - choice.costCents !== choice.savedCents) why.push('Includes changes to other trolley deals');
       const button = el('button', { class: 'solid', 'aria-label': `Swap ${from.product.name} for ${choice.product.name}`, onclick: () => take(entry, choice, button) }, 'Swap');
       return {
         row: row(choice.product, choice.quantity, choice.costCents, label),
@@ -317,14 +320,20 @@ export function createSwaps({ open, trolley, openDetail, state }) {
 
     async function take(entry, choice, button) {
       const { from } = entry.found;
+      // An earlier swap may have used up a promotion that this quote relied on.
+      if (choice.kind !== 'more' && !planSwaps([{ entry, choice }], trolley.lines(panel.retailer)).length) {
+        toast('This swap no longer saves money. Check swaps again for updated prices.');
+        return;
+      }
+      const before = trolley.total(panel.retailer);
       for (const each of entry.card.querySelectorAll('.solid')) each.disabled = true;
       if (button) button.textContent = 'Swapping…';
       if (!(await exchange(from.product, from.quantity, choice.product, choice.quantity))) {
         draw(entry);
         return;
       }
-      entry.done = choice;
-      const { savedCents } = choice;
+      const savedCents = before - trolley.total(panel.retailer);
+      entry.done = { ...choice, savedCents };
       const undo = el(
         'button',
         {
@@ -367,11 +376,11 @@ export function createSwaps({ open, trolley, openDetail, state }) {
       const list = ready();
       working = true;
       panel.body.inert = true;
-      for (const [index, entry] of list.entries()) {
+      for (const [index, { entry, choice }] of list.entries()) {
         all.textContent = `Swapping ${index + 1} of ${list.length}…`;
         all.disabled = true;
         // It may have been swapped or passed on while the ones before it went through.
-        if (isOpen(entry)) await take(entry, entry.found.options[0]);
+        if (isOpen(entry)) await take(entry, choice);
       }
       working = false;
       panel.body.inert = false;

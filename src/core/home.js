@@ -71,10 +71,10 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     const key = `${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`;
     // Signing in or out changes what is known to have been bought. The order only
     // changes for someone starting from the top, never part of the way down.
-    const signedIn = () => trolley.status(retailer).signedIn;
-    const stale = () => !feeds.has(key) || (fromTop && feeds.get(key).signedIn !== signedIn());
+    const session = () => trolley.status(retailer).session;
+    const stale = () => !feeds.has(key) || (fromTop && feeds.get(key).session !== session());
     if (stale()) {
-      const knownAs = signedIn(); // what this order is about to be worked out from
+      const knownAs = session();
       const [tree, best, mine] = await Promise.all([
         remember(`tree:${retailer}:${storeOf(retailer)}`, () => adapters[retailer].categories()),
         // Only the order depends on these, so the feed carries on without them.
@@ -85,7 +85,8 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       const shelves = (products) => new Set(products.map((product) => product.subcategory).filter(Boolean));
       const plan = planFeed(tree, { bought: shelves(mine.products), added: shelves(added), popular: shelves(pickEssentials(best, { count: 40 })), random, collections: adapters[retailer].collections });
       // Two requests can get here together; both must see the same order.
-      if (stale()) feeds.set(key, { plan, signedIn: knownAs, claimed: new Map() });
+      if (knownAs !== session()) return feedFor(retailer, fromTop);
+      if (stale()) feeds.set(key, { plan, session: knownAs, claimed: new Map() });
     }
     return feeds.get(key);
   }
@@ -110,8 +111,9 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
   async function bought(retailer) {
     let history = { buyAgain: [], purchases: [] };
     const errors = [];
-    if (trolley.status(retailer).signedIn) {
-      const key = `history:${retailer}:${storeOf(retailer)}:${cardOf(retailer)}`;
+    const { signedIn, session } = trolley.status(retailer);
+    if (signedIn) {
+      const key = `history:${retailer}:${session}:${storeOf(retailer)}:${cardOf(retailer)}`;
       try {
         history = await remember(key, () => accounts[retailer].history({ card: cardOf(retailer), lookup: (ids) => adapters[retailer].lookup(ids) }));
         errors.push(...(history.errors ?? []));
@@ -121,6 +123,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
         errors.push(error.message);
       }
     }
+    if (session !== trolley.status(retailer).session) return bought(retailer);
     const priced = new Map(history.buyAgain.map((product) => [product.id, product]));
     const counted = habits(history.purchases).sort((a, b) => b.times - a.times || b.last - a.last).map((habit) => habit.id);
     // Only so many are looked up, so none of those go on what is not shown as a usual.
@@ -129,6 +132,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     const byItem = new Set(history.purchases.filter((purchase) => purchase.each).map((purchase) => purchase.id));
     const wanting = (id) => !priced.has(id) || (byItem.has(id) && priced.get(id).perKg && !hasEach(priced.get(id)));
     for (const product of await repriced(retailer, counted.filter((id) => wanting(id) && !notUsual.has(id)), errors)) priced.set(product.id, product);
+    if (session !== trolley.status(retailer).session) return bought(retailer);
     return {
       ids: new Set([...priced.keys(), ...counted]),
       priced,
@@ -232,7 +236,7 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
      */
     async personal(retailer) {
       if (!accounts[retailer]) return addedBefore(retailer);
-      const signedIn = trolley.status(retailer).signedIn;
+      const { signedIn, session } = trolley.status(retailer);
       const mine = await bought(retailer);
       const errors = [...mine.errors];
       // Taken off the usuals: still bought, so not offered back as a pick either.
@@ -261,8 +265,10 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
         // A special on one of them is the best reason to bring it up.
         .sort((a, b) => (percentOff(b) > 0) - (percentOff(a) > 0));
 
+      if (session !== trolley.status(retailer).session) return this.personal(retailer);
       return {
         signedIn,
+        session,
         // How often and how lately, for the assistant.
         regulars: regular.slice(0, 30).map(({ product, times, last, quantity }) => ({ product, times, daysAgo: Math.max(0, Math.floor((Date.now() - last) / DAY)), quantity })),
         usualShop: usual.map((habit) => ({ product: habit.product, quantity: habit.product.perKg ? Math.max(habit.quantity, habit.product.qtyMin) : Math.max(1, Math.round(habit.quantity)) })),

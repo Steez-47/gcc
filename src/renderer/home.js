@@ -64,7 +64,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   const clearance = () => state.retailer === CLEARANCE;
   const diet = () => (state.retailer === 'newworld' ? (state.settings.diet ?? []) : clearance() ? (state.settings.clearanceFilters ?? []) : []);
   const card = () => hasCard(state.settings, state.retailer);
-  const key = () => `${state.retailer}:${state.settings.stores[state.retailer]}:${diet()}:${card()}`;
+  const session = () => trolley.account(state.retailer)?.session;
+  const key = () => `${state.retailer}:${state.settings.stores[state.retailer]}:${diet()}:${card()}:${session()}`;
   const visible = () => !root.hidden;
   const memo = () => {
     const k = key();
@@ -519,6 +520,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     try {
       const data = await call(name, retailer);
       if (!current()) return;
+      // The main process can finish verifying a new account before its
+      // trolley reaches this window. Keep that history out of the old cache.
+      if (name === 'homePersonal' && data.session !== shownSession) return;
       store[PART_NAMES[name]] = data;
       apply(data);
     } catch (error) {
@@ -564,14 +568,14 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     }
   }
 
-  let signedIn = false;
+  let shownSession;
   let basket = '';
 
   /** Opens the home page for the current store. */
   function show() {
     ticket++;
     page = build();
-    signedIn = Boolean(trolley.account(state.retailer)?.signedIn);
+    shownSession = session();
     basket = trolley.contents(state.retailer);
     const seen = memo();
     showAisles();
@@ -609,9 +613,14 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (!page || !visible()) return;
     greet();
     page.slot.firstChild?.update?.();
-    const now = Boolean(trolley.account(state.retailer)?.signedIn);
-    if (now !== signedIn && trolley.settled(state.retailer)) {
-      signedIn = now;
+    const now = session();
+    if (now !== shownSession && trolley.settled(state.retailer)) {
+      // Remove the old shopper's cards immediately, even if the next load fails.
+      if (shownSession) {
+        skipped.clear();
+        return show();
+      }
+      shownSession = now;
       loadPersonal();
       // Both depend on what has been bought, which only the account knows.
       loadEssentials();

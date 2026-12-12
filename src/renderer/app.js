@@ -68,11 +68,12 @@ const trolley = createTrolleyPanel({
 // Rewards belong to the Everyday Rewards card, so they go when the shopper has none.
 const rewards = createRewards({ trolley, enabled: () => hasCard(state.settings, 'woolworths') });
 // Your usuals come from the store account, so that page follows signing in and out.
-let usualsFor = false;
+let usualsFor;
+const accountSession = () => trolley.account(state.retailer)?.session;
 const signedIn = () => Boolean(trolley.account(state.retailer)?.signedIn);
 state.onTrolley = () => {
   renderAccount();
-  if (state.section?.kind === 'usuals' && usualsFor !== signedIn() && trolley.settled(state.retailer)) load();
+  if (state.section?.kind === 'usuals' && usualsFor !== accountSession() && trolley.settled(state.retailer)) load();
   rewards.sync(state.retailer);
   home.onTrolley();
   assistant.onTrolley();
@@ -298,7 +299,7 @@ async function load({ more = false } = {}) {
   try {
     let result;
     if (section.kind === 'usuals') {
-      usualsFor = signedIn();
+      usualsFor = accountSession();
       const [products, removed] = await Promise.all([call('usuals', retailer), call('removedUsuals', retailer)]);
       listing.removed = removed;
       result = { products, total: products.length, page: 1, hasMore: false };
@@ -1092,7 +1093,7 @@ function renderFoot() {
     foot.replaceChildren(el('p', { class: 'note' }, products.length ? 'Loading more…' : multibuysOnly() ? 'Looking through the specials for multi buys…' : ''));
   } else if (!products.length && noClearanceSpecials()) {
     foot.replaceChildren(...clearanceSpecialsOff());
-  } else if (!products.length && section.kind !== 'usuals' && dietNow().length && !state.anyDiet) {
+  } else if (!products.length && !hasMore && section.kind !== 'usuals' && dietNow().length && !state.anyDiet) {
     foot.replaceChildren(...filteredOut());
   } else if (!products.length && !hasMore && multibuysOnly()) {
     foot.replaceChildren(...noMultibuys());

@@ -290,3 +290,14 @@ test('a price check started during an edit cannot replace its confirmation', asy
   await read;
   assert.equal(trolley.quantity(milk), 2);
 });
+
+test('budget plans cannot spend the same limited discount twice', () => {
+  const cheap = { ...milk, id: 'discount', priceCents: 300, wasCents: 600, limit: 1 };
+  const lines = [line(milk), line(tea)];
+  const entries = lines.map((from) => ({
+    found: { from, options: [{ kind: 'save', product: cheap, quantity: 1, savedCents: from.totalCents - 300 }] },
+  }));
+  assert.deepEqual(budgetPlan(entries, 250, lines), []);
+  const plan = budgetPlan(entries, 200, lines);
+  assert.deepEqual(plan.map(({ choice }) => choice.savedCents), [200]);
+});

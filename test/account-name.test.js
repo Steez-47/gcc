@@ -26,7 +26,7 @@ test('an email address is never used as a name', () => {
 test('the greeting name comes from the Woolworths customer record', async () => {
   const { account, asked } = woolworths({ profile: { sub: '1', name: EMAIL, email: EMAIL }, record: 'Alex' });
   assert.deepEqual(await account.status(), { signedIn: true, name: 'Alex' });
-  await account.status();
+  assert.equal((await account.status({ includeSubject: true })).subject, '1');
   assert.equal(asked.record, 1); // remembered
   account.forget();
   await account.status();

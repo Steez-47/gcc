@@ -1,6 +1,6 @@
 // Downloaded catalogues: one JSON file per retailer, and CSV export.
 
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const CSV_COLUMNS = ['retailer', 'id', 'barcode', 'name', 'brand', 'size', 'category', 'price', 'was', 'member_only', 'promo', 'unit_price', 'unit', 'url'];
@@ -94,11 +94,17 @@ export function createCatalogueStore(directory) {
       if (note) writeMeta(retailer, note).catch(() => {});
       return note;
     },
-    async save(retailer, catalogue) {
+    async save(retailer, catalogue, signal) {
       await mkdir(directory, { recursive: true });
       const temp = `${file(retailer)}.tmp`;
-      await writeFile(temp, JSON.stringify(catalogue));
-      await rename(temp, file(retailer));
+      try {
+        await writeFile(temp, JSON.stringify(catalogue), { signal });
+        signal?.throwIfAborted();
+        await rename(temp, file(retailer));
+      } catch (error) {
+        await rm(temp, { force: true }).catch(() => {});
+        throw error;
+      }
       const note = summary(catalogue);
       await writeMeta(retailer, note);
       notes.set(retailer, note);

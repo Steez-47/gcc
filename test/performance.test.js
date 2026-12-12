@@ -7,6 +7,7 @@ import { createCatalogueStore } from '../src/core/catalogue.js';
 import { createClient } from '../src/core/http.js';
 import { createNewWorld } from '../src/core/newworld.js';
 import { createService } from '../src/core/service.js';
+import { createShopTools } from '../src/core/shoptools.js';
 import { createWoolworths } from '../src/core/woolworths.js';
 
 async function tempDir() {
@@ -160,4 +161,81 @@ test('catalogue store writes lightweight metadata sidecar for status checks', as
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+async function countedWoolworths(t) {
+  const dir = await tempDir();
+  const calls = [];
+  const woolworths = createWoolworths({ client: {
+    clearCookies() {},
+    async request(url) {
+      calls.push(url);
+      return { sku: url.split('/').at(-1), price: { salePrice: 5 }, name: 'Milk' };
+    },
+  } });
+  const service = await createService(dir, { adapters: { woolworths, newworld: { setStore() {} } } });
+  t.after(async () => {
+    await service.flush();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    retailer: 'woolworths', id: String(100 + i), name: 'Milk', priceCents: 500,
+  }));
+  return { calls, service, items };
+}
+
+test('Ask GCC shares one saved-price check across bundles and watches, then allows a fresh check', async (t) => {
+  const { calls, service, items } = await countedWoolworths(t);
+  for (const item of items) await service.setWatch('woolworths', item, 200);
+  const reply = await createShopTools({ service }).run('shopping_habits', {
+    retailer: 'woolworths', chat: { known: new Map() },
+  }, {});
+  assert.equal(reply.price_watches.length, 20);
+  assert.equal(new Set(calls).size, 20);
+  assert.equal(calls.length, 20);
+  await service.watches('woolworths');
+  assert.equal(calls.length, 40);
+});
+
+test('protein ranking shares cached and in-flight product details', async (t) => {
+  const { calls, service, items } = await countedWoolworths(t);
+  const batch = items.slice(0, 8);
+  await Promise.all(batch.slice(0, 4).map((p) => service.detail('woolworths', p.id)));
+  await Promise.all([
+    ...batch.slice(4).map((p) => service.detail('woolworths', p.id)),
+    service.protein('woolworths', batch),
+  ]);
+  assert.equal(new Set(calls).size, 8);
+  assert.equal(calls.length, 8);
+});
+
+test('saved prices ignore a late response for a different store and retry failed checks', async (t) => {
+  const dir = await tempDir();
+  const first = Promise.withResolvers();
+  const product = { retailer: 'newworld', id: 'tea', name: 'Tea', priceCents: 500 };
+  let calls = 0;
+  const store = {
+    setStore() {},
+    async lookup() {
+      calls++;
+      if (calls === 1) return first.promise;
+      if (calls === 2) throw new Error('offline');
+      return [{ ...product, priceCents: 400 }];
+    },
+  };
+  const service = await createService(dir, { adapters: { woolworths: store, newworld: store } });
+  t.after(async () => {
+    await service.flush();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await service.setWatch('newworld', product, 450);
+  const previous = service.watches('newworld');
+  await service.setStore('newworld', 'other');
+  const [bundles, watches] = await Promise.all([service.bundles('newworld'), service.watches('newworld')]);
+  assert.match(watches.problem, /offline/);
+  assert.equal(bundles.problem, watches.problem);
+  assert.equal((await service.watches('newworld')).watches[0].hit, true);
+  first.resolve([product]);
+  assert.equal((await previous).watches[0].product.priceCents, 400);
+  assert.equal(calls, 3);
 });

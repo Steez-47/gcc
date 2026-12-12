@@ -207,13 +207,13 @@ export function createWoolworthsAccount({ client }) {
     async isSignedIn() {
       return Boolean(await readProfile());
     },
-    async status() {
+    async status({ includeSubject = false } = {}) {
       const profile = await readProfile();
       if (!profile) return { signedIn: false, name: null };
       // The sign-in profile's "name" is usually the email address, so ask the
       // customer record first.
       const recorded = await recordedName(profile.sub ?? profile.email ?? profile.name);
-      return { signedIn: true, name: personName(recorded, profile.given_name, profile.name) };
+      return { signedIn: true, name: personName(recorded, profile.given_name, profile.name), ...(includeSubject && { subject: profile.sub }) };
     },
     async cart() {
       return readCart((await graphql('CustomerCart', WOOLWORTHS_CART_QUERY)).customerCart);
@@ -324,12 +324,12 @@ export function orderDate(order) {
 export function createNewWorldAccount({ client, signIn }) {
   const api = createNewWorldApi(client, { signIn });
   const cart = async () => normalizeNewWorldCart(await api.call('/cart'));
-  const whoIs = (token) => {
+  const whoIs = (token, { includeSubject = false } = {}) => {
     const claims = readToken(token);
     const signedIn = Array.isArray(claims.roles) && claims.roles.length > 0 && !claims.roles.includes('ANONYMOUS');
-    return { signedIn, name: signedIn && claims.firstName !== 'anonymous' ? personName(claims.firstName) : null };
+    return { signedIn, name: signedIn && claims.firstName !== 'anonymous' ? personName(claims.firstName) : null, ...(includeSubject && signedIn && { subject: claims.sub }) };
   };
-  const status = async () => whoIs(await api.getToken());
+  const status = async (options) => whoIs(await api.getToken(), options);
   return {
     status,
     /** Asked while the sign-in page is open, so it only looks: renewing then would cut across it. */

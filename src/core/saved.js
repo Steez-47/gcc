@@ -95,9 +95,12 @@ export async function createSaved(file, { now = Date.now } = {}) {
       new Set([...Object.keys(data.watches[retailer]), ...bundles(retailer).flatMap((bundle) => bundle.items.map((item) => item.product.id))]),
 
     /** Applies today's prices to everything saved. */
-    async update(retailer, fresh) {
-      for (const bundle of bundles(retailer)) for (const item of bundle.items) item.product = freshen(item.product, fresh.get(item.product.id));
-      for (const watch of watches(retailer)) watch.product = freshen(watch.product, fresh.get(watch.product.id));
+    async update(retailer, fresh, requested) {
+      const update = (item) => {
+        if (!requested || requested.has(item.product.id)) item.product = freshen(item.product, fresh.get(item.product.id));
+      };
+      for (const bundle of bundles(retailer)) bundle.items.forEach(update);
+      watches(retailer).forEach(update);
       await save();
     },
 

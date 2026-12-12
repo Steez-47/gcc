@@ -301,13 +301,24 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
   // `quiet` is for checks nobody asked for: an outage already has its own message on the page.
   async function run(retailer, label, name, { quiet = false } = {}) {
+    const current = currentRead(retailer);
     busy[retailer] = label;
     render();
     try {
       const view = await call(name, retailer);
       busy[retailer] = null;
-      show(view);
+      const stale = name === 'refreshTrolley' && !current();
+      if (!stale) show(view);
+      else {
+        // Keep intervening edits visible. The last write (or its recovery)
+        // supplies the full trolley, including any limits imposed by the store.
+        if (pending[retailer] && views[retailer]) views[retailer].account = view.account;
+        if (view.notice) toast(view.notice);
+        render();
+      }
       if (view.storeChanged) await onStoreChanged(retailer);
+      // If the write already finished, read the current account and lines together.
+      if (stale && !pending[retailer]) await load(retailer);
       return view;
     } catch (error) {
       busy[retailer] = null;

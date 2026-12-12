@@ -23,19 +23,54 @@ export function additions(lines, items) {
   return { changes, extra: totalCents([...after.values()]) - totalCents(lines) };
 }
 
-// Taking the largest outright savings first reaches the target in the fewest
-// changes at the quoted prices. Exclude offers that trade quantity for cost.
-export function budgetPlan(entries, over) {
+// Mirror the trolley's exchange, including a replacement already in the
+// trolley. Keeping one line per product matters for quantity limits.
+export function swappedLines(lines, from, choice) {
+  const { product, quantity } = choice;
+  const after = [];
+  let wanted = quantity;
+  for (const line of lines) {
+    if (line.product.id === product.id) {
+      wanted += quantityIn({ ...product, perKg: line.product.perKg }, line.quantity, Boolean(product.perKg));
+    } else if (line.product.id === from.product.id) {
+      const left = Number((line.quantity - from.quantity).toFixed(3));
+      if (left > 0) after.push({ product: line.product, quantity: left });
+    } else after.push(line);
+  }
+  after.push({ product, quantity: Number(wanted.toFixed(3)) });
+  return after;
+}
+
+// Price successive swaps together. A shared deal can be earned or lost only
+// once, and two replacements can take the same product past a special's limit.
+export function planSwaps(ranked, lines, target = Infinity) {
+  let total = lines && totalCents(lines);
+  const plan = [];
+  for (const { entry, choice } of ranked) {
+    let savedCents = choice.savedCents;
+    if (lines) {
+      const after = swappedLines(lines, entry.found.from, choice);
+      const next = totalCents(after);
+      savedCents = total - next;
+      if (savedCents <= 0) continue;
+      lines = after;
+      total = next;
+    }
+    plan.push({ entry, choice: { ...choice, savedCents } });
+    target -= savedCents;
+    if (target <= 0) return plan;
+  }
+  return target === Infinity ? plan : [];
+}
+
+// Try the largest outright savings first, excluding offers that trade quantity for cost.
+export function budgetPlan(entries, over, lines) {
   if (!(over > 0)) return [];
   const ranked = entries.map((entry) => ({
     entry,
     choice: entry.found.options.filter((option) => option.kind === 'save').sort((a, b) => b.savedCents - a.savedCents)[0],
   })).filter(({ choice }) => choice?.savedCents > 0).sort((a, b) => b.choice.savedCents - a.choice.savedCents);
-  for (const [index, { choice }] of ranked.entries()) {
-    over -= choice.savedCents;
-    if (over <= 0) return ranked.slice(0, index + 1);
-  }
-  return [];
+  return planSwaps(ranked, lines, over);
 }
 
 // A compact receipt of confirmed prices. Only compare like quantities and units.

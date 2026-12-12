@@ -90,6 +90,7 @@ export async function createService(
   const catalogues = createCatalogueStore(dataDirectory);
   const downloads = new Map();
   const comparisonRefreshes = new Map();
+  const savedRefreshes = new Map();
   const listCache = createLruCache(LIST_CACHE_MAX, LIST_CACHE_TTL_MS);
   const detailCache = createLruCache(DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS);
   // `retailer` stays null until the shopper has picked where to shop.
@@ -181,14 +182,31 @@ export async function createService(
   const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf, cardOf: hasCard, notUsualOf: saved.notUsualIds });
 
   /** Today's prices for bundles and watched products. Old ones stay if the store is unreachable. */
-  async function refreshSaved(retailer) {
-    const ids = [...saved.ids(retailer)];
-    if (!ids.length) return null;
-    try {
-      await saved.update(retailer, new Map((await adapter(retailer).lookup(ids)).map((product) => [product.id, product])));
-      return null;
-    } catch (error) {
-      return `Could not check today’s prices: ${error.message}`;
+  function refreshSaved(retailer) {
+    const requested = saved.ids(retailer);
+    if (!requested.size) return null;
+    const ids = [...requested];
+    // Bundles and watches can open together. Share just the pending refresh,
+    // and never let an older answer overwrite a new store or selection.
+    const key = JSON.stringify([bookOf(retailer), ids]);
+    const active = savedRefreshes.get(retailer);
+    if (active?.key === key) return active.promise;
+    const request = { key };
+    savedRefreshes.set(retailer, request);
+    request.promise = refresh();
+    return request.promise;
+
+    async function refresh() {
+      try {
+        const products = await adapter(retailer).lookup(ids);
+        if (savedRefreshes.get(retailer) !== request) return 'Saved prices changed during the check. Try again.';
+        await saved.update(retailer, new Map(products.map((product) => [product.id, product])), requested);
+        return null;
+      } catch (error) {
+        return `Could not check today’s prices: ${error.message}`;
+      } finally {
+        if (savedRefreshes.get(retailer) === request) savedRefreshes.delete(retailer);
+      }
     }
   }
 
@@ -196,11 +214,18 @@ export async function createService(
   const bundleList = (retailer) => saved.bundles(retailer).map((bundle) => ({ ...bundle, totalCents: totalCents(bundle.items) }));
 
   const forgetRetailerCache = (retailer) => {
+    savedRefreshes.delete(retailer);
     listCache.clearPrefix(`${retailer}:`);
     detailCache.clearPrefix(`${retailer}:`);
   };
 
   const saveSettings = () => settingsFile.save(settings);
+
+  function detail(retailer, id) {
+    const store = adapter(retailer);
+    const key = `${retailer}:${settings.stores[retailer]}:${hasCard(retailer)}:${id}`;
+    return detailCache.get(key, () => store.detail(id));
+  }
 
   // A line from a New World account trolley may not say which shelf it is on.
   // All such are asked for in one request, shared by every swap being looked for.
@@ -214,6 +239,7 @@ export async function createService(
   }
 
   async function useStore(retailer, id) {
+    if (id !== settings.stores[retailer]) downloads.get(retailer)?.abort(new Error('Store changed during the download'));
     adapter(retailer).setStore(id);
     settings.stores[retailer] = id;
     forgetRetailerCache(retailer);
@@ -294,8 +320,8 @@ export async function createService(
       await useStore(retailer, id);
       // A deliberate choice in the app also moves the account trolley.
       if (trolley.status(retailer).signedIn && id) {
-        await accounts[retailer].setStore(id);
-        await trolley.refresh(retailer);
+        const view = await trolley.refresh(retailer, { preferredStore: retailer === 'newworld' ? id : null });
+        if (retailer === 'newworld' && view.account.signedIn && view.store?.id !== id) throw new Error(view.notice);
       }
       return settings;
     },
@@ -303,20 +329,10 @@ export async function createService(
     /** `followAccount` is for after a visit to the store's own pages, where the location may have been changed. */
     async refreshTrolley(retailer, { followAccount = false } = {}) {
       adapter(retailer);
-      let view = await trolley.refresh(retailer);
-      // The account may be set to another New World. A location picked here wins
-      // and the account is moved to it; otherwise follow the account, so the
-      // prices on screen match the trolley.
-      const accountStore = trolley.accountStore(retailer);
-      if (retailer === 'newworld' && accountStore && accountStore.id !== settings.stores[retailer]) {
-        if (settings.storePicked[retailer] && !followAccount) {
-          try {
-            await accounts[retailer].setStore(settings.stores[retailer]);
-            return { ...(await trolley.refresh(retailer)), notice: view.notice };
-          } catch (error) {
-            return { ...view, notice: view.notice ?? `Could not move your New World trolley to the store you picked: ${error.message}` };
-          }
-        }
+      const preferredStore = retailer === 'newworld' && settings.storePicked[retailer] && !followAccount ? settings.stores[retailer] : null;
+      let view = await trolley.refresh(retailer, { preferredStore });
+      const accountStore = view.store;
+      if (!preferredStore && retailer === 'newworld' && accountStore && accountStore.id !== settings.stores[retailer]) {
         if (followAccount) settings.storePicked[retailer] = true;
         await useStore(retailer, accountStore.id);
         view = { ...(await trolley.view(retailer)), notice: view.notice ?? `Now showing ${accountStore.name}, the store on your account.`, storeChanged: true };
@@ -450,7 +466,7 @@ export async function createService(
         try {
           const current = { ...product, ...product.shelf, subcategory: product.subcategory ?? shelf.get(product.id) ?? null };
           if (!current.unitPrice) return { status: 'fulfilled', value: null };
-          const options = findSwaps({ product: current, quantity }, await adapter(retailer).similar(current, { diet: dietOf(retailer) }));
+          const options = findSwaps({ product: current, quantity }, await adapter(retailer).similar(current, { diet: dietOf(retailer) }), { lines: all });
           const from = { product: current, quantity, costCents: totalCents([{ product: current, quantity }]), amount: amountOf(current, quantity) };
           return { status: 'fulfilled', value: options.length ? { from, options } : null };
         } catch (reason) {
@@ -534,7 +550,7 @@ export async function createService(
         wanted
           .filter((product) => !(product.id in book))
           .map(async (product) => {
-            book[product.id] = (await adapter(retailer).detail(product.id)).protein ?? null;
+            book[product.id] = (await detail(retailer, product.id)).protein ?? null;
           }),
       );
       if (results.length) {
@@ -600,11 +616,7 @@ export async function createService(
         return result;
       });
     },
-    detail(retailer, id) {
-      const store = adapter(retailer);
-      const key = `${retailer}:${settings.stores[retailer]}:${hasCard(retailer)}:${id}`;
-      return detailCache.get(key, () => store.detail(id));
-    },
+    detail,
     /** One destination per request so a slow store never holds up another on screen. */
     async compareProduct(product, store) {
       adapter(product.retailer);
@@ -717,13 +729,12 @@ export async function createService(
       try {
         const storeId = settings.stores[retailer];
         const stores = await adapter(retailer).stores();
+        controller.signal.throwIfAborted();
         const { products, warnings } = await adapter(retailer).catalogue({
           signal: controller.signal,
-          onProgress: (progress) => {
-            if (settings.stores[retailer] !== storeId) controller.abort(new Error('Store changed during the download'));
-            onProgress?.({ retailer, ...progress });
-          },
+          onProgress: (progress) => onProgress?.({ retailer, ...progress }),
         });
+        controller.signal.throwIfAborted();
         if (!products.length) throw new Error('The download returned no products');
         await catalogues.save(retailer, {
           retailer,
@@ -732,7 +743,7 @@ export async function createService(
           downloadedAt: new Date().toISOString(),
           warnings,
           products,
-        });
+        }, controller.signal);
         return { count: products.length, warnings };
       } finally {
         downloads.delete(retailer);

@@ -29,6 +29,8 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
   }
 
   const status = perShop(() => ({ signedIn: false, name: null }));
+  const subjects = perShop(() => null);
+  let nextSession = 0;
   const remote = perShop(() => null);
   const seen = perShop(() => new Map());
   const queues = {};
@@ -59,6 +61,22 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
   }
 
   const known = (retailer, id) => seen[retailer].get(id) ?? data.local[retailer][id]?.product ?? data.usuals[retailer][id]?.product;
+
+  // A first name cannot identify an account. Scope purchase history to one
+  // verified session, without sending store identifiers or tokens to the UI.
+  async function checkAccount(retailer, { refresh = false } = {}) {
+    const { subject, signedIn, name } = await accounts[retailer].status({ includeSubject: true });
+    const same = signedIn && subject && subject === subjects[retailer];
+    subjects[retailer] = signedIn ? subject : null;
+    if (!same) {
+      remote[retailer] = null;
+      seen[retailer].clear();
+    }
+    status[retailer] = signedIn ? { signedIn, name, session: same ? status[retailer].session : ++nextSession } : { signedIn, name };
+    // An edit failure can also reveal a changed or unidentifiable session.
+    // Recover its cart before handing the UI a replacement view.
+    if (signedIn && (refresh || !same)) remote[retailer] = await accounts[retailer].cart();
+  }
 
   /** Account trolleys only describe products briefly, so fill in the rest. */
   async function describe(retailer, cart) {
@@ -212,15 +230,22 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
     ids: (retailer) => new Set([data.local[retailer], data.usuals[retailer]].flatMap(Object.keys)),
 
     /** Asks the store who we are, and syncs the trolley if signed in. */
-    refresh: (retailer) =>
+    refresh: (retailer, { preferredStore } = {}) =>
       inTurn(retailer, async () => {
         const account = accounts[retailer];
-        status[retailer] = await account.status();
-        if (!status[retailer].signedIn) {
-          remote[retailer] = null;
-          return view(retailer);
+        await checkAccount(retailer, { refresh: true });
+        if (!status[retailer].signedIn) return view(retailer);
+        // Moving a trolley can drop unavailable lines. Confirm the destination
+        // before transferring anything or clearing a local quantity.
+        if (preferredStore && remote[retailer].store?.id !== preferredStore) {
+          try {
+            await account.setStore(preferredStore);
+            remote[retailer] = await account.cart();
+            if (remote[retailer].store?.id !== preferredStore) throw new Error('The store was not confirmed.');
+          } catch (error) {
+            return view(retailer, `Could not move your New World trolley to the store you picked: ${error.message}`);
+          }
         }
-        remote[retailer] = await account.cart();
         const notice = await moveIntoAccount(retailer);
         return view(retailer, notice);
       }),
@@ -251,7 +276,7 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
             }
           } catch (error) {
             // The session may have expired; find out so the UI can say so.
-            status[retailer] = await accounts[retailer].status().catch(() => status[retailer]);
+            await checkAccount(retailer).catch(() => {});
             throw error;
           }
         } else if (wanted) {
@@ -281,14 +306,19 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
         const { lines } = await view(retailer);
         let problem = '';
         if (status[retailer].signedIn && lines.length) {
+          const subject = subjects[retailer];
           await ensureStore(retailer);
           for (const { product } of lines) {
             try {
               remote[retailer] = await account.setQuantity(product, 0);
             } catch (error) {
               problem = error.message;
-              status[retailer] = await account.status().catch(() => status[retailer]);
-              if (!status[retailer].signedIn) break;
+              await checkAccount(retailer).catch(() => {});
+              // Stop if the old account disappeared. Neither the remaining
+              // removals nor an Undo for its lines belongs in another cart.
+              if (!remote[retailer] || (subject && subjects[retailer] !== subject)) {
+                return { ...(await view(retailer, `Could not finish clearing the trolley: ${problem}`)), removed: [] };
+              }
             }
           }
         }
@@ -305,16 +335,16 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
     added: (retailer) => Object.values(data.usuals[retailer]).sort((a, b) => b.count - a.count || b.last - a.last),
 
     /** Forgets what was read from the account, e.g. after signing out. */
-    async signedOut(retailer) {
+    signedOut: (retailer) => inTurn(retailer, () => {
+      subjects[retailer] = null;
       status[retailer] = { signedIn: false, name: null };
       remote[retailer] = null;
       seen[retailer].clear();
       return view(retailer);
-    },
+    }),
 
     exclusive: inTurn,
     status: (retailer) => status[retailer],
-    accountStore: (retailer) => remote[retailer]?.store ?? null,
     flush: () => saving,
   };
 }
