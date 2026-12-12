@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 134">
+  <title>Penny peeking over checkout</title>
+  <g fill="#112e25" stroke="#112e25" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="rotate(10 80 82)">
+      <path d="M20 154V64L55 26H105L140 64V154" fill="#ffbc42"/>
+      <path d="M28 79V67L57 35" stroke="#ffe595" fill="none" stroke-width="4"/>
+      <circle cx="80" cy="44" r="11" fill="#fff1bb" stroke-width="4"/>
+      <circle cx="80" cy="44" r="5" stroke="none"/>
+    </g>
+    <path d="M85 41C79 10 116-5 124 10Q133 24 88 46" fill="none" stroke-width="10"/>
+    <path d="M85 41C79 10 116-5 124 10Q133 24 88 46" fill="none" stroke="#13975b" stroke-width="4"/>
+    <path d="M45 66Q54 56 65 62M92 59Q102 53 112 61M43 88Q54 71 67 86Q53 80 43 88ZM47 82L40 77" fill="none" stroke-width="4"/>
+    <ellipse cx="99" cy="83" rx="15" ry="18" fill="#fff9e9" stroke-width="4"/>
+    <path d="M111 75L104 82L111 85C109 101 94 99 94 84C94 74 103 68 111 75Z" stroke="none"/>
+    <path d="M112 75L119 70M109 70L114 65" stroke-width="4"/>
+    <ellipse cx="75" cy="94" rx="7" ry="5" stroke="none"/>
+    <path d="M52 98Q70 111 99 105Q72 137 52 98Z" stroke-width="3"/>
+    <path d="M67 111Q75 107 85 114Q75 119 67 111" fill="#fd694e" stroke="none"/>
+    <path d="M36 94L33 99M43 95L40 100M114 104L111 109M121 104L118 109" stroke="#df542f" stroke-width="3"/>
+    <g id="glove" fill="#fff9e9">
+      <path d="M4 138C2 114 14 106 23 111Q32 103 41 112Q57 111 57 138Z"/>
+      <path d="M23 111Q17 116 18 126M41 112Q36 116 37 126" fill="none" stroke-width="4"/>
+    </g>
+    <use href="#glove" transform="translate(160) scale(-1 1)"/>
+  </g>
+</svg>

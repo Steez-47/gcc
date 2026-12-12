@@ -77,7 +77,7 @@ body { background: var(--canvas); font-family: Inter, Archivo, system-ui, 'Segoe
 #winbar button:hover { background: rgb(35 52 96 / 11%); }
 #winbar button.shut:hover { background: #e5484d; color: #fff; }
 .brand { padding-left: 6px; font-size: 19px; font-stretch: 100%; letter-spacing: -0.02em; }
-.brand img { width: 32px; height: 32px; }
+.brand img { width: 44px; height: 44px; padding: 0; background: none; }
 
 #back, #storeTabs, #searchForm, #rewardsSlot button, #account > button { background: rgb(255 255 255 / 62%); box-shadow: var(--chip); }
 #back:hover:not(:disabled), #rewardsSlot button:hover, #account > button:hover:not(:disabled) { background: rgb(255 255 255 / 95%); }
@@ -259,6 +259,7 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 .ln .step button:hover { background: rgb(30 30 70 / 10%); }
 .shopGroup header { color: var(--muted); }
 .bin { color: var(--muted); }
+.pennyGuide { background: none; }
 #cart .empty b { color: var(--ink); }
 #cart .empty, .stale { color: var(--muted); }
 #cart .warn { color: #a05a00; }
