@@ -288,3 +288,67 @@ test('Rewards are only spent when asked for and allowed', async () => {
   const boosted = await service.boostOffers(['good', 'bad']);
   assert.deepEqual([boosted.boosted, boosted.failed], [1, 1]);
 });
+
+test('sign-in compares loose items in the same unit before replacing an account quantity', async () => {
+  const account = fakeAccount();
+  const { make } = await freshTrolley(account);
+  const trolley = await make();
+  const apple = { ...item('apple', 100), each: { grams: 200, min: 0.2, step: 0.1, size: 'kg' } };
+  await trolley.set('woolworths', apple, 3);
+  account.lines.set('apple', { id: 'apple', perKg: true, quantity: 1, totalCents: 500, priceCents: 500, image: 'x' });
+  account.signedIn = true;
+  const view = await trolley.refresh('woolworths');
+  assert.equal(view.lines[0].quantity, 1);
+  assert.equal(view.lines[0].product.perKg, true);
+  assert.equal((await trolley.signedOut('woolworths')).lines.length, 0);
+});
+
+test('a partial account transfer keeps the full local target across a restart', async () => {
+  const account = fakeAccount();
+  const { make } = await freshTrolley(account);
+  const trolley = await make();
+  await trolley.set('woolworths', item('milk', 400), 3);
+  const add = account.setQuantity;
+  account.setQuantity = (product) => add(product, 1);
+  account.signedIn = true;
+  const partial = await trolley.refresh('woolworths');
+  assert.match(partial.notice, /full quantity not confirmed/);
+  assert.equal(partial.lines[0].quantity, 1);
+  const reopened = await make();
+  assert.equal((await reopened.view('woolworths')).lines[0].quantity, 3);
+  account.setQuantity = add;
+  assert.equal((await reopened.refresh('woolworths')).lines[0].quantity, 3);
+  assert.equal((await reopened.signedOut('woolworths')).lines.length, 0);
+});
+
+test('price lookups are shared and an older price cannot replace a forced refresh', async () => {
+  const { file } = await freshTrolley(fakeAccount());
+  const slow = Promise.withResolvers();
+  let calls = 0;
+  const adapter = { lookup: async () => ++calls === 1 ? slow.promise : [item('tea', 290)] };
+  const trolley = await createTrolley(file, { accounts: {}, adapters: { woolworths: adapter } });
+  await trolley.set('woolworths', item('tea', 400), 2);
+  const first = trolley.refreshPrices('woolworths');
+  const duplicate = trolley.refreshPrices('woolworths');
+  assert.equal(calls, 1);
+  const latest = await trolley.refreshPrices('woolworths', { force: true });
+  assert.equal(latest.subtotalCents, 580);
+  slow.resolve([item('tea', 500)]);
+  await Promise.all([first, duplicate]);
+  assert.equal((await trolley.refreshPrices('woolworths')).subtotalCents, 580);
+  assert.equal(calls, 2);
+});
+
+test('a confirmed account removal cancels a pending transfer for that item', async () => {
+  const account = fakeAccount();
+  const { make } = await freshTrolley(account);
+  const trolley = await make();
+  const milk = item('milk', 400);
+  await trolley.set('woolworths', milk, 3);
+  const add = account.setQuantity;
+  account.setQuantity = (product, quantity) => add(product, Math.min(quantity, 1));
+  account.signedIn = true;
+  await trolley.refresh('woolworths');
+  await trolley.set('woolworths', milk, 0);
+  assert.deepEqual((await trolley.refresh('woolworths')).lines, []);
+});

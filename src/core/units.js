@@ -14,7 +14,7 @@ const UNIT_FACTORS = {
   sheets: ['sheet', 1],
 };
 
-const SIZE_RE = /(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*(mg|kg|ml|g|l|each|ea|pack|pk|sheets|sheet)\b/i;
+const SIZE_RE = /(?:(\d+)\s*[x×]\s*)?(\d+(?:\.\d+)?)\s*(mg|kg|ml|g|l|each|ea|pack|pk|sheets|sheet)\b/i;
 
 /** "6 x 330ml" -> { total: 1980, unit: 'ml', count: 6 }. Returns null if unknown. */
 export function parseSize(text) {

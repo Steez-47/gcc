@@ -58,6 +58,13 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     if (trolley.quantity(product) < quantity) trolley.set(product, quantity);
   };
 
+  // A successful store request can still leave a line short. Check the final
+  // trolley after all edits have settled, including any stock limits.
+  async function applyChanges(changes) {
+    const results = await Promise.allSettled(changes.map(async ({ product, quantity }) => trolley.set(product, quantity)));
+    return changes.filter(({ product, quantity }, i) => !results[i].value || trolley.quantity(product) < quantity);
+  }
+
   const swaps = createSwaps({ open, trolley, openDetail, state });
   const compare = createCompare({ open, trolley, openDetail, storeNote, state, shopAt, close: () => dialog.close() });
 
@@ -112,15 +119,16 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     input.focus();
   }
 
-  function review(panel, { title, rows }) {
+  function review(panel, { title, rows, remaining = [] }) {
     const add = el('button', { class: 'solid wide' });
     const chosen = () => entries.filter((entry) => entry.tick.checked).map((entry) => ({ product: entry.option().product, quantity: entry.quantity }));
     const plan = () => additions(trolley.lines(panel.retailer), chosen());
     const update = () => {
       const { changes, extra } = plan();
-      add.disabled = !changes.length;
+      add.disabled = !changes.length && !remaining.length;
       add.textContent = changes.length
         ? `Add ${changes.length} ${changes.length === 1 ? 'item' : 'items'} · about ${dollars(Math.abs(extra))} ${extra < 0 ? 'less' : 'extra'}`
+        : remaining.length ? 'Save remaining items for the next search'
         : chosen().length ? 'Already in your trolley' : 'Nothing ticked';
     };
 
@@ -167,15 +175,17 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
 
     add.addEventListener('click', async () => {
       const { changes } = plan();
-      const left = rows.filter((row) => !row.options.length).map((row) => row.text);
+      // Put unsearched lines first so misses cannot block the next batch.
+      const left = [...remaining, ...rows.filter((row) => !row.options.length).map((row) => row.text)];
       for (const field of panel.body.querySelectorAll('button, input, select, textarea')) field.disabled = true;
-      const results = await Promise.all(changes.map(({ product, quantity }) => trolley.set(product, quantity)));
-      const failed = changes.filter(({ product, quantity }, i) => !results[i] || trolley.quantity(product) < quantity);
+      const failed = await applyChanges(changes);
       for (const { product, quantity } of failed) left.push(product.perKg ? `${quantity}kg ${product.name}` : `${quantity} x ${product.name}`);
       saveDraft(panel.retailer, left.join('\n'), true);
       if (panel.current()) dialog.close();
       const count = changes.length - failed.length;
-      toast(`Added ${count} ${count === 1 ? 'item' : 'items'}.${left.length ? ` Kept ${left.length} on your shopping list.` : ''}`);
+      const added = changes.length ? `Added ${count} ${count === 1 ? 'item' : 'items'}.` : '';
+      const kept = left.length ? `Kept ${left.length} on your shopping list.` : '';
+      toast([added, kept].filter(Boolean).join(' '));
     });
 
     const hasUsual = rows.some((row) => row.options.some((option) => option.usual));
@@ -183,6 +193,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
       'div',
       {},
       el('h3', {}, title ?? 'Check these are right'),
+      remaining.length > 0 && note(`Showing the first ${rows.length} items. The next ${remaining.length} will stay on your list for the next search.`),
       title ? note('One pack of each to start with. Check the amounts against the recipe.') : hasUsual && note('★ marks things you have bought before.'),
       el('ul', { class: 'picks' }, entries.map((entry) => entry.node)),
       add,
@@ -217,6 +228,25 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     );
 
     function row(bundle) {
+      const add = el('button', { class: 'solid' }, 'Add to trolley');
+      add.addEventListener('click', async () => {
+        const needed = bundle.items.filter(({ product, quantity }) => trolley.quantity(product) < quantity);
+        const available = needed.filter(({ product }) => product.inStock !== false);
+        const soldOut = needed.filter(({ product }) => product.inStock === false);
+        add.disabled = true;
+        add.textContent = 'Adding…';
+        try {
+          const failed = await applyChanges(available);
+          const names = (items) => items.map(({ product }) => product.name).join(', ');
+          const problems = [];
+          if (soldOut.length) problems.push(`Out of stock: ${names(soldOut)}.`);
+          if (failed.length) problems.push(`Could not confirm the full quantity: ${names(failed)}.`);
+          toast(problems.length ? problems.join(' ') : `${bundle.name} is in your trolley.`);
+        } finally {
+          add.disabled = false;
+          add.textContent = 'Add to trolley';
+        }
+      });
       let sure = false;
       const remove = el('button', {
         class: 'plain',
@@ -232,26 +262,9 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
       return el(
         'li',
         {},
-        el('div', {}, el('b', {}, bundle.name), el('small', {}, `${bundle.items.length} ${bundle.items.length === 1 ? 'item' : 'items'} · ${dollars(bundle.totalCents)} today`)),
+        el('div', {}, el('b', {}, bundle.name), el('small', {}, `${bundle.items.length} ${bundle.items.length === 1 ? 'item' : 'items'} · about ${dollars(bundle.totalCents)}`)),
         el('div', { class: 'faces' }, bundle.items.slice(0, 8).map(({ product, quantity }) => el('button', { class: 'face', title: `${product.name} (${amount(product, quantity)})`, 'aria-label': product.name, onclick: () => openDetail(product) }, picture(product.image, '', 38)))),
-        el(
-          'div',
-          { class: 'row' },
-          el(
-            'button',
-            {
-              class: 'solid',
-              onclick: () => {
-                const items = bundle.items.filter(({ product }) => product.inStock !== false);
-                for (const { product, quantity } of items) addAtLeast(product, quantity);
-                const missed = bundle.items.length - items.length;
-                toast(`${bundle.name} is in your trolley${missed ? `, except ${missed} out of stock` : ''}.`);
-              },
-            },
-            'Add to trolley',
-          ),
-          remove,
-        ),
+        el('div', { class: 'row' }, add, remove),
       );
     }
 

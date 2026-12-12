@@ -10,7 +10,7 @@ import { rankDeals } from '../src/core/recommend.js';
 import { checkAddress, fetchRecipe, ingredientItem, readRecipe } from '../src/core/recipe.js';
 import { createSaved, freshen } from '../src/core/saved.js';
 import { createService } from '../src/core/service.js';
-import { parseList, quantityFor, rankChoices } from '../src/core/shoppinglist.js';
+import { LIST_LIMIT, parseList, quantityFor, rankChoices } from '../src/core/shoppinglist.js';
 import { findSwaps } from '../src/core/swaps.js';
 import { standardUnitPrice } from '../src/core/units.js';
 
@@ -131,6 +131,39 @@ test('a typed list becomes searches with quantities', () => {
   assert.equal(salt[0].product.id, 'salt');
   const tomatoes = { quantity: 1, recipe: true, size: { unit: 'g', total: 800 } };
   assert.equal(quantityFor(tomatoes, item('can', 200, { size: '400g' })), 2);
+});
+
+test('list numbering leaves decimal weights intact and explicit counts multiply loose weights', () => {
+  const loose = item('mince', 1800, { perKg: true, qtyMin: 0.05, qtyStep: 0.05 });
+  const entries = parseList('1.5kg mince\n2. 0.25 kg ginger\n3) 2 × 400 g tomatoes\n2x2L milk\nsoda 6 × 330ml');
+  assert.deepEqual(entries.map(({ query, quantity, size }) => [query, quantity, size.total]), [
+    ['mince', 1, 1500], ['ginger', 1, 250], ['tomatoes', 2, 400], ['milk', 2, 2000], ['soda', 1, 1980],
+  ]);
+  assert.deepEqual(entries.slice(0, 3).map((entry) => quantityFor(entry, loose)), [1.5, 0.25, 0.8]);
+  assert.equal(entries[0].text, '1.5kg mince');
+  assert.equal(quantityFor(parseList('.5kg mince')[0], loose), 0.5);
+  const [soda] = parseList('6 x 330ml soda');
+  assert.equal(quantityFor(soda, item('can', 200, { size: '330ml' })), 6);
+  assert.equal(quantityFor(soda, item('six-pack', 900, { size: '6 × 330ml' })), 1);
+});
+
+test('list searches reuse results, rank sizes independently and return unsearched lines', async () => {
+  const queries = [];
+  const store = {
+    setStore() {},
+    async list({ query }) {
+      queries.push(query);
+      return { products: ['1L', '2L'].map((size) => item(size, 300, { name: 'Milk', size })) };
+    },
+  };
+  const service = await createService(await scratch('list'), { adapters: { woolworths: store, newworld: store } });
+  const list = ['milk 1L', '2 x milk 2L', ...Array(LIST_LIMIT - 2).fill('milk'), '1.5kg mince', 'tea'];
+  const { rows, remaining } = await service.matchList('newworld', list.join('\n'));
+  assert.deepEqual(queries, ['milk']);
+  assert.equal(rows.length, LIST_LIMIT);
+  assert.deepEqual(rows.slice(0, 2).map(({ options }) => [options[0].product.size, options[0].quantity]), [['1L', 1], ['2L', 2]]);
+  assert.deepEqual(remaining, ['1.5kg mince', 'tea']);
+  await service.flush();
 });
 
 test('a recipe page gives its ingredients, and only public pages are read', async () => {

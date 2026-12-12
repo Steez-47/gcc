@@ -2,10 +2,30 @@ import { priceChanges, receipt } from '../core/shop-plan.js';
 import { inUnit } from '../core/units.js';
 import { amount, call, dollars, el, toast } from './ui.js';
 
-function read(key) {
+const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
+const validQuantity = (value, perKg) => Number.isFinite(value) && value > 0 && (perKg || Number.isSafeInteger(value));
+
+function validItem(item) {
+  return nonempty(item?.id) && nonempty(item.name) &&
+    (item.perKg === undefined || typeof item.perKg === 'boolean') && validQuantity(item.quantity, item.perKg);
+}
+
+function validReceiptLine(line) {
+  return Array.isArray(line) && line.length === 4 && nonempty(line[0]) && typeof line[1] === 'boolean' &&
+    validQuantity(line[2], line[1]) && Number.isSafeInteger(line[3]) && line[3] > 0;
+}
+
+function read(key, valid) {
+  let raw;
   try {
-    const data = JSON.parse(localStorage.getItem(key));
-    if (Array.isArray(data)) return data;
+    raw = localStorage.getItem(key);
+  } catch {
+    // Retry later. Treating a temporary read failure as empty could overwrite good data.
+    return null;
+  }
+  try {
+    const data = JSON.parse(raw);
+    if (Array.isArray(data)) return data.filter(valid);
   } catch {
     // A missing or unreadable record should never keep the trolley from opening.
   }
@@ -20,7 +40,11 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
   const pending = new Set();
   const key = (retailer) => `later:${retailer}`;
   function items(retailer) {
-    if (!saved.has(retailer)) saved.set(retailer, read(key(retailer)));
+    if (!saved.has(retailer)) {
+      const list = read(key(retailer), validItem);
+      if (!list) return null;
+      saved.set(retailer, list);
+    }
     return saved.get(retailer);
   }
 
@@ -32,20 +56,29 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
       return false;
     }
     saved.set(retailer, list);
+    delete later.dataset.key; // Buttons capture entry references even when the values are identical.
     return true;
   }
 
   async function save(product, quantity) {
     const { retailer, id, name, perKg } = product;
     const token = `${retailer}:${id}`;
-    if (!quantity || pending.has(token)) return;
-    const others = items(retailer).filter((item) => item.id !== id);
     const entry = { id, name, perKg, quantity };
+    if (!validItem(entry) || pending.has(token)) return;
+    const list = items(retailer);
+    if (!list) return toast('Could not read your saved items. Please try again.');
+    const others = list.filter((item) => item.id !== id);
     // Persist first. A failed disk write must never remove a trolley item.
     if (!write(retailer, [entry, ...others])) return;
     pending.add(token);
-    const ok = await setQuantity(product, 0);
-    pending.delete(token);
+    let ok;
+    try {
+      ok = await setQuantity(product, 0);
+    } catch {
+      ok = false;
+    } finally {
+      pending.delete(token);
+    }
     if (ok && !quantityOf(product)) toast('Saved for later', { label: 'Undo', run: () => items(retailer).includes(entry) && restore(retailer, entry) });
     else toast(`Saved ${name}, but could not confirm removal from the trolley.`);
     renderPanel();
@@ -80,7 +113,7 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
   }
 
   function drawLater(retailer) {
-    const list = items(retailer);
+    const list = items(retailer) ?? [];
     const signature = JSON.stringify([retailer, list, [...pending]]);
     if (later.dataset.key === signature) return;
     later.dataset.key = signature;
@@ -100,7 +133,14 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
   function record(view, edited = false) {
     const { retailer, lines, account, store } = view;
     const id = ['receipt', retailer, store?.id || state.settings?.stores?.[retailer], state.settings?.cards?.[retailer] !== false, Boolean(account.signedIn)].join(':');
-    if (!previous.has(id)) previous.set(id, read(id));
+    if (!previous.has(id)) {
+      const history = read(id, validReceiptLine);
+      if (!history) {
+        notices.delete(retailer);
+        return;
+      }
+      previous.set(id, history);
+    }
     const before = previous.get(id);
     // A manual edit can break a mix-and-match deal on another line. Only
     // announce new changes on a store refresh, never on a quantity edit.

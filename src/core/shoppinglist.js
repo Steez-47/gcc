@@ -1,28 +1,30 @@
 // Turns a typed or pasted list into things to look for, and picks the likeliest
 // product for each. The shopper always confirms before anything is added.
 
-import { parseSize } from './units.js';
+import { nearestQuantity, parseSize } from './units.js';
 
 export const LIST_LIMIT = 40;
 
 // "6 eggs" means a carton of six, not six cartons.
 const COUNTED_IN_PACKS = /\b(eggs?|rolls?|buns?|sausages?|nappies|tea ?bags?|wraps|bagels|muffins|crumpets|capsules|pods)\b/i;
-const SIZE = /\b(\d+\s*x\s*)?\d+(\.\d+)?\s*(mg|kg|ml|g|l|pk|pack)\b/i;
+const SIZE = /\b(\d+\s*[x×]\s*)?\d+(\.\d+)?\s*(mg|kg|ml|g|l|pk|pack)\b/i;
 const CLAIMS = /\b(no added|reduced|low|less)\s+\w+|\b\w+\s+reduced\b/gi;
 const DEAR_PER_KG = 3000; // cents
 
 export function parseLine(line) {
-  let text = line.replace(/^\s*([-*•▪◦–]|\[[ xX]?\]|\d+[.)])\s*/, '').replace(/^\[[ xX]?\]\s*/, '').trim();
+  let text = line.replace(/^\s*([-*•▪◦–]|\[[ xX]?\]|\d+(?:\)|\.(?!\d)))\s*/, '').replace(/^\[[ xX]?\]\s*/, '').trim();
   if (!text || text.endsWith(':')) return null;
   const original = text;
+  // A leading decimal point is common in weights copied from a recipe.
+  text = text.replace(/(?<!\S)\.(?=\d)/g, '0.');
   let quantity = 1;
   let pack = null;
-  const times = /^(\d{1,2})\s*[x×]\s+(?!\d)/i.exec(text) ?? /\s+[x×]\s*(\d{1,2})$/i.exec(text) ?? /\s*\((\d{1,2})\)$/.exec(text);
+  const times = /^(\d{1,2})\s*[x×](?:\s+|(?=\d))/i.exec(text) ?? /\s+[x×]\s*(\d{1,2})$/i.exec(text) ?? /\s*\((\d{1,2})\)$/.exec(text);
   const bare = /^(\d{1,2})\s+(?=[a-z])/i.exec(text);
   if (times) {
     quantity = Number(times[1]);
     text = (text.slice(0, times.index) + text.slice(times.index + times[0].length)).trim();
-  } else if (bare && !SIZE.test(bare.input.slice(0, bare[0].length + 4))) {
+  } else if (bare && SIZE.exec(text)?.index !== 0) {
     const rest = text.slice(bare[0].length);
     if (Number(bare[1]) <= 6 && !COUNTED_IN_PACKS.test(rest)) {
       quantity = Number(bare[1]);
@@ -34,7 +36,7 @@ export function parseLine(line) {
     }
   }
   const found = SIZE.exec(text);
-  const size = found ? parseSize(found[0].replace(/\s+(?=[a-z])/i, '')) : pack;
+  const size = found ? parseSize(found[0]) : pack;
   const query = (found ? text.slice(0, found.index) + text.slice(found.index + found[0].length) : text)
     .replace(/[^\p{L}\p{N}&'’ +-]/gu, ' ')
     .replace(/^\s*(of|a|an)\s+/i, '')
@@ -43,7 +45,7 @@ export function parseLine(line) {
   return query ? { text: original, query, quantity: Math.max(1, quantity), size } : null;
 }
 
-export const parseList = (text) => String(text ?? '').split(/\r?\n|;|,(?!\d)/).map(parseLine).filter(Boolean).slice(0, LIST_LIMIT);
+export const parseList = (text) => String(text ?? '').split(/\r?\n|;|,(?!\d)/).map(parseLine).filter(Boolean);
 
 const stem = (word) => word.toLowerCase().replace(/(ies)$/, 'y').replace(/(oes)$/, 'o').replace(/s$/, '');
 const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
@@ -84,14 +86,17 @@ export function rankChoices(entry, results, usualIds = new Set(), { count = 6, a
 /** How much of a product to add for a list entry. Loose food is sold by weight. */
 export function quantityFor(entry, product) {
   if (!product.perKg) {
+    const pack = entry.size && parseSize(product.size);
+    if (!pack || pack.unit !== entry.size.unit) return entry.quantity;
     // "800g crushed tomatoes" is two 400g cans.
-    const pack = entry.recipe && entry.size ? parseSize(product.size) : null;
-    return pack?.unit === entry.size?.unit && pack ? Math.max(1, Math.ceil(entry.size.total / pack.total - 0.1)) : entry.quantity;
+    if (entry.recipe) return Math.max(1, Math.ceil(entry.size.total / pack.total - 0.1));
+    // "6 x 330ml" can be supplied by one matching six-pack.
+    if (pack.count === entry.quantity && pack.total === entry.size.total * entry.quantity) return 1;
+    return entry.quantity;
   }
   // With no weight given, half a kilo; "3 bananas" is three of the smallest
   // amount. A recipe, or something dear like garlic, starts at the smallest.
   const usual = entry.recipe || product.priceCents > DEAR_PER_KG ? product.qtyMin : 0.5;
-  const kg = entry.size?.unit === 'g' ? entry.size.total / 1000 : entry.quantity > 1 ? entry.quantity * product.qtyMin : usual;
-  const steps = Math.round((Math.max(kg, product.qtyMin) - product.qtyMin) / product.qtyStep);
-  return Number((product.qtyMin + steps * product.qtyStep).toFixed(3));
+  const kg = entry.size?.unit === 'g' ? entry.quantity * entry.size.total / 1000 : entry.quantity > 1 ? entry.quantity * product.qtyMin : usual;
+  return nearestQuantity(product, kg);
 }
