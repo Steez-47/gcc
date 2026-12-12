@@ -385,7 +385,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 #cart .empty b { color: #fff; font-size: 16px; font-weight: 650; }
 /* Penny points to the add symbol in place of the logo's sparkle. */
 .pennyGuide { position: relative; width: clamp(86px, 15vh, 144px); margin-bottom: 6px; background: radial-gradient(closest-side, #fff9e9 98%, transparent); }
-.pennyGuide img { width: 100%; clip-path: polygon(0 0, 100% 0, 100% 69%, 86% 69%, 86% 73%, 76% 73%, 76% 100%, 0 100%); }
+.pennyGuide img { width: 100%; clip-path: polygon(0 0, 100% 0, 100% 69%, 86% 69%, 86% 73%, 76% 73%, 76% 81%, 82% 87%, 100% 87%, 100% 100%, 0 100%); }
 .pennyGuide::after {
   content: ''; position: absolute; left: 84%; top: 84%; translate: -50% -50%;
   width: 16%; aspect-ratio: 1; border-radius: 50%;
