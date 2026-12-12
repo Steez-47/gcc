@@ -71,14 +71,6 @@
   <path d="M232 286L333 100Q343 82 359 91L476 271" stroke-width="25"/>
   <path d="M232 286L333 100Q343 82 359 91L476 271" stroke="#fff8df" stroke-width="16"/>
   <circle cx="232" cy="286" r="15" fill="#143f2f"/><circle cx="232" cy="286" r="6" fill="#fff8df" stroke="none"/>
-  <!-- Price tag -->
-  <path d="M482 264Q540 208 548 305" stroke-width="3"/>
-  <g transform="translate(533 346) rotate(-21)">
-   <path fill="#ffda4d" d="M-20-65H20L53-29V56Q53 65 44 65H-44Q-53 65-53 56V-29Z"/>
-   <circle cy="-45" r="7" fill="#fff9ec"/>
-   <path d="M-21 39L21-10" stroke-width="9"/>
-   <circle cx="-18" cy="0" r="10" stroke-width="7"/><circle cx="18" cy="30" r="10" stroke-width="7"/>
-  </g>
   <use href="#apple" transform="translate(114 432) rotate(12) scale(1.18)"/>
   <path fill="#79b844" d="M149 483Q171 444 212 473Q184 506 149 483Z"/><path d="M150 483L183 477" stroke-width="3"/>
  </g>

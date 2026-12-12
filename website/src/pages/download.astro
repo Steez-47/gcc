@@ -8,8 +8,11 @@ const platforms = [
 ];
 ---
 <Base title="Download" description="Download GCC for Windows or Linux from the latest GitHub release.">
-  <h1>Download GCC</h1>
-  <p class="lead">Free and open source. <a id="version" href={RELEASES_PAGE}>Latest release on GitHub</a></p>
+  <div class="penny-intro">
+    <h1>Download GCC</h1>
+    <p class="lead">Free and open source. <a id="version" href={RELEASES_PAGE}>Latest release on GitHub</a></p>
+    <img src="/penny-wave.svg" width="184" height="184" alt=""/>
+  </div>
   <p id="unsupported" class="notice" hidden>GCC runs on Windows and Linux computers. You can still download a file here to transfer it to another device.</p>
   <div class="platforms">
     {platforms.map(platform => (

@@ -1,6 +1,8 @@
 ---
+import penny from "../../../assets/icon.svg?url";
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import peek from '../../../assets/penny-peek.svg?url';
 const views = [
   {name:'home', icon:'basket', label:'Shop', alt:'GCC home showing weekly price drops and a four-item trolley', text:'Choose your local Woolworths or New World, browse specials and fill your trolley.'},
   {name:'swaps', icon:'swap', label:'Cheaper swaps', alt:'GCC comparing trolley items with lower-priced alternatives', text:'Compare similar items by unit price and decide which swaps are worth making.'},
@@ -19,7 +21,10 @@ const views = [
       </div>
       <p class="meta">Windows &amp; Linux <span>·</span> Free &amp; open source</p>
     </div>
-    <img class="art" src="/basket.svg" width="620" height="530" alt="" fetchpriority="high"/>
+    <div class="art">
+      <img src="/basket.svg" width="620" height="530" alt="" fetchpriority="high"/>
+      <img class="penny" src={penny} width="512" height="512" alt="Penny Price, the GCC mascot"/>
+    </div>
   </section>
   <section id="tour">
     <div class="wrap">
@@ -44,7 +49,7 @@ const views = [
   <section class="wrap end">
     <h2>Ready for your next shop?</h2>
     <p>Browse without a store account. When you’re ready to pay, check your trolley and final prices on the supermarket’s own checkout page.</p>
-    <a class="button" href="/download/"><Icon name="download"/>Get GCC for free</a>
+    <a class="button" href="/download/"><img class="peek" src={peek} width="80" height="67" alt="" loading="lazy"/><Icon name="download"/>Get GCC for free</a>
   </section>
 </Base>
 <script>

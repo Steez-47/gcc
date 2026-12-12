@@ -204,8 +204,16 @@ h3 {
   padding: clamp(62px, 6vw, 92px) 0 clamp(74px, 7vw, 108px);
 }
 .art {
+  position: relative;
   width: 104%;
   max-width: none;
+}
+.art .penny {
+  position: absolute;
+  right: 0;
+  bottom: 4%;
+  width: 44%;
+  transform: scaleX(-1);
 }
 .eyebrow {
   text-transform: uppercase;
@@ -334,6 +342,17 @@ dialog button {
   max-width: 600px;
   margin: 20px auto 30px;
 }
+.end .button {
+  position: relative;
+  margin-top: 66px;
+}
+.end .peek {
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
 .end .button,
 .article .button {
   display: inline-flex;
@@ -386,6 +405,38 @@ body:has(dialog[open]) {
 .article h1 {
   font-size: clamp(46px, 6vw, 76px);
   margin-bottom: 30px;
+}
+.penny-intro {
+  display: grid;
+  grid-template-columns: 1fr 23%;
+  align-items: center;
+  gap: 18px 4%;
+  margin-bottom: 24px;
+}
+.penny-intro img {
+  grid-area: 1 / 2 / 3;
+  transform: scaleX(-1);
+}
+.penny-intro h1 {
+  align-self: end;
+  font-size: clamp(38px, 6vw, 68px);
+  margin: 0;
+}
+.penny-intro p {
+  align-self: start;
+  margin: 0;
+}
+@media (max-width: 680px) {
+  .penny-intro img {
+    grid-row: 1;
+  }
+  .penny-intro h1 {
+    align-self: center;
+    font-size: clamp(30px, 8vw, 46px);
+  }
+  .penny-intro p {
+    grid-column: 1 / -1;
+  }
 }
 .article h2 {
   font-size: clamp(28px, 3.3vw, 38px);
