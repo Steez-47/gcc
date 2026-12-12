@@ -248,28 +248,35 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .sorts button.on { background: var(--ink); color: #fff; }
 .sorts button:focus-visible, .tabs button:focus-visible, .units button:focus-visible { outline-offset: 0; }
 
-/* Every row is the same height, so one soft shelf is drawn behind them all. */
+/* Every row is the same height, so one soft shelf is drawn behind them all.
+   Rows are grouped into fixed-row chunks so off-screen layout and paint are
+   skipped per chunk instead of tracking hundreds of individual grid items. */
 #shelves {
   --min-cell: 184px;
   --gap: 14px;
-  display: grid;
-  grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
-  grid-auto-rows: 338px;
-  gap: 30px var(--gap);
-  background: repeating-linear-gradient(to bottom, transparent 0 184px, #1d1d23 184px 187px, rgb(16 16 20 / 9%) 187px, transparent 202px 368px);
+  --row: 338px;
+  --space: 30px;
+  display: block;
 }
 #shelves:empty { display: none; }
-#shelves { overflow: hidden; } /* trims the divider after the last product in a row */
+.shelfChunk {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
+  grid-auto-rows: var(--row);
+  gap: var(--space) var(--gap);
+  overflow: hidden; /* trims the divider after the last product in a row */
+  background: repeating-linear-gradient(to bottom, transparent 0 184px, #1d1d23 184px 187px, rgb(16 16 20 / 9%) 187px, transparent 202px 368px);
+  content-visibility: auto;
+  contain-intrinsic-height: calc(var(--chunk-rows, 2) * var(--row) + (var(--chunk-rows, 2) - 1) * var(--space));
+}
+.shelfChunk + .shelfChunk { margin-top: var(--space); }
 .item {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   min-width: 0;
-  /* Long lists are mostly off screen. The browser skips laying out and painting what is
-     far away, and every row is the same height, so nothing shifts when it comes near. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 338px;
+  contain: layout style paint;
   /* The divider sits in the item's own box (painting is clipped to it), half a gap over;
      the grid trims the one past the last column. */
   margin-right: calc(var(--gap) / -2);

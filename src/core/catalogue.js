@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const CSV_COLUMNS = ['retailer', 'id', 'barcode', 'name', 'brand', 'size', 'category', 'price', 'was', 'member_only', 'promo', 'unit_price', 'unit', 'url'];
 
-export function toCsv(products) {
+function csvRows(products) {
   const cell = (value) => {
     let text = value == null ? '' : String(value);
     if (/^[=+\-@]/.test(text)) text = `'${text}`; // stop spreadsheets treating shop text as a formula
@@ -17,7 +17,33 @@ export function toCsv(products) {
       .map(cell)
       .join(','),
   );
-  return `${[CSV_COLUMNS.join(','), ...rows].join('\n')}\n`;
+  return rows.join('\n');
+}
+
+// writeFile consumes the iterable with backpressure, keeping only a batch of
+// formatted rows in memory. Preserve the indentation of a single JSON array.
+export function* exportChunks(products, format) {
+  const batch = 512;
+  if (format === 'json') {
+    if (!products.length) {
+      yield '[]';
+      return;
+    }
+    for (let i = 0; i < products.length; i += batch) {
+      const chunk = JSON.stringify(products.slice(i, i + batch), null, 2);
+      yield (i ? ',\n' : '[\n') + chunk.slice(2, -2);
+    }
+    yield '\n]';
+  } else {
+    yield CSV_COLUMNS.join(',') + '\n';
+    for (let i = 0; i < products.length; i += batch) {
+      yield csvRows(products.slice(i, i + batch)) + '\n';
+    }
+  }
+}
+
+export function toCsv(products) {
+  return [...exportChunks(products, 'csv')].join('');
 }
 
 /**

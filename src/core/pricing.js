@@ -43,28 +43,33 @@ const groupKey = (product) => {
   return deal.mix ? `deal:${deal.id}` : `product:${product.id}`;
 };
 
+function priceLine(line) {
+  const { priceCents, wasCents } = shelf(line.product);
+  const price = priceCents ?? 0;
+  const special = wasCents > price && price > 0;
+  // Past the limit on a special, the rest pay the old price.
+  const cheap = special && line.product.limit > 0 ? Math.min(line.quantity, line.product.limit) : line.quantity;
+  return {
+    ...line,
+    totalCents: Math.round(price * cheap + (wasCents ?? price) * (line.quantity - cheap)),
+    savedCents: special ? Math.round((wasCents - price) * cheap) : 0,
+  };
+}
+
 /**
  * Prices `[{ product, quantity }]`, returning each with `totalCents` and
  * `savedCents`, in the same order.
  */
 export function priceLines(lines) {
-  const priced = lines.map((line) => {
-    const { priceCents, wasCents } = shelf(line.product);
-    const price = priceCents ?? 0;
-    const special = wasCents > price && price > 0;
-    // Past the limit on a special, the rest pay the old price.
-    const cheap = special && line.product.limit > 0 ? Math.min(line.quantity, line.product.limit) : line.quantity;
-    return {
-      ...line,
-      totalCents: Math.round(price * cheap + (wasCents ?? price) * (line.quantity - cheap)),
-      savedCents: special ? Math.round((wasCents - price) * cheap) : 0,
-    };
-  });
+  const priced = lines.map(priceLine);
 
   const groups = new Map();
   for (const line of priced) {
     const key = groupKey(line.product);
-    if (key) groups.set(key, [...(groups.get(key) ?? []), line]);
+    if (!key) continue;
+    const group = groups.get(key);
+    if (group) group.push(line);
+    else groups.set(key, [line]);
   }
   for (const members of groups.values()) {
     const deal = members[0].product.multibuy;
@@ -72,7 +77,7 @@ export function priceLines(lines) {
     let left = Math.floor(Math.min(units, deal.limit || Infinity) / deal.qty) * deal.qty;
     if (!left) continue;
     // The dearest items are counted into the deal first.
-    const taken = [...members]
+    const taken = members
       .sort((a, b) => shelf(b.product).priceCents - shelf(a.product).priceCents)
       .map((line) => {
         const count = Math.min(left, Math.floor(line.quantity));
@@ -94,7 +99,11 @@ export function priceLines(lines) {
   return priced;
 }
 
-export const totalCents = (lines) => priceLines(lines).reduce((sum, line) => sum + line.totalCents, 0);
+export function totalCents(lines) {
+  // Swap and comparison searches price one candidate at a time.
+  if (lines.length === 1 && !multibuyOf(lines[0].product)) return priceLine(lines[0]).totalCents;
+  return priceLines(lines).reduce((sum, line) => sum + line.totalCents, 0);
+}
 
 /**
  * Multibuys that are part-way there. Each says how many more of `productId`

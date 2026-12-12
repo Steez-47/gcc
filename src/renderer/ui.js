@@ -211,6 +211,14 @@ export const amount = (product, quantity) => (product.perKg ? `${Number(quantity
 /** The photo `src`, as small as can be while still sharp when shown `shownAt` CSS pixels wide. */
 export const photoAt = (src, shownAt) => photoFor(src, shownAt, window.devicePixelRatio);
 
+function onPictureLoad(event) {
+  event.currentTarget.classList.remove('pending');
+}
+
+function onPictureError(event) {
+  event.currentTarget.classList.add('missing');
+}
+
 /**
  * A photo that loads when it nears the screen and decodes off the main thread.
  * Say how wide it is shown (`shownAt`) to fetch a smaller picture, which takes far
@@ -226,11 +234,11 @@ export function picture(src, alt = '', shownAt = 0) {
     image.className = 'missing';
     return image;
   }
-  image.className = 'pending';
-  image.addEventListener('load', () => image.classList.remove('pending'), { once: true });
-  image.addEventListener('error', () => image.classList.add('missing'), { once: true });
   image.src = shownAt ? photoAt(src, shownAt) : src;
-  if (image.complete && image.naturalWidth > 0) image.classList.remove('pending');
+  if (image.complete && image.naturalWidth > 0) return image;
+  image.className = 'pending';
+  image.addEventListener('load', onPictureLoad, { once: true });
+  image.addEventListener('error', onPictureError, { once: true });
   return image;
 }
 

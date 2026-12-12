@@ -107,3 +107,18 @@ test('a store that is down is reported, not shown as having nothing', async (t) 
   await service.setQuantity('newworld', butter, 1);
   await assert.rejects(service.compareTrolley('newworld'), /HTTP 503/);
 });
+
+test('barcode matches take priority, then quantity pricing, then original order', () => {
+  const mine = thing('newworld', 'a', 'Anchor Butter 500g', 900);
+  const offer = (id, price, kind, extra) => ({ product: thing('woolworths', id, mine.name, price, extra), kind });
+  const options = [
+    offer('cheap', 200, 'name'),
+    offer('single', 500, 'barcode'),
+    offer('pair', 600, 'barcode', { multibuy: { qty: 2, cents: 900 } }),
+    offer('tie', 450, 'barcode', { inStock: false }),
+    offer('name', 100, 'name'),
+  ];
+  assert.equal(pickMatch(mine, options).match.id, 'single');
+  options[3].product.inStock = true;
+  assert.equal(pickMatch(mine, options, 2).match.id, 'pair');
+});
