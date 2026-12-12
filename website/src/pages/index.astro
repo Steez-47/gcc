@@ -1,20 +1,58 @@
 ---
 import Base from '../layouts/Base.astro';
-import Shot from '../components/Shot.astro';
+import Icon from '../components/Icon.astro';
+const views = [
+  {name:'home', icon:'basket', label:'Shop', alt:'GCC home showing weekly price drops and a four-item trolley', text:'Choose your local Woolworths or New World, browse specials and fill your trolley.'},
+  {name:'swaps', icon:'swap', label:'Cheaper swaps', alt:'GCC comparing trolley items with lower-priced alternatives', text:'Compare similar items by unit price and decide which swaps are worth making.'},
+  {name:'product', icon:'chart', label:'Price history', alt:'Product details with price history and a price watch', text:'See how prices have changed since you installed GCC and set a watch for a price drop.'},
+];
 ---
-<Base description="Grocery Cart Compare (GCC) is a free, open-source desktop app for shopping at New Zealand Woolworths or New World, for Windows and Linux.">
-  <h1>Your grocery shop, on your desktop.</h1>
-  <p class="lead">Grocery Cart Compare (GCC) is a free, open-source app for shopping at New Zealand Woolworths or New World. Fill your trolley, find cheaper swaps and check out on the store's own page.</p>
-  <div class="actions">
-    <a class="button" href="/download/">Download for Windows or Linux</a>
-    <a class="button plain" href="/features/">See the features</a>
-  </div>
-  <Shot name="home" alt="GCC's home page, with the week's biggest price drops and a trolley of four items" caption="Home, with the trolley beside it." />
-  <div class="cards">
-    <div class="card"><h3>Both stores, one app</h3><p>Switch between Woolworths and New World, with your local store's prices, and see the same product at the other one.</p></div>
-    <div class="card"><h3>Pay less for the same</h3><p>Cheaper swaps compares what is in your trolley with the same kind of thing, per kilogram, litre or item.</p></div>
-    <div class="card"><h3>Shop faster</h3><p>Browse by aisle and shelf, paste a shopping list or recipe link, and save bundles you buy again and again.</p></div>
-    <div class="card"><h3>Your data stays yours</h3><p>GCC has no server and no analytics. Your trolley and settings are kept on your computer.</p></div>
-  </div>
-  <p class="notice"><strong>GCC is unofficial.</strong> It relies on services the stores' websites use, which can change or be blocked at any time. Check your trolley on the store's page before you pay.</p>
+<Base description="Compare prices at Woolworths and New World, find cheaper swaps and plan your grocery shop with GCC, a free desktop app for New Zealand.">
+  <section class="hero wrap">
+    <div>
+      <p class="eyebrow">Grocery Cart Compare</p>
+      <h1>Shop smarter.<br/><span>Spend less.<svg viewBox="0 0 410 26" preserveAspectRatio="none" aria-hidden="true"><path d="M5 17Q173-12 401 11Q408 13 404 17Q221 6 17 25Q0 26 5 17" fill="#ffbe44"/></svg></span></h1>
+      <p class="intro">Compare prices at Woolworths and New World, find cheaper swaps and plan your weekly shop in one free app for New Zealand.</p>
+      <div class="actions">
+        <a class="button" href="/download/"><Icon name="download"/>Download GCC</a>
+        <a class="button plain" href="#tour">See how it works<Icon name="down" size={18}/></a>
+      </div>
+      <p class="meta">Windows &amp; Linux <span>·</span> Free &amp; open source</p>
+    </div>
+    <img class="art" src="/basket.svg" width="620" height="530" alt="" fetchpriority="high"/>
+  </section>
+  <section id="tour">
+    <div class="wrap">
+      <div class="tour-head">
+        <h2>Inside GCC</h2>
+        <div class="selector" role="group" aria-label="Choose an app preview">
+          {views.map((v,i) => <button aria-pressed={i===0 ? 'true':'false'} data-view={v.name}><Icon name={v.icon} size={18}/>{v.label}</button>)}
+        </div>
+      </div>
+      <div aria-live="polite">
+        {views.map((v,i) => <div id={v.name} class="preview" hidden={i!==0}>
+          <p>{v.text}</p>
+          <a class="zoom" href={'/screenshots/'+v.name+'.webp'}>
+            <img src={'/screenshots/'+v.name+'.webp'} width="2880" height="1800" alt={v.alt} loading="lazy"/>
+            <span><Icon name="expand"/></span>
+          </a>
+        </div>)}
+      </div>
+      <div class="caption">Screenshots use sample products and prices. <a href="/features/">Explore all features <Icon name="arrow" size={17}/></a></div>
+    </div>
+  </section>
+  <section class="wrap end">
+    <h2>Ready for your next shop?</h2>
+    <p>Browse without a store account. When you’re ready to pay, check your trolley and final prices on the supermarket’s own checkout page.</p>
+    <a class="button" href="/download/"><Icon name="download"/>Get GCC for free</a>
+  </section>
 </Base>
+<script>
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-view]');
+  buttons.forEach(button => button.onclick = () => {
+    buttons.forEach(item => {
+      item.setAttribute('aria-pressed',String(item === button));
+      document.getElementById(item.dataset.view!)!.hidden = item !== button;
+    });
+  });
+</script>

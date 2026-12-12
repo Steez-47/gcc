@@ -343,7 +343,7 @@ export function showWelcome({ storeName, pickStore, start }) {
       el(
         'div',
         { class: 'hello' },
-        el('img', { src: 'logo.svg', alt: 'GCC' }),
+        el('img', { src: '../../assets/icon.svg', alt: 'GCC' }),
         el('h1', {}, 'Choose your two stores'),
         el('p', {}, 'GCC compares prices between them, so pick the ones you would shop at. You can change them later.'),
         stuck &&

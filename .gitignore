@@ -4,3 +4,5 @@ dist/
 # local design sketches; some embed the stores' product photos
 design/
 .astro/
+.vercel
+.env*

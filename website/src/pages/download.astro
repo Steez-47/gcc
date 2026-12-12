@@ -1,49 +1,61 @@
 ---
 import Base from '../layouts/Base.astro';
-import { FILES, RELEASES_PAGE } from '../lib/download.js';
+import Icon from '../components/Icon.astro';
+import { RELEASES_PAGE } from '../lib/download.js';
+const platforms = [
+  {name:'Windows', info:'Windows 10 or 11 · 64-bit', main:'windows-setup', label:'Installer (.exe)', other:'windows-portable', alternative:'Portable version (.exe)'},
+  {name:'Linux', info:'x86-64 · FUSE 2 for AppImage', main:'linux-appimage', label:'AppImage', other:'linux-tar', alternative:'Compressed archive (.tar.gz)'},
+];
 ---
 <Base title="Download" description="Download GCC for Windows or Linux from the latest GitHub release.">
   <h1>Download GCC</h1>
-  <p class="lead" id="version">Free, for 64-bit Windows 10/11 and Linux.</p>
-  <div class="actions"><a class="button" id="primary" href={RELEASES_PAGE}>Get the latest release</a></div>
-  <p id="unsupported" class="notice" hidden>GCC only runs on Windows and Linux computers. You can still get the files below to move to one.</p>
-  <h2>All downloads</h2>
-  <table>
-    <thead><tr><th>System</th><th>File</th></tr></thead>
-    <tbody>
-      {Object.entries(FILES).map(([key, file]) => (
-        <tr><td>{file.label}</td><td><a href={RELEASES_PAGE} data-file={key}>…{file.suffix}</a></td></tr>
-      ))}
-    </tbody>
-  </table>
-  <p><code>SHA256SUMS.txt</code> on <a href={RELEASES_PAGE}>the release page</a> lets you check a download.</p>
-  <p class="notice">The builds are <strong>not code-signed</strong>, so Windows SmartScreen warns the first time. Read the <a href="/install/">install guide</a>.</p>
+  <p class="lead">Free and open source. <a id="version" href={RELEASES_PAGE}>Latest release on GitHub</a></p>
+  <p id="unsupported" class="notice" hidden>GCC runs on Windows and Linux computers. You can still download a file here to transfer it to another device.</p>
+  <div class="platforms">
+    {platforms.map(platform => (
+      <section>
+        <h2>{platform.name}</h2>
+        <p>{platform.info}</p>
+        <a class="button" data-file={platform.main} href={RELEASES_PAGE}><Icon name="download"/>{platform.label}</a>
+        <a data-file={platform.other} href={RELEASES_PAGE}>{platform.alternative}</a>
+      </section>
+    ))}
+  </div>
+  <p id="fallback">Choose your file on the GitHub release page if direct downloads are unavailable.</p>
+  <p>The Windows installer and Linux AppImage update automatically. For setup instructions, see the <a href="/install/">install guide</a>.</p>
+  <p class="notice">The builds are <strong>not code-signed</strong>, so Windows SmartScreen may warn you. Check your file against <code>SHA256SUMS.txt</code> on the <a href={RELEASES_PAGE}>release page</a>.</p>
 </Base>
+<style>
+  .platforms { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:20px; margin:32px 0 }
+  section { padding:30px; border-radius:22px; background:var(--mint) }
+  .platforms h2 { margin:0; font-size:34px }
+  .platforms p { margin:8px 0 24px; font-size:16px }
+  section a:last-child { display:block; margin-top:16px; font-size:16px }
+</style>
 <script>
-  import { FILES, LATEST_API, detectOs, findAsset, preferred } from '../lib/download.js';
+  import { LATEST_API, detectOs, findAsset, preferred } from '../lib/download.js';
 
   const os = detectOs(navigator.userAgent);
   document.getElementById('unsupported')!.hidden = os !== null;
+  const recommended = preferred(os);
+  if (recommended) {
+    const platform = document.querySelector('[data-file="' + recommended + '"]')!.parentElement!;
+    platform.parentElement!.prepend(platform);
+  }
 
-  // Without an answer (offline, or GitHub's rate limit) every link still goes to the release page.
+  // Keep links to GitHub when the API is rate-limited or an asset is missing.
   fetch(LATEST_API, { headers: { Accept: 'application/vnd.github+json' } })
-    .then((response) => (response.ok ? response.json() : null))
-    .then((release) => {
+    .then(response => response.ok ? response.json() : null)
+    .then(release => {
       if (!release) return;
-      const version = release.tag_name.replace(/^v/, '');
-      document.getElementById('version')!.textContent = `Version ${version}, free, for 64-bit Windows 10/11 and Linux.`;
+      document.getElementById('version')!.textContent = 'Version ' + release.tag_name.replace(/^v/, '') + ' on GitHub';
+      let complete = true;
       for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-file]')) {
         const asset = findAsset(release.assets, link.dataset.file);
-        if (!asset) continue;
-        link.href = asset.browser_download_url;
-        link.textContent = asset.name;
+        if (asset) link.href = asset.browser_download_url;
+        else complete = false;
       }
-      const key = preferred(os);
-      const asset = key && findAsset(release.assets, key);
-      if (!asset) return;
-      const button = document.getElementById('primary') as HTMLAnchorElement;
-      button.href = asset.browser_download_url;
-      button.textContent = `Download ${FILES[key].label}`;
+      document.getElementById('fallback')!.hidden = complete;
     })
     .catch(() => {});
 </script>

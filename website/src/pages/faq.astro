@@ -14,6 +14,7 @@ const questions = [
 ];
 ---
 <Base title="FAQ" description="Common questions about GCC (Grocery Cart Compare).">
-  <h1>Questions</h1>
+  <h1>Common questions</h1>
   {questions.map(([question, answer]) => <details><summary>{question}</summary><p>{answer}</p></details>)}
+  <p>Still stuck? <a href="/support/">Get support</a></p>
 </Base>

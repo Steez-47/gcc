@@ -1,44 +1,88 @@
 ---
 import '../styles/site.css';
+import Icon from '../components/Icon.astro';
 const { title, description } = Astro.props;
 const nav = [
-  ['/features/', 'Features'],
-  ['/ask-gcc/', 'Ask GCC'],
-  ['/faq/', 'FAQ'],
-  ['/changelog/', 'Changelog'],
-  ['/download/', 'Download'],
+  ['/features/', 'Features'], ['/ask-gcc/', 'Ask GCC'],
+  ['/changelog/', 'Changelog'], ['/faq/', 'FAQ'],
 ];
 const here = Astro.url.pathname.replace(/\/?$/, '/');
+const home = here === '/';
+const github = 'https://github.com/Steez-47/gcc';
 ---
 <!doctype html>
 <html lang="en-NZ">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title ? `${title} · GCC` : 'GCC · Grocery Cart Compare'}</title>
-    <meta name="description" content={description} />
-    <meta property="og:title" content={title ? `${title} · GCC` : 'GCC · Grocery Cart Compare'} />
-    <meta property="og:description" content={description} />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>{title ? title + ' · GCC' : 'GCC · Grocery Cart Compare'}</title>
+    <meta name="description" content={description}/>
+    <meta property="og:title" content={title ? title + ' · GCC' : 'GCC · Grocery Cart Compare'}/>
+    <meta property="og:description" content={description}/>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml"/>
+    <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin/>
   </head>
   <body>
     <a class="skip" href="#content">Skip to content</a>
     <header>
-      <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32" />GCC</a>
-      <nav aria-label="Main">
-        {nav.map(([href, label]) => <a href={href} aria-current={here === href ? 'page' : undefined}>{label}</a>)}
-      </nav>
+      <div class="wrap bar">
+        <a class="brand" href="/"><img src="/icon.svg" alt="" width="41" height="41"/>GCC</a>
+        <nav aria-label="Main" id="menu">
+          {nav.map(([href, label]) => <a href={href} aria-current={here === href ? 'page' : undefined}>{label}</a>)}
+        </nav>
+        <div class="tools">
+          <a class="github" href={github} aria-label="GCC on GitHub"><Icon name="github" size={24}/></a>
+          <a class="button small" href="/download/"><Icon name="download" size={17}/>Download</a>
+          <button class="toggle" hidden aria-controls="menu" aria-expanded="false" aria-label="Menu"><Icon name="menu"/><Icon name="close"/></button>
+        </div>
+      </div>
     </header>
-    <main id="content"><slot /></main>
+    <main id="content" class:list={{article: !home}}><slot /></main>
     <footer>
-      <p>
-        <a href="/install/">Install guide</a>
-        <a href="/privacy/">Privacy</a>
-        <a href="/disclaimer/">Disclaimer</a>
-        <a href="/support/">Support</a>
-        <a href="https://github.com/Steez-47/gcc">Source on GitHub</a>
-      </p>
-      <p>GCC (Grocery Cart Compare) is unofficial. It is not affiliated with, endorsed by or supported by Woolworths, New World, Foodstuffs, CrackerJack or Reduced to Clear. Their names and trademarks belong to them. MIT licensed.</p>
+      <div class="wrap">
+        <div class="footlinks">
+          <a class="brand" href="/"><img src="/icon.svg" alt="" width="34" height="34"/>GCC</a>
+          <a href="/install/">Install guide</a><a href="/privacy/">Privacy</a>
+          <a href="/disclaimer/">Disclaimer</a><a href="/support/">Support</a>
+          <a href={github}><Icon name="github" size={18}/>GitHub</a>
+        </div>
+        <p>Grocery Cart Compare is an independent, MIT-licensed project. It is not affiliated with or endorsed by Woolworths, New World, Foodstuffs, CrackerJack or Reduced to Clear. All trademarks belong to their owners.</p>
+      </div>
     </footer>
+    <dialog aria-label="App screenshot">
+      <button aria-label="Close screenshot"><Icon name="close"/></button>
+      <img alt=""/>
+    </dialog>
+    <script>
+      const toggle = document.querySelector<HTMLButtonElement>('.toggle')!;
+      toggle.hidden = false;
+      const setMenu = (open: boolean) => toggle.setAttribute('aria-expanded',String(open));
+      toggle.onclick = () => {
+        const open = toggle.getAttribute('aria-expanded') !== 'true';
+        setMenu(open);
+        if (open) document.querySelector<HTMLAnchorElement>('#menu a')!.focus();
+      };
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+          setMenu(false);
+          toggle.focus();
+        }
+      });
+      document.addEventListener('click', e => {
+        if (!(e.target as Element).closest('header')) setMenu(false);
+      });
+      const dialog = document.querySelector('dialog')!;
+      const large = dialog.querySelector('img')!;
+      document.querySelectorAll<HTMLAnchorElement>('.zoom').forEach(link => {
+        link.onclick = e => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey || matchMedia("(max-width: 680px)").matches) return;
+          e.preventDefault();
+          large.src = link.href;
+          large.alt = link.querySelector('img')!.alt;
+          dialog.showModal();
+        };
+      });
+      dialog.onclick = () => dialog.close();
+    </script>
   </body>
 </html>
