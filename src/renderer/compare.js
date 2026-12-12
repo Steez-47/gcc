@@ -2,9 +2,10 @@
 // progress and totals: the subsets they can actually supply may be different.
 
 import { priceGap, pricedPack, summarise, unitGap } from '../core/compare.js';
-import { comparisonStores } from '../core/shops.js';
+import { additions } from '../core/shop-plan.js';
+import { CLEARANCE, comparisonStores } from '../core/shops.js';
 import { flagFor, metaFor } from './dialogs.js';
-import { NAMES, call, dollars, el, isOutage, picture, shopName } from './ui.js';
+import { NAMES, amount, call, dollars, el, isOutage, picture, shopName, toast } from './ui.js';
 
 const AT_ONCE = 4;
 const MOST = 60;
@@ -36,7 +37,7 @@ export function comparedCard(row, openDetail) {
   );
 }
 
-export function createCompare({ open, trolley, openDetail, storeNote, state }) {
+export function createCompare({ open, trolley, openDetail, storeNote, state, shopAt, close }) {
   function missedCard(row, there) {
     let why = `No match at ${there}`;
     if (row.sourceUnavailable) why = 'Original price or stock unavailable';
@@ -102,6 +103,98 @@ export function createCompare({ open, trolley, openDetail, storeNote, state }) {
       return view;
     }
 
+    async function reviewCopy(view, compared, button) {
+      const { other, there, list } = view;
+      button.disabled = true;
+      button.textContent = 'Checking trolley…';
+      try {
+        if (!trolley.settled(other)) throw new Error('Wait for the other trolley to finish updating.');
+        // Reading the local view is side-effect free. Account sync can move a
+        // signed-out trolley into an account, so defer it until confirmation.
+        await trolley.load(other);
+        if (!panel.current()) return;
+        const picks = compared.map(({ match, quantity }) => ({ product: match, quantity }));
+        const { changes } = additions(trolley.lines(other), picks);
+        const choices = changes.map(({ product, quantity, held }) => {
+          const tick = el('input', { type: 'checkbox', checked: true, onchange: update });
+          const label = el('label', { class: 'pickCopy' }, tick, el('span', {}, product.name,
+            el('small', {}, `${amount(product, held)} in trolley → ${amount(product, quantity)}`)));
+          return { product, quantity, tick, label };
+        });
+        const selectedItems = () => choices.filter(({ tick }) => tick.checked);
+        const confirm = el('button', { class: 'solid wide', onclick: copy });
+        const message = el('p', { class: 'note', role: 'status' });
+        function update() {
+          const items = selectedItems();
+          const { extra } = additions(trolley.lines(other), items);
+          confirm.disabled = Boolean(choices.length && !items.length);
+          confirm.textContent = choices.length ? `Copy ${items.length} & shop at ${there}` : `Shop at ${there}`;
+          message.textContent = choices.length ? `About ${dollars(Math.abs(extra))} ${extra < 0 ? 'less' : 'extra'} at ${there}.` : 'All matches are already in your trolley.';
+        }
+        const back = el('button', { class: 'link', onclick: () => {
+          list.replaceChildren(...cards);
+          button.focus();
+        } }, '← Back to prices');
+        async function copy() {
+          back.disabled = true;
+          confirm.disabled = true;
+          for (const { tick } of choices) tick.disabled = true;
+          const items = selectedItems();
+          const missed = [];
+          if (items.length && other !== CLEARANCE) {
+            confirm.textContent = 'Checking account…';
+            const fresh = await trolley.refresh(other);
+            if (!panel.current()) return;
+            if (!fresh || fresh.storeChanged) {
+              back.disabled = false;
+              message.textContent = fresh ? 'The pickup store changed. Compare again to check prices.' : `Could not check your ${there} trolley. Try again.`;
+              confirm.disabled = false;
+              if (fresh?.storeChanged) {
+                confirm.replaceWith(el('button', { class: 'solid', onclick: show }, 'Compare again'));
+              } else {
+                for (const { tick } of choices) tick.disabled = false;
+                confirm.textContent = 'Try again';
+              }
+              return;
+            }
+          }
+          for (const [i, { product, quantity }] of items.entries()) {
+            if (!panel.current()) return;
+            confirm.textContent = `Copying ${i + 1} of ${items.length}…`;
+            if (trolley.quantity(product) >= quantity) continue;
+            if (!await trolley.set(product, quantity) || trolley.quantity(product) < quantity) missed.push(product.name);
+          }
+          if (!panel.current()) return;
+          try {
+            await shopAt(other);
+            close();
+            if (missed.length) toast(`Could not fully copy: ${missed.join(', ')}`, null, 15000);
+            else if (items.length) toast(`Copied to ${there}. Your ${here} trolley is unchanged.`);
+          } catch (error) {
+            back.disabled = false;
+            message.textContent = error.message;
+            confirm.disabled = false;
+            confirm.textContent = `Retry switching to ${there}`;
+          }
+        }
+        update();
+        button.disabled = false;
+        button.textContent = `Review copy to ${there}`;
+        const cards = [...list.children];
+        const review = el('section', { class: 'copyReview' }, back,
+          el('h3', {}, `Your ${there} trolley`),
+          el('p', { class: 'note' }, `Your ${here} trolley stays unchanged. Higher quantities at ${there} are kept.`),
+          choices.map(({ label }) => label), message, confirm);
+        list.replaceChildren(review);
+        back.focus({ preventScroll: true });
+      } catch (error) {
+        button.disabled = false;
+        button.textContent = 'Review copy';
+        view.warning.hidden = false;
+        view.warning.textContent = error.message;
+      }
+    }
+
     async function check(view) {
       const { other, there, count, headline, status, progress, warning, list } = view;
       const rows = [];
@@ -122,6 +215,10 @@ export function createCompare({ open, trolley, openDetail, storeNote, state }) {
           ...compared.map((row) => comparedCard(row, openDetail)),
           ...(unmatched.length ? [el('h3', {}, `Not counted (${unmatched.length})`), ...unmatched.map((row) => missedCard(row, there))] : []),
         );
+        if (finished && compared.length) {
+          const copy = el('button', { class: 'plain', onclick: () => reviewCopy(view, compared, copy) }, `Review copy to ${there}`);
+          list.prepend(copy);
+        }
         if (!picked && !selected.matches && (view.matches || selected.failed)) select(view);
       }
 

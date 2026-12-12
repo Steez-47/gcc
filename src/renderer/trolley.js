@@ -6,6 +6,7 @@
 import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
 import { CLEARANCE, comparisonStores, SHOP_NAMES } from '../core/shops.js';
 import { hasEach, inUnit, nearestQuantity, quantityIn } from '../core/units.js';
+import { createTrolleyMemory } from './trolley-memory.js';
 import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, photoAt, picture, price, setText, toast } from './ui.js';
 
 const BY_ITEM = 'boughtByItem';
@@ -98,7 +99,10 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     queueMicrotask(flushPanel);
   }
 
+  const memory = createTrolleyMemory({ state, setQuantity, quantityOf, renderPanel });
+
   function show(view) {
+    memory.record(view);
     const retailer = view.retailer;
     const prev = lineMaps[retailer];
     views[retailer] = view;
@@ -148,9 +152,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     syncControlKey(key);
     justAdded = null;
     schedulePanel();
+    let ok = false;
     try {
       const fresh = await call('setQuantity', retailer, product, quantity);
+      ok = true;
       if (ticket === latest[retailer]) {
+        memory.record(fresh, true);
         const prev = lineMaps[retailer];
         views[retailer] = fresh;
         rebuildIndex(retailer);
@@ -168,6 +175,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     }
     pending[retailer]--;
     schedulePanel();
+    return ok;
   }
 
   const more = (given) => {
@@ -365,7 +373,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       label: el('span'),
       compare,
       total: el('span'),
-      save: el('div', { class: 'save' }),
+      save: el('span', { class: 'save' }),
       extra: el('div'),
       go: el('button', { class: 'go' }),
       // Each clearance shop has a cart and checkout of its own.
@@ -388,7 +396,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       ),
     };
     open.go.addEventListener('click', () => checkout(state.retailer));
-    open.subtotal = el('div', { class: 'r' }, open.label, open.total);
+    open.subtotal = el('div', { class: 'r' }, el('span', {}, open.label, open.save), open.total);
     const folded = { badge: el('em'), stack: el('div', { class: 'stack' }), total: el('div', { class: 'tot' }) };
 
     open.layer = el(
@@ -396,13 +404,13 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       { class: 'full' },
       el('div', { class: 'ch' }, el('h3', { 'aria-live': 'polite', 'aria-atomic': 'true' }, 'Trolley ', open.badge), open.clear, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
       open.status,
-      el('div', { class: 'lines' }, open.empty, open.rows, open.shops.map((group) => group.node), open.notes),
+      el('div', { class: 'lines' }, memory.changes, open.empty, open.rows, open.shops.map((group) => group.node), open.notes, memory.later),
       open.tools,
       el(
         'div',
         { class: 'sum' },
         open.subtotal,
-        el('div', { class: 'summaryDetails' }, open.save, open.budget.node),
+        open.budget.node,
         open.extra,
         open.go,
         open.report,
@@ -458,8 +466,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       bar.hidden = editing || !budget;
       const over = Boolean(budget) && total > budget;
       node.classList.toggle('over', over);
-      setText(text, !budget ? '' : over ? `${dollars(total - budget)} over your ${dollars(budget)} budget` : `${dollars(budget - total)} left of ${dollars(budget)}`);
-      setText(edit, budget ? 'Change' : 'Set a budget');
+      setText(text, !budget ? '' : over ? `${dollars(total - budget)} over budget` : `${dollars(budget - total)} left of ${dollars(budget)}`);
+      setText(edit, over ? `Edit ${dollars(budget)}` : budget ? 'Change' : 'Set a budget');
       bar.value = budget ? Math.min(total / budget, 1) : 0;
     }
     function toggle(on) {
@@ -490,6 +498,10 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     // Clearance stock can sell out for good.
     const shop = line.product.shop;
     const gone = shop && el('small', { class: 'stale', hidden: true }, 'Sold out or no longer listed');
+    const later = el('button', {
+      type: 'button', class: 'bin later', title: 'Save for later',
+      onclick: () => memory.save(row.product, held(row.product)),
+    }, icon('bookmark'));
     const remove = el('button', {
       type: 'button',
       class: 'bin',
@@ -510,7 +522,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     }, icon('bin'));
     const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) }, image);
     const caption = el('div', { class: 'lnCaption' }, name, total);
-    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, caption, el('span', { class: 'lnTools' }, steps, units, remove), old, gone, hint));
+    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, caption, el('span', { class: 'lnTools' }, steps, units, remove, later), old, gone, hint));
     row.update = (next) => {
       nudge = next.nudge;
       hint.hidden = !nudge;
@@ -523,6 +535,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       thumb.setAttribute('aria-label', next.product.name);
       remove.setAttribute('aria-label', `Remove ${next.product.name} from the trolley`);
       remove.title = 'Remove from trolley';
+      later.setAttribute('aria-label', `Save ${next.product.name} for later`);
       const photo = photoAt(next.product.image, 48);
       if (photo && image.getAttribute('src') !== photo) image.src = photo;
       setText(total, dollars(next.totalCents));
@@ -561,6 +574,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const signedIn = Boolean(view?.account.signedIn);
     const clearance = retailer === CLEARANCE;
 
+    memory.draw(retailer);
     open.layer.inert = state.foldRight;
     folded.layer.inert = !state.foldRight;
 

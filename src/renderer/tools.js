@@ -2,6 +2,7 @@
 // dietary needs and the Clearance tab's filters. Cheaper swaps has a file of its own.
 
 import { bestRateCents, totalCents } from '../core/pricing.js';
+import { additions } from '../core/shop-plan.js';
 import { CLEARANCE, IN_DATE, SHOP_NAMES } from '../core/shops.js';
 import { createCompare } from './compare.js';
 import { metaFor } from './dialogs.js';
@@ -9,9 +10,29 @@ import { openDialog } from './modal.js';
 import { createSwaps } from './swaps.js';
 import { $, NAMES, amount, call, dollars, el, icon, picture, toast } from './ui.js';
 
-export function createTools({ state, trolley, openDetail, onDiet, onFilters, storeNote }) {
+export function createTools({ state, trolley, openDetail, onDiet, onFilters, storeNote, shopAt }) {
   const dialog = $('#tools');
-  const drafts = { woolworths: '', newworld: '', [CLEARANCE]: '' };
+  const drafts = new Map();
+  const listKey = (retailer) => `unmatched:${retailer}`;
+  function draft(retailer) {
+    if (drafts.has(retailer)) return drafts.get(retailer);
+    try {
+      return localStorage.getItem(listKey(retailer)) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  function saveDraft(retailer, value, keep = false) {
+    drafts.set(retailer, value);
+    try {
+      // Persist just the leftovers. Free-form input and recipe URLs stay in memory.
+      if (keep && value) localStorage.setItem(listKey(retailer), value);
+      else localStorage.removeItem(listKey(retailer));
+    } catch {
+      // The draft remains available until the app closes.
+    }
+  }
   let showing = 0; // so a slow answer never lands on a different panel
 
   /** Opens the panel and returns its body, and a test for whether it is still showing. */
@@ -37,8 +58,8 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     if (trolley.quantity(product) < quantity) trolley.set(product, quantity);
   };
 
-  const swaps = createSwaps({ open, trolley, openDetail });
-  const compare = createCompare({ open, trolley, openDetail, storeNote, state });
+  const swaps = createSwaps({ open, trolley, openDetail, state });
+  const compare = createCompare({ open, trolley, openDetail, storeNote, state, shopAt, close: () => dialog.close() });
 
   // ---------------------------------------------------------------- shopping list
 
@@ -47,10 +68,13 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     const results = el('div');
     const input = el('textarea', {
       rows: 8,
-      value: drafts[panel.retailer],
+      value: draft(panel.retailer),
       placeholder: '2 x milk 2L\nbread\n6 eggs\n500g beef mince\n\n…or paste a link to a recipe',
       'aria-label': 'Your list, one item per line, or a recipe link',
-      oninput: () => (drafts[panel.retailer] = input.value),
+      oninput: () => {
+        saveDraft(panel.retailer, input.value);
+        results.replaceChildren();
+      },
     });
     const find = el('button', { class: 'solid', type: 'submit' }, 'Find items');
     const form = el(
@@ -62,8 +86,17 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
           find.disabled = true;
           results.replaceChildren(note('Looking through the store…'));
           try {
-            const found = await call('matchList', panel.retailer, input.value);
-            if (panel.current()) results.replaceChildren(review(panel, found));
+            const source = input.value;
+            const found = await call('matchList', panel.retailer, source);
+            if (panel.current() && source === input.value) {
+              results.replaceChildren();
+              const edit = el('button', { class: 'link', onclick: () => {
+                panel.body.replaceChildren(intro, form, results);
+                input.focus();
+              } }, '← Edit list');
+              panel.body.replaceChildren(edit, review(panel, found));
+              edit.focus();
+            }
           } catch (error) {
             results.replaceChildren(warn(error.message));
           }
@@ -74,17 +107,21 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
       find,
     );
     const where = panel.retailer === CLEARANCE ? Object.values(SHOP_NAMES).join(' and ') : NAMES[panel.retailer];
-    panel.body.replaceChildren(note(`One item per line. Nothing is added until you say so. Searching ${where}.`), form, results);
+    const intro = note(`One item per line. Searching ${where}.`);
+    panel.body.replaceChildren(intro, form, results);
     input.focus();
   }
 
   function review(panel, { title, rows }) {
     const add = el('button', { class: 'solid wide' });
     const chosen = () => entries.filter((entry) => entry.tick.checked).map((entry) => ({ product: entry.option().product, quantity: entry.quantity }));
+    const plan = () => additions(trolley.lines(panel.retailer), chosen());
     const update = () => {
-      const items = chosen();
-      add.disabled = !items.length;
-      add.textContent = items.length ? `Add ${items.length} ${items.length === 1 ? 'item' : 'items'} · about ${dollars(totalCents(items))}` : 'Nothing ticked';
+      const { changes, extra } = plan();
+      add.disabled = !changes.length;
+      add.textContent = changes.length
+        ? `Add ${changes.length} ${changes.length === 1 ? 'item' : 'items'} · about ${dollars(Math.abs(extra))} ${extra < 0 ? 'less' : 'extra'}`
+        : chosen().length ? 'Already in your trolley' : 'Nothing ticked';
     };
 
     const entries = rows.map((row) => {
@@ -101,6 +138,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
         { 'aria-label': `Product for ${row.text}`, onchange: () => ((entry.quantity = entry.option().quantity), draw()) },
         row.options.map((option) => el('option', {}, `${option.usual ? '★ ' : ''}${option.product.name}`)),
       );
+      select.selectedIndex = 0;
       const step = (direction) => {
         const { product } = entry.option();
         entry.quantity = Number(Math.max(product.qtyMin, entry.quantity + direction * product.qtyStep).toFixed(3));
@@ -110,6 +148,8 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
         const { product } = entry.option();
         photo.replaceChildren(peek(product));
         meta.textContent = [metaFor(product), product.multibuy && `${product.multibuy.qty} for ${dollars(product.multibuy.cents)}`, `${dollars(totalCents([{ product, quantity: entry.quantity }]))}`].filter(Boolean).join(' · ');
+        const held = trolley.quantity(product);
+        if (held) meta.textContent += ` · ${amount(product, held)} already in trolley`;
         count.textContent = amount(product, entry.quantity);
         update();
       };
@@ -125,21 +165,25 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
       return entry;
     });
 
-    add.addEventListener('click', () => {
-      // The same product on two lines is added together.
-      const wanted = new Map();
-      for (const { product, quantity } of chosen()) wanted.set(product.id, { product, quantity: quantity + (wanted.get(product.id)?.quantity ?? 0) });
-      for (const { product, quantity } of wanted.values()) addAtLeast(product, quantity);
-      drafts[panel.retailer] = '';
-      dialog.close();
-      toast(`Added ${wanted.size} ${wanted.size === 1 ? 'item' : 'items'} to your trolley.`);
+    add.addEventListener('click', async () => {
+      const { changes } = plan();
+      const left = rows.filter((row) => !row.options.length).map((row) => row.text);
+      for (const field of panel.body.querySelectorAll('button, input, select, textarea')) field.disabled = true;
+      const results = await Promise.all(changes.map(({ product, quantity }) => trolley.set(product, quantity)));
+      const failed = changes.filter(({ product, quantity }, i) => !results[i] || trolley.quantity(product) < quantity);
+      for (const { product, quantity } of failed) left.push(product.perKg ? `${quantity}kg ${product.name}` : `${quantity} x ${product.name}`);
+      saveDraft(panel.retailer, left.join('\n'), true);
+      if (panel.current()) dialog.close();
+      const count = changes.length - failed.length;
+      toast(`Added ${count} ${count === 1 ? 'item' : 'items'}.${left.length ? ` Kept ${left.length} on your shopping list.` : ''}`);
     });
 
+    const hasUsual = rows.some((row) => row.options.some((option) => option.usual));
     const node = el(
       'div',
       {},
       el('h3', {}, title ?? 'Check these are right'),
-      title ? note('One pack of each to start with. Check the amounts against the recipe.') : note('★ marks things you have bought before.'),
+      title ? note('One pack of each to start with. Check the amounts against the recipe.') : hasUsual && note('★ marks things you have bought before.'),
       el('ul', { class: 'picks' }, entries.map((entry) => entry.node)),
       add,
     );

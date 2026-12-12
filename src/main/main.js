@@ -42,6 +42,7 @@ const CALLS = [
   'trolley',
   'refreshTrolley',
   'setQuantity',
+  'savedProduct',
   'rewards',
   'cartRewards',
   'boostOffers',

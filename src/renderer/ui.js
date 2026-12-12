@@ -41,6 +41,7 @@ export function el(tag, props, ...children) {
 }
 
 const ICONS = {
+  bookmark: 'M6 3h12v18l-6-4-6 4z',
   pin: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0zM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
   swap: 'M3 7h17l-4-4M21 17H4l4 4',
   compare: 'M4 20V10h6v10zM14 20V4h6v16z',

@@ -385,8 +385,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .sum .r { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .sum .r > span:first-child { font-size: 13px; font-weight: 600; color: #c9c9d1; }
 .sum .price { font-size: 38px; font-stretch: 75%; }
-.summaryDetails { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
-.save { font-size: 12px; font-weight: 650; color: var(--special); }
+.save { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--lime); }
 .save:empty { display: none; }
 .perks { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid #ffffff1c; font-size: 12.5px; }
 .perks p { display: flex; align-items: center; gap: 8px; color: var(--lime); }
@@ -896,7 +895,7 @@ textarea { font: inherit; color: inherit; border: 0; }
 .strip > .manage { align-self: center; }
 
 /* trolley: multibuy nudges, old prices, budget, shortcuts */
-.nudge { display: block; margin-top: 5px; padding: 4px 10px; text-align: left; background: var(--special); color: var(--ink); font-size: 11.5px; font-weight: 700; line-height: 1.3; border-radius: 10px; }
+.nudge { display: block; margin-top: 5px; padding: 3px 7px; text-align: left; background: #ffe45917; color: var(--special); font-size: 11.5px; font-weight: 600; line-height: 1.3; border-radius: 10px; }
 .nudge:hover { filter: brightness(1.08); }
 .stale { display: block; margin-top: 3px; color: #a6a6b0; font-size: 11px; }
 .cartTools { flex: none; display: flex; gap: 4px; margin: 8px 10px 0; }
@@ -1260,3 +1259,19 @@ textarea { font: inherit; color: inherit; border: 0; }
 .compareSide small.warn, .match small.warn { color: #b00020; }
 .aiComparison { margin: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); }
 .aiComparison .compared { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* Contextual trolley actions and review panels */
+.bin.later:hover { background: #ffffff26; color: inherit; }
+.trolleyMemory { margin: 6px 8px 12px; font-size: 12px; line-height: 1.5; }
+.trolleyMemory summary, .budgetPlan summary { cursor: pointer; font-weight: 700; padding-block: 6px; }
+.trolleyMemory p { margin: 4px 0; }
+.laterItem { display: flex; flex-wrap: wrap; column-gap: 14px; padding: 7px 0; }
+.laterItem span { width: 100%; }
+.laterItem button { padding-block: 4px; text-decoration: underline; text-underline-offset: 3px; }
+.copyReview { font-size: 13px; }
+.budgetPlan { padding: 12px 16px; border-radius: 14px; background: var(--soft); font-size: 13px; }
+.budgetPlan { margin-top: 12px; }
+.budgetPlan p { margin: 8px 0; }
+.pickCopy { display: flex; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; border-bottom: 1px solid var(--line); }
+.pickCopy small { display: block; color: var(--muted); margin-top: 2px; }
+.pickCopy input { accent-color: var(--store); }

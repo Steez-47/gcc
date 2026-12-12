@@ -324,6 +324,11 @@ export async function createService(
       return view;
     },
 
+    async savedProduct(retailer, id) {
+      const products = await adapter(retailer).lookup([id]);
+      return products.find((product) => product.id === id) ?? null;
+    },
+
     async setQuantity(retailer, product, quantity) {
       adapter(retailer);
       return trolley.set(retailer, product, quantity);

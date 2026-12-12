@@ -280,7 +280,8 @@ input[role='switch'] { background: rgb(30 30 70 / 20%); }
 .mini .tot.long .price { font-size: 14px; }
 .cartTools button { background: none; color: var(--ink); }
 .cartTools button:hover { background: rgb(30 30 70 / 12%); }
-.nudge:hover { filter: none; }
+.nudge { background: #fff3cc; color: #774700; }
+.nudge:hover { background: #ffebaa; filter: none; }
 .budget { color: var(--muted); }
 .budget progress::-webkit-progress-bar { background: rgb(30 30 70 / 10%); }
 .budget progress::-webkit-progress-value { background: var(--store); }

@@ -105,6 +105,7 @@ const openSettings = createSettings({
   assistantPanel: () => assistant.settingsPanel(),
 });
 const tools = createTools({
+  shopAt: switchRetailer,
   state,
   trolley,
   storeNote: (retailer, after) => defaultPricesNote(retailer, after),

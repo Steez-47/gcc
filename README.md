@@ -55,10 +55,11 @@ Turning it off again keeps the build you have until a newer release is out.
 - **Browse** the store the way you would walk it. A department opens as its aisles and an aisle as its shelves, each one a labelled row of like products with the size and price per kg or litre, so *Dried Pasta* is all pasta. A sign at the top lists what is down the aisle. Sorting applies within each shelf, not across the whole department. At New World, Specials are grouped by department too.
 - **Bought, or only added:** your usual shop, your usuals, running low and buy again come only from your store account's order history, so they stay empty until you are signed in and have bought something. Putting something in the trolley only brings it up as a suggestion, with far less weight. The bin on an item in **Your usuals** takes it off, there and wherever else GCC calls it yours, and you can put it back from the bottom of that page. Your store's order history is not changed.
 - **Lists:** a single shelf, search results and your usuals are lists, sorted by price, price per kg or litre, or protein per dollar.
-- **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley. The bin on a line removes it, and **Clear trolley** empties the lot, both with Undo.
+- **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley. The bin on a line removes it, and **Clear trolley** empties the lot, both with Undo. Use the bookmark beside a line to **Save for later**. Restore checks availability and brings the quantity back up to the saved amount. Saved items are kept on this computer for each retailer.
+- **Price changes** appears in the trolley when comparable lines cost more or less than last session. Expand it to see the old and new totals. Only unchanged quantities and units at the same location, card setting and sign-in state count.
 - **Check out** on the store's own page. GCC never places an order itself.
 - **Product pages** show photos, ingredients, allergens, nutrition and prices at the other enabled stores. Open a match to check the label or add it to that store’s trolley.
-- **Compare** in the trolley checks up to 60 lines against each other enabled store. Select a store to see both totals for the items it could supply, including multibuys. Check the matched count before comparing totals, as each store may carry a different set of items. If one store is down, the others still work and you can retry that store separately.
+- **Compare** in the trolley checks up to 60 lines against each other enabled store. Select a store to see both totals for the items it could supply, including multibuys. Check the matched count before comparing totals, as each store may carry a different set of items. If one store is down, the others still work and you can retry that store separately. **Review copy** lets you choose matching items to copy before switching stores. The preview uses the destination trolley known to GCC. After confirmation GCC checks the supermarket account, keeps higher quantities and leaves the original trolley intact. Different pack sizes and unmatched items stay out of the copy.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
 - **Membership cards:** some prices only apply with Clubcard (New World) or an Everyday Rewards card (Woolworths). If you have no card, switch it off in **Settings → Shopping → Membership cards** and GCC shows only the prices anyone pays, everywhere: shelves, specials, the trolley estimate and price history. Rewards are hidden too.
 - **Settings** (bottom left): store locations, membership cards, layout (including the **Classic** or **Glass** look), data export and updates, with Ask GCC on its own tab.
@@ -109,11 +110,11 @@ It uses OpenAI's [ChatGPT plan usage for open-source apps](https://developers.op
 - **Cheaper swaps:** looks for the same kind of thing at a lower price per kg, litre or item, for everything in your trolley. Each one shows yours above the swap, what you save and how much you get. Swap or keep them one by one, or take every saving at once.
 - **Price history:** GCC notes the prices it sees, so a product page can say whether a "special" really is one. History starts when you install this version.
 - **Price watch:** name your price and get a notification when it is reached.
-- **Budget:** a limit for the shop, shown against your total.
+- **Budget:** a limit for the shop, shown against your total. When over budget, review the fewest like-for-like swaps needed at the quoted savings. GCC stops applying them once the trolley meets the budget. Store pricing and combined deals may change the result.
 
 ### Saving time
 
-- **Shopping list:** type or paste one item per line, or paste a link to a recipe. You check the matches before anything is added.
+- **Shopping list:** type or paste one item per line, or paste a link to a recipe. Check the matches and estimated extra cost before adding. GCC combines duplicate requests and only tops up what you need. Unmatched items and failed additions stay on the list on this computer until you edit it or try again.
 - **Bundles:** save a trolley under a name and add it again in one click.
 - **Dietary needs** (New World): only show products tagged gluten free, vegan and so on.
 

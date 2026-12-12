@@ -1,6 +1,7 @@
 // The cheaper swaps panel: what you have above what you could have instead, with
 // the prices in one column to compare. It fills in as each item is checked.
 
+import { budgetPlan } from '../core/shop-plan.js';
 import { hasEach, shownUnitPrice } from '../core/units.js';
 import { amount, call, dollars, el, picture, price } from './ui.js';
 
@@ -49,7 +50,7 @@ function offer(from, option) {
 }
 
 /** `open` gives the panel to draw in; `trolley` is changed when a swap is taken. */
-export function createSwaps({ open, trolley, openDetail }) {
+export function createSwaps({ open, trolley, openDetail, state }) {
   async function show() {
     const panel = open('Cheaper swaps');
     panel.body.classList.add('swapping');
@@ -62,12 +63,14 @@ export function createSwaps({ open, trolley, openDetail }) {
       const list = el('div', { class: 'swapList' });
       return { list, node: el('section', { hidden: true }, el('h3', {}, title), note && el('p', { class: 'note' }, note), list) };
     };
+    const budget = el('details', { class: 'budgetPlan', hidden: true });
     const cheaper = section('Pay less');
     const bulk = section('Bigger packs', 'You pay more today, but less for each kg, litre or item.');
     const waiting = el('div', { class: 'swapCard waiting', 'aria-hidden': 'true' });
     const rest = el('div', { class: 'swapRest' });
     panel.body.replaceChildren(
       el('header', { class: 'swapSummary' }, el('div', {}, total, status), all, progress),
+      budget,
       cheaper.node,
       bulk.node,
       waiting,
@@ -83,6 +86,40 @@ export function createSwaps({ open, trolley, openDetail }) {
     const isOpen = (entry) => entry.found && !entry.done && !passed.has(keyOf(entry));
     // What "Swap all" would do: only swaps that get you about as much for less.
     const ready = () => entries.filter((entry) => isOpen(entry) && entry.found.options[0].kind === 'save');
+
+    function showBudget() {
+      const limit = state.settings.budgetCents;
+      const over = limit && trolley.total(panel.retailer) - limit;
+      budget.hidden = !finished || !(over > 0);
+      if (budget.hidden || working) return;
+      const plan = budgetPlan(entries.filter(isOpen), over);
+      if (!plan.length) {
+        budget.hidden = true;
+        return;
+      }
+      const saving = plan.reduce((sum, { choice }) => sum + choice.savedCents, 0);
+      budget.replaceChildren(el('summary', {}, `Review ${several(plan.length, 'swap', 'swaps')} to meet your budget`));
+      const apply = el('button', { class: 'solid', onclick: async () => {
+        if (working || !trolley.settled(panel.retailer)) return;
+        working = true;
+        panel.body.inert = true;
+        try {
+          for (const { entry, choice } of plan) {
+            if (!panel.current() || trolley.total(panel.retailer) <= limit) break;
+            if (isOpen(entry)) await take(entry, choice);
+          }
+        } finally {
+          working = false;
+          panel.body.inert = false;
+          summarise();
+        }
+      } }, `Apply ${several(plan.length, 'swap', 'swaps')}`);
+      budget.append(
+        ...plan.map(({ entry, choice }) => el('p', {}, `${entry.line.product.name} → ${choice.product.name} · ${detail(choice.product, choice.quantity)} · save ${dollars(choice.savedCents)}`)),
+        el('p', { class: 'note' }, `Estimated total ${dollars(limit + over - saving)}. Multibuys and store prices can change the saving.`),
+        apply,
+      );
+    }
 
     function summarise() {
       const savings = ready().reduce((sum, entry) => sum + entry.found.options[0].savedCents, 0);
@@ -121,6 +158,7 @@ export function createSwaps({ open, trolley, openDetail }) {
       for (const part of [cheaper, bulk]) part.node.hidden = !part.list.childElementCount;
       waiting.hidden = finished;
       footer(failed);
+      showBudget();
     }
 
     /** Below the swaps: what was fine as it is, what was passed on, what failed. */
@@ -265,11 +303,14 @@ export function createSwaps({ open, trolley, openDetail }) {
     /** Adds the new one first, so a store that refuses either step leaves you with what you had. */
     async function exchange(out, outQuantity, into, intoQuantity) {
       const had = trolley.quantity(into);
-      await trolley.set(into, round(had + intoQuantity));
-      if (trolley.quantity(into) <= had) return false; // refused, and already said so
+      const wanted = round(had + intoQuantity);
+      if (!await trolley.set(into, wanted)) return false;
+      if (trolley.quantity(into) < wanted) {
+        if (trolley.quantity(into) > had) await trolley.set(into, had);
+        return false;
+      }
       const left = round(Math.max(0, trolley.quantity(out) - outQuantity));
-      await trolley.set(out, left);
-      if (trolley.quantity(out) <= left) return true;
+      if (await trolley.set(out, left) && trolley.quantity(out) <= left) return true;
       await trolley.set(into, had);
       return false;
     }
@@ -322,8 +363,10 @@ export function createSwaps({ open, trolley, openDetail }) {
     }
 
     async function swapAll() {
+      if (working || !trolley.settled(panel.retailer)) return;
       const list = ready();
       working = true;
+      panel.body.inert = true;
       for (const [index, entry] of list.entries()) {
         all.textContent = `Swapping ${index + 1} of ${list.length}…`;
         all.disabled = true;
@@ -331,6 +374,7 @@ export function createSwaps({ open, trolley, openDetail }) {
         if (isOpen(entry)) await take(entry, entry.found.options[0]);
       }
       working = false;
+      panel.body.inert = false;
       summarise();
     }
 
@@ -348,6 +392,8 @@ export function createSwaps({ open, trolley, openDetail }) {
       progress.hidden = waiting.hidden = true;
       return;
     }
+    if (!panel.current()) return;
+    if (trolley.settled(panel.retailer)) trolley.show(view);
     queue = [...view.lines].sort((a, b) => b.totalCents - a.totalCents).slice(0, MOST);
     if (panel.current()) summarise();
 
