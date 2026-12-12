@@ -101,20 +101,24 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
   const memory = createTrolleyMemory({ state, setQuantity, quantityOf, renderPanel });
 
-  function show(view) {
-    memory.record(view);
+  function applyView(view, edited = false) {
+    memory.record(view, edited);
     const retailer = view.retailer;
     const prev = lineMaps[retailer];
     views[retailer] = view;
     rebuildIndex(retailer);
     const next = lineMaps[retailer];
     // Only sync controls whose quantity or unit changed (or were added/removed).
-    for (const [id, line] of prev) {
-      if (changed(line, next.get(id))) syncControlKey(`${retailer}:${id}`);
+    for (const id of prev.keys()) {
+      if (!next.has(id)) syncControlKey(`${retailer}:${id}`);
     }
     for (const [id, line] of next) {
       if (changed(prev.get(id), line)) syncControlKey(`${retailer}:${id}`);
     }
+  }
+
+  function show(view) {
+    applyView(view);
     justAdded = null;
     if (view.notice) toast(view.notice);
     renderPanel();
@@ -156,21 +160,13 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     try {
       const fresh = await call('setQuantity', retailer, product, quantity);
       ok = true;
-      if (ticket === latest[retailer]) {
-        memory.record(fresh, true);
-        const prev = lineMaps[retailer];
-        views[retailer] = fresh;
-        rebuildIndex(retailer);
-        const next = lineMaps[retailer];
-        for (const [id, line] of prev) if (changed(line, next.get(id))) syncControlKey(`${retailer}:${id}`);
-        for (const [id, line] of next) if (changed(prev.get(id), line)) syncControlKey(`${retailer}:${id}`);
-      }
+      if (ticket === latest[retailer]) applyView(fresh, true);
     } catch (error) {
       toast(`${NAMES[retailer]} would not update the trolley: ${error.message}`);
       if (ticket === latest[retailer]) {
-        views[retailer] = await call('trolley', retailer).catch(() => views[retailer]);
-        rebuildIndex(retailer);
-        syncControlKey(key);
+        const recovered = await call('trolley', retailer).catch(() => null);
+        // Another edit may have completed while we were recovering.
+        if (recovered && ticket === latest[retailer]) applyView(recovered, true);
       }
     }
     pending[retailer]--;
@@ -348,12 +344,17 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     renderPanel();
   }
 
+  // An undo can arrive after the shopper added the same item again.
+  function restoreAtLeast(product, quantity) {
+    if (quantityOf(product) < quantity) return setQuantity(product, quantity);
+  }
+
   /** Everything out at once, with Undo rather than a question first. */
   async function clear(retailer) {
     const view = await run(retailer, 'Clearing your trolley…', 'clearTrolley');
     if (!view?.removed.length) return;
     const undo = () => {
-      for (const { product, quantity } of view.removed) setQuantity(product, quantity);
+      for (const { product, quantity } of view.removed) restoreAtLeast(product, quantity);
     };
     // Longer than usual: there is a lot more to lose than one line.
     toast(view.notice ?? 'Trolley cleared', { label: 'Undo', run: undo }, 15000);
@@ -518,7 +519,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
         toast(`Removed ${product.name}`, {
           label: 'Undo',
           run: () => {
-            setQuantity(product, had);
+            restoreAtLeast(product, had);
             // It comes back at the end of the list, which may be out of sight.
             const lists = [rows, ...panel.open.shops.map((group) => group.rows)];
             queueMicrotask(() => lists.find((list) => list.has(keyOf(product)))?.get(keyOf(product)).node.scrollIntoView({ block: 'nearest' }));
@@ -676,6 +677,20 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     panel.folded.layer.inert = !folded;
   }
 
+  // Edits change the current view in place. Their confirmations, account
+  // refreshes and clears replace it, even if the edit started before this read.
+  function currentRead(retailer) {
+    const ticket = latest[retailer];
+    const before = views[retailer];
+    return () => ticket === latest[retailer] && before === views[retailer] && !pending[retailer];
+  }
+
+  async function load(retailer) {
+    const current = currentRead(retailer);
+    const view = await call('trolley', retailer);
+    if (current()) show(view);
+  }
+
   return {
     control,
     priced,
@@ -695,7 +710,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
      * to the other store's, or a press could set less than is already there.
      */
     async ensure(retailer) {
-      if (!views[retailer]) show(await call('trolley', retailer));
+      if (!views[retailer]) await load(retailer);
     },
     set: setQuantity,
     quantity: quantityOf,
@@ -704,15 +719,14 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     isBusy: (retailer) => Boolean(busy[retailer]),
     settled: (retailer) => !busy[retailer] && !pending[retailer],
     total: (retailer) => views[retailer]?.subtotalCents ?? 0,
-    async load(retailer) {
-      show(await call('trolley', retailer));
-    },
+    load,
     /** Brings saved prices up to date. Skipped by the app if checked lately. */
     async reprice(retailer) {
+      const current = currentRead(retailer);
       try {
         const view = await call('refreshPrices', retailer);
         // A change made meanwhile will bring its own, newer view.
-        if (!busy[retailer] && !pending[retailer]) show(view);
+        if (current() && !busy[retailer]) show(view);
       } catch (error) {
         const quiet = retailer === CLEARANCE ? 'The clearance shops aren’t answering' : `${NAMES[retailer]} isn’t answering`;
         toast(isOutage(error.message) ? `${quiet}, so these are saved prices.` : `Showing saved prices. ${NAMES[retailer]}: ${error.message}`);

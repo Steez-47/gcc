@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { additions, budgetPlan, priceChanges, receipt } from '../src/core/shop-plan.js';
-import { createPage } from './dom.js';
+import { createPage, settle } from './dom.js';
 
 const milk = { id: 'm', retailer: 'newworld', name: 'Milk', priceCents: 400, qtyMin: 1, qtyStep: 1, size: '2L' };
 const tea = { ...milk, id: 't', name: 'Tea', priceCents: 500 };
@@ -139,6 +139,24 @@ test('shopping list charges only the top-up and keeps unmatched text', async (t)
   assert.equal(page.find('#tools textarea').value, 'Missing');
 });
 
+test('unsearched lines can advance even when the first batch needs no trolley changes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(view([line(milk)]));
+  calls.matchList = () => ({
+    rows: [{ text: 'Milk', options: [{ product: milk, quantity: 1 }] }, { text: 'Missing', options: [] }],
+    remaining: ['1.5kg mince', 'Tea'],
+  });
+  calls.setQuantity = () => assert.fail('should not edit the trolley');
+  createTools({ state, trolley }).shoppingList();
+  page.find('#tools textarea').value = 'Milk\nMissing\n1.5kg mince\nTea';
+  await page.find('#tools form').emit('submit');
+  assert.match(page.find('#tools').textContent, /first 2 items/);
+  await page.find('#tools .wide').click();
+  createTools({ state, trolley }).shoppingList();
+  assert.equal(page.find('#tools textarea').value, '1.5kg mince\nTea\nMissing');
+});
+
 test('budget review applies only the necessary swap and leaves undo available', async () => {
   const settings = { ...state.settings, budgetCents: 800 };
   const trolley = createTrolleyPanel({ state: { ...state, settings } });
@@ -173,4 +191,102 @@ test('budget review applies only the necessary swap and leaves undo available', 
   settings.budgetCents = 100;
   await tools.swaps();
   assert.ok(page.find('.budgetPlan').hidden);
+});
+
+test('slow background reads cannot roll back a completed quantity edit', async () => {
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(view([line(milk)]));
+  const slow = Promise.withResolvers();
+  calls.refreshPrices = calls.trolley = () => slow.promise;
+  calls.setQuantity = (_, product, quantity) => view([line(product, quantity)]);
+  const reads = [trolley.load('newworld'), trolley.reprice('newworld')];
+  await trolley.set(milk, 4);
+  slow.resolve(view([line(milk)]));
+  await Promise.all(reads);
+  assert.equal(trolley.quantity(milk), 4);
+});
+
+test('a delayed recovery from a failed trolley edit respects later edits', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(view([line(milk)]));
+  const started = Promise.withResolvers();
+  const recovery = Promise.withResolvers();
+  calls.trolley = () => {
+    started.resolve();
+    return recovery.promise;
+  };
+  calls.setQuantity = () => { throw new Error('Unavailable'); };
+  const failed = trolley.set(milk, 2);
+  await started.promise;
+  calls.setQuantity = () => view([line(milk, 3)]);
+  await trolley.set(milk, 3);
+  recovery.resolve(view([line(milk)]));
+  assert.equal(await failed, false);
+  assert.equal(trolley.quantity(milk), 3);
+  assert.ok(trolley.settled('newworld'));
+});
+
+test('undoing a clear restores missing lines without lowering a newer quantity', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(view([line(milk), line(tea)]));
+  calls.clearTrolley = () => ({ ...view([]), removed: [line(milk), line(tea)] });
+  await page.find('#cart .clear').click();
+  const edits = [];
+  calls.setQuantity = (_, product, quantity) => {
+    edits.push([product.id, quantity]);
+    return view([line(milk, 3), ...(product === tea ? [line(tea)] : [])]);
+  };
+  await trolley.set(milk, 3);
+  await page.find('#toast button').click();
+  assert.deepEqual(edits, [['m', 3], ['t', 1]]);
+});
+
+test('bundles wait for confirmation and report unavailable, capped and rejected items', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sold = { ...milk, id: 'b', name: 'Bread', inStock: false };
+  const coffee = { ...tea, id: 'c', name: 'Coffee' };
+  const quantities = new Map([[milk.id, 3]]);
+  const pending = Promise.withResolvers();
+  const writes = [];
+  const trolley = {
+    contents: () => milk.id,
+    quantity: (product) => quantities.get(product.id) ?? 0,
+    async set(product, quantity) {
+      writes.push([product.id, quantity]);
+      if (product === coffee) throw new Error('Offline');
+      await pending.promise;
+      quantities.set(product.id, 1);
+      return true;
+    },
+  };
+  const items = [line(milk), line(sold), line(tea, 2), line(coffee)];
+  calls.bundles = () => ({ bundles: [{ name: 'Breakfast', items, totalCents: 2300 }] });
+  createTools({ state, trolley }).bundles();
+  await settle();
+  const add = page.find('#tools .cards .solid');
+  const adding = add.click();
+  assert.ok(add.disabled);
+  await add.click();
+  assert.deepEqual(writes, [['t', 2], ['c', 1]]);
+  pending.resolve();
+  await adding;
+  assert.equal(add.disabled, false);
+  assert.match(page.find('#toast').textContent, /Out of stock: Bread.*full quantity: Tea, Coffee/);
+  assert.equal(quantities.get(milk.id), 3);
+});
+
+test('a price check started during an edit cannot replace its confirmation', async () => {
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(view([line(milk)]));
+  const slow = Promise.withResolvers();
+  calls.refreshPrices = () => slow.promise;
+  calls.setQuantity = () => view([line(milk, 2)]);
+  const edit = trolley.set(milk, 3);
+  const read = trolley.reprice('newworld');
+  await edit;
+  slow.resolve(view([line(milk)]));
+  await read;
+  assert.equal(trolley.quantity(milk), 2);
 });

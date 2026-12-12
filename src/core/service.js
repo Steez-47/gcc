@@ -476,7 +476,7 @@ export async function createService(
       if (isLink(text?.trim())) {
         const recipe = await readRecipe(text.trim());
         title = recipe.title;
-        entries = recipe.ingredients.slice(0, LIST_LIMIT).flatMap((line) => {
+        entries = recipe.ingredients.flatMap((line) => {
           const item = ingredientItem(line);
           // A weight in the line ("500g mince") sets how much loose food to get.
           return item ? [{ text: line, query: item.query, quantity: 1, size: parseSize(line), staple: item.staple, recipe: true }] : [];
@@ -486,31 +486,38 @@ export async function createService(
       }
       if (!entries.length) throw new Error('Nothing to look for. Put one item on each line.');
 
+      const remaining = entries.slice(LIST_LIMIT).map((entry) => entry.text);
+      entries = entries.slice(0, LIST_LIMIT);
+
       // What has been bought counts for far more than what was only added here.
       const usuals = await home.usuals(retailer).catch((error) => (console.warn(`Could not read your usuals: ${error.message}`), []));
       const usualIds = new Set(usuals.map((product) => product.id));
       const added = trolley.added(retailer).map((entry) => entry.product).filter((product) => !usualIds.has(product.id));
       const addedIds = new Set(added.map((product) => product.id));
       const notUsual = saved.notUsualIds(retailer);
-      const results = await mapConcurrent(entries, 5, async (entry) => {
+      // Reuse the store response, but rank each line against its own pack size.
+      const queries = [...new Set(entries.map((entry) => entry.query))];
+      const results = await mapConcurrent(queries, 5, async (query) => {
         try {
-          return { status: 'fulfilled', value: await adapter(retailer).list({ query: entry.query, diet: dietOf(retailer) }) };
+          return { status: 'fulfilled', value: await adapter(retailer).list({ query, diet: dietOf(retailer) }) };
         } catch (reason) {
           return { status: 'rejected', reason };
         }
       });
       if (results.every((result) => result.status === 'rejected')) throw results[0].reason;
-      const rows = entries.map((entry, index) => {
+      const byQuery = new Map(queries.map((query, index) => [query, results[index]]));
+      const rows = entries.map((entry) => {
+        const result = byQuery.get(entry.query);
         // The store's own "bought before" mark does not outweigh taking it off the usuals.
-        const found = (results[index].value?.products ?? []).map((product) => (notUsual.has(product.id) ? { ...product, boughtBefore: false } : product));
+        const found = (result.value?.products ?? []).map((product) => (notUsual.has(product.id) ? { ...product, boughtBefore: false } : product));
         const ids = new Set(found.map((product) => product.id));
         // Something you have had before may not be on the first page of results.
         const words = entry.query.toLowerCase().split(/\s+/).map((word) => word.replace(/s$/, ''));
         const mine = dietOf(retailer).length ? [] : [...usuals, ...added].filter((product) => !ids.has(product.id) && words.every((word) => product.name.toLowerCase().includes(word)));
         const options = rankChoices(entry, [...mine, ...found], usualIds, { addedIds }).map(({ product, usual }) => ({ product, usual, quantity: quantityFor(entry, product) }));
-        return { text: entry.text, staple: Boolean(entry.staple), failed: results[index].status === 'rejected', options };
+        return { text: entry.text, staple: Boolean(entry.staple), failed: result.status === 'rejected', options };
       });
-      return { title, rows };
+      return { title, rows, remaining };
     },
 
     /** The title and ingredients of a recipe page. */

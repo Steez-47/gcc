@@ -7,7 +7,7 @@ import path from 'node:path';
 import { priceLines } from './pricing.js';
 import { freshen } from './saved.js';
 import { CLEARANCE } from './shops.js';
-import { inUnit } from './units.js';
+import { hasEach, inUnit, quantityIn } from './units.js';
 
 const ADDED_LIMIT = 40; // how many products added here are remembered
 const PRICES_GOOD_FOR = 10 * 60000;
@@ -32,6 +32,7 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
   const remote = perShop(() => null);
   const seen = perShop(() => new Map());
   const queues = {};
+  const pricing = new Map(); // in-flight lookups, superseded by a store or card change
   const priced = {}; // when saved prices were last checked
   let saving = Promise.resolve();
   let dirReady = false;
@@ -139,10 +140,21 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
     const failed = [];
     await ensureStore(retailer);
     for (const { product, quantity } of waiting) {
-      const already = remote[retailer].lines.find((line) => line.id === product.id);
+      // Compare like units even if the account has onions by weight and the
+      // local trolley has them by the item (or vice versa).
+      const held = () => {
+        const line = remote[retailer].lines.find((entry) => entry.id === product.id);
+        if (!line) return 0;
+        if (Boolean(line.perKg) === Boolean(product.perKg)) return line.quantity;
+        if (!hasEach(product)) throw new Error('selling unit changed');
+        return quantityIn({ ...product, perKg: line.perKg }, line.quantity, Boolean(product.perKg));
+      };
       try {
-        // Keep the larger amount rather than adding, so nothing doubles up.
-        if (!already || already.quantity < quantity) remote[retailer] = await accounts[retailer].setQuantity(product, quantity);
+        if (held() < quantity) {
+          remote[retailer] = await accounts[retailer].setQuantity(product, quantity);
+          // Some stores accept a request but cap the quantity or omit the line.
+          if (held() < quantity) throw new Error('full quantity not confirmed, kept on this computer');
+        }
         delete data.local[retailer][product.id];
         moved++;
       } catch (error) {
@@ -162,13 +174,27 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
     const storeId = storeFor(retailer);
     const last = priced[retailer];
     if (!force && last && last.storeId === storeId && Date.now() - last.at < PRICES_GOOD_FOR) return view(retailer);
+    const active = pricing.get(retailer);
+    if (!force && active && active.storeId === storeId) return active.promise;
+    // A forced check invalidates both the old result and any slower lookup.
+    delete priced[retailer];
+    if (force) seen[retailer].clear();
+    const request = { storeId };
+    pricing.set(retailer, request);
+    request.promise = updatePrices(retailer, request).finally(() => {
+      if (pricing.get(retailer) === request) pricing.delete(retailer);
+    });
+    return request.promise;
+  }
+
+  async function updatePrices(retailer, request) {
     // A clearance item is checked a page at a time, so only what is in that trolley is.
     const priceable = retailer === CLEARANCE ? [data.local[retailer]] : [data.local[retailer], data.usuals[retailer]];
     const ids = [...new Set(priceable.flatMap(Object.keys))];
-    if (force) seen[retailer].clear();
     if (ids.length) {
       const fresh = new Map((await adapters[retailer].lookup(ids)).map((product) => [product.id, product]));
       await inTurn(retailer, async () => {
+        if (pricing.get(retailer) !== request) return;
         for (const entries of [data.local[retailer], data.usuals[retailer]]) {
           for (const id of ids) if (entries[id]) entries[id].product = freshen(entries[id].product, fresh.get(id));
         }
@@ -176,7 +202,7 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
         await save();
       });
     }
-    priced[retailer] = { at: Date.now(), storeId };
+    if (pricing.get(retailer) === request) priced[retailer] = { at: Date.now(), storeId: request.storeId };
     return view(retailer);
   }
 
@@ -217,6 +243,12 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
           try {
             await ensureStore(retailer);
             remote[retailer] = await accounts[retailer].setQuantity(product, wanted);
+            // A deliberate account edit supersedes a pending sign-in transfer.
+            // Otherwise the next refresh could undo a removal or reduction.
+            const confirmed = remote[retailer].lines.find((line) => line.id === product.id);
+            if (wanted ? confirmed?.quantity === wanted && Boolean(confirmed.perKg) === Boolean(product.perKg) : !confirmed) {
+              delete data.local[retailer][product.id];
+            }
           } catch (error) {
             // The session may have expired; find out so the UI can say so.
             status[retailer] = await accounts[retailer].status().catch(() => status[retailer]);
