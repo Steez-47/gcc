@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/). Nightly builds are not listed
 
 In Nightly builds, not yet in a release.
 
+## [3.0.0] - 2026-12-13
+
 ### Added
 
 - Review and copy matched items to another store from Compare, keeping the original trolley intact.
@@ -15,7 +17,6 @@ In Nightly builds, not yet in a release.
 - Save trolley items for later and restore them after a fresh stock check.
 - Review a set of cheaper swaps to bring an over-budget trolley within the spending limit.
 - See changes in line prices since the last session for the same quantities and units.
-
 - A **Glass** look, chosen under **Settings → Layout**: lighter and rounder, with floating panels on a soft wallpaper and the Inter typeface. It draws with no blur, filters or animated layout, so it is as easy on an old laptop as Classic, which stays the default. Both can be folded the same way.
 - A **kg / ea** switch on loose food that the store also sells by the item, such as onions at New World. By the item the price is for one of average weight, and the store charges what it weighs.
 - Ask GCC, an optional assistant that runs on your own ChatGPT plan. It suggests
@@ -31,6 +32,8 @@ In Nightly builds, not yet in a release.
 
 ### Changed
 
+- Refreshed app and installer icons with the new GCC brand and Penny illustrations.
+- Lower memory use across product lists, shelves and cross-store comparisons, with bundled release builds for faster start-up.
 - Your usual shop, your usuals, running low and buy again come only from your
   store account's order history. Things only added to the trolley are weaker
   suggestions.
@@ -46,6 +49,7 @@ In Nightly builds, not yet in a release.
 - On smaller or scaled screens the window no longer opens behind the taskbar, which hid the Ask GCC chat box.
 - The welcome screen no longer leaves the covered header reachable from the keyboard.
 - The end of an Ask GCC answer, or all of a very quick one, could be dropped before it showed.
+- Hardened account sessions, trolley sync, cheaper-swap pricing across shared deals, and Linux desktop icon updates.
 
 ## [2.0.0] - 2026-12-10
 
@@ -103,7 +107,8 @@ In Nightly builds, not yet in a release.
   store.
 - CSV and JSON export.
 
-[Unreleased]: https://github.com/Steez-47/gcc/compare/v2.0.0...main
+[Unreleased]: https://github.com/Steez-47/gcc/compare/v3.0.0...main
+[3.0.0]: https://github.com/Steez-47/gcc/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/Steez-47/gcc/compare/v1.2.0...v2.0.0
 [1.2.0]: https://github.com/Steez-47/gcc/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Steez-47/gcc/compare/v1.0.0...v1.1.0
