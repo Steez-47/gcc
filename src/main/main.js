@@ -13,6 +13,8 @@ applyAppTuning(app);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, '../renderer/index.html');
+// Packaged Windows apps inherit the SVG-derived icon embedded in GCC.exe.
+const appIcon = process.platform === 'win32' && app.isPackaged ? undefined : path.join(here, '../../assets/icon.png');
 const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz', 'www.crackerjack.co.nz', 'reducedtoclearonline.co.nz']);
 const USAGE_PAGE = 'https://chatgpt.com/settings/usage';
 const CALLS = [
@@ -274,7 +276,7 @@ function createWindow() {
     // No system title bar on any platform: the header is the title bar.
     frame: false,
     backgroundColor: '#101014',
-    icon: path.join(here, '../../assets/icon.png'),
+    icon: appIcon,
     autoHideMenuBar: true,
     // Nothing in the window needs spell checking, and its dictionaries cost memory.
     webPreferences: {
@@ -307,7 +309,7 @@ function watchPrices(service) {
         const note = new Notification({
           title: `${product.name} is ${rate}${deal}`,
           body: `At your price at ${SHOP_NAMES[product.shop] ?? (product.retailer === 'newworld' ? 'New World' : 'Woolworths')}.`,
-          icon: path.join(here, '../../assets/icon.png'),
+          icon: appIcon,
         });
         note.on('click', () => {
           if (window?.isMinimized()) window.restore();
