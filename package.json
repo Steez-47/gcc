@@ -25,7 +25,14 @@
     "appId": "io.github.steez47.gcc",
     "productName": "GCC",
     "files": [
-      "src/**",
+      "src/main/preload.cjs",
+      "src/renderer/**",
+      "!src/renderer/*.js",
+      "src/renderer/look-boot.js",
+      {
+        "from": ".bundle",
+        "to": "src"
+      },
       "assets/**",
       "package.json"
     ],
@@ -65,11 +72,19 @@
     },
     "portable": {
       "artifactName": "GCC-${version}-windows-portable.exe"
+    },
+    "beforePack": "scripts/bundle.mjs",
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "appImage": {
+      "compression": "zstd"
     }
   },
   "devDependencies": {
     "electron": "45.6.1",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2"
   },
   "desktopName": "gcc.desktop",
   "dependencies": {

@@ -5,7 +5,7 @@ name: Nightly
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'assets/**', 'scripts/installer.nsh', 'package.json', 'package-lock.json', '.github/workflows/nightly.yml']
+    paths: ['src/**', 'assets/**', 'scripts/installer.nsh', 'scripts/bundle.mjs', 'package.json', 'package-lock.json', '.github/workflows/nightly.yml']
   workflow_dispatch:
 
 concurrency:

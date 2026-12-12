@@ -13,8 +13,9 @@ applyAppTuning(app);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, '../renderer/index.html');
+const linuxIconSource = path.join(here, '../../assets/icon.png');
 // Packaged Windows apps inherit the SVG-derived icon embedded in GCC.exe.
-const appIcon = process.platform === 'win32' && app.isPackaged ? undefined : path.join(here, '../../assets/icon.png');
+const appIcon = process.platform === 'win32' && app.isPackaged ? undefined : linuxIconSource;
 const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz', 'www.crackerjack.co.nz', 'reducedtoclearonline.co.nz']);
 const USAGE_PAGE = 'https://chatgpt.com/settings/usage';
 const CALLS = [
@@ -330,10 +331,17 @@ function watchPrices(service) {
 // Lets Windows group the window with its shortcut on the taskbar.
 app.setAppUserModelId('io.github.steez47.gcc');
 
+function syncDesktopIcon() {
+  if (process.platform !== 'linux' || !app.isPackaged) return Promise.resolve();
+  return import('./desktop-icon.js')
+    .then(({ syncLinuxDesktopIcon }) => syncLinuxDesktopIcon({ sourceIcon: linuxIconSource, userData: app.getPath('userData') }))
+    .catch((error) => console.warn(`Could not sync desktop icon: ${error.message}`));
+}
+
 // Installing an update on quit, the AppImage updater runs the new file once and
-// waits for it. It must exit again rather than open a window.
+// waits for it. Refresh the desktop icon before exiting rather than opening a window.
 if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
-  app.exit(0);
+  Promise.race([syncDesktopIcon(), new Promise((resolve) => setTimeout(resolve, 4000))]).finally(() => app.exit(0));
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -345,11 +353,12 @@ if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
   app
     .whenReady()
     .then(async () => {
+      const loaded = createWindow();
+      loaded.then(() => syncDesktopIcon());
       const accounts = createAccounts();
       // The window comes first. What it needs from the saved data is waited for.
       // Reduced to Clear turns away Electron's Node requests as too many, but answers the browser's.
       const servicing = createService(app.getPath('userData'), { accounts, clearanceFetch: (url, options) => net.fetch(url, options) });
-      const loaded = createWindow();
       let updating;
       const ready = servicing.then((service) => {
         // Only once the window has shown its first page is the update library read in.

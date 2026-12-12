@@ -21,7 +21,7 @@ Get the latest build from the [Releases](https://github.com/Steez-47/gcc/release
 | --- | --- | --- |
 | Windows 10/11 (64-bit) | `GCC-…-windows-setup.exe` | Installer |
 | Windows 10/11 (64-bit) | `GCC-…-windows-portable.exe` | Runs without installing |
-| Linux (64-bit) | `GCC-…-linux-x86_64.AppImage` | `chmod +x`, then run. Needs FUSE 2 (`libfuse2`). |
+| Linux (64-bit) | `GCC-…-linux-x86_64.AppImage` | `chmod +x`, then run. Needs FUSE. |
 | Linux (64-bit) | `GCC-…-linux-x64.tar.gz` | Unpack and run `gcc-desktop` |
 
 The builds are **not code-signed**. Windows SmartScreen will warn the first time
