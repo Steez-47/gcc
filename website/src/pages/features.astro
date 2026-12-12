@@ -2,39 +2,32 @@
 import Base from '../layouts/Base.astro';
 import Shot from '../components/Shot.astro';
 ---
-<Base title="Features" description="What GCC does: browsing by aisle and shelf, trolleys, cheaper swaps, price history, shopping lists and more.">
+<Base title="Features" description="Shop by aisle, compare unit prices and find cheaper swaps at New World and Woolworths with GCC.">
   <h1>Features</h1>
-  <p class="lead">Start with your shopping list, compare the cost of each item and check out directly with your supermarket. See the <a href="/changelog/">changelog</a> for upcoming features.</p>
+  <p class="lead">Start with a recipe, a shopping list or a walk down the aisles at New World or Woolworths. <a href="/#tour">Watch the shopping tour</a>.</p>
+  <p class="notice">The screenshots show New World while signed out, using the optional <strong>Glass</strong> look in <a href="/install/#nightly">Nightly</a>. Classic is the default. Prices and availability vary by store and date.</p>
 
-  <h2>Shop aisle by aisle</h2>
-  <p>Pick a department to browse its aisles. New World groups similar products on shelves and sorts specials by department. Woolworths shows each aisle as a single list. You can compare pack sizes and unit prices at both stores.</p>
-  <Shot name="aisle" alt="The Pantry department shown as rows of shelves" caption="A department, shelf by shelf." />
+  <h2>Find the ingredients</h2>
+  <p>Open <strong>Shopping list</strong> and paste a list or recipe link. Check the matches before adding them. For a meal you cook often, save the trolley as a bundle to use again.</p>
+  <p>Prefer to browse? Open a department and pick an aisle. New World groups similar products on shelves, so you can compare packs side by side.</p>
+  <Shot name="aisle" alt="The Pantry department at New World in GCC" caption="Start in Pantry to find dried pasta." />
 
-  <h2>Compare products</h2>
-  <p>Open an item to see photos, ingredients, allergens, nutrition and price history. Set a price watch or check the price at the other store. Unless the barcodes match, GCC can only estimate which products are the same.</p>
-  <Shot name="product" alt="A product panel with price history and a price watch" caption="A product panel." />
+  <h2>Compare packs and prices</h2>
+  <p>Sort by unit price to compare different pack sizes. Open a product to check ingredients, allergens and nutrition where available. For allergies, always read the label.</p>
+  <Shot name="product" alt="Product details for a pack of pasta at New World" caption="Review the ingredients and set a price watch for penne." />
+  <p>GCC builds a price history on your computer. Set a <strong>Price watch</strong> to get a notification when an item reaches your target price while GCC is open.</p>
 
-  <h2>Trolley and checkout</h2>
-  <p>While you are signed out the trolley is saved on your computer. Signed in, it is your real account trolley. You check out on the store's own page; GCC never places an order.</p>
+  <h2>Stay within budget</h2>
+  <p>Set a budget and review <strong>Cheaper swaps</strong> before checkout. GCC estimates which products are similar, so check the size and variety before accepting a swap.</p>
+  <Shot name="swaps" alt="Cheaper swaps showing trolley items above suggested alternatives" caption="Compare each suggestion with the item already in your trolley." />
+  <p>GCC includes multibuys in the estimate. If you don’t have a Clubcard or Everyday Rewards card, switch it off under <strong>Settings → Shopping → Membership cards</strong> to exclude member prices.</p>
+  <Shot name="settings" alt="GCC settings in the Glass look" caption="Use Settings to change stores, membership cards and layout." />
 
-  <h2>Save money</h2>
-  <ul>
-    <li><strong>Cheaper swaps:</strong> the same kind of thing at a lower price, one at a time or all at once. They are best guesses from product names, so read them.</li>
-    <li><strong>Multibuys</strong> counted in the estimate, with a nudge when one more item completes one. These totals have not been checked against a member's trolley.</li>
-    <li><strong>Price history</strong> from the day you install, and <strong>price watches</strong> checked while GCC is open.</li>
-    <li>A <strong>budget</strong>, and sorting by price, unit price or protein per dollar.</li>
-    <li><strong>Membership cards:</strong> switch off Clubcard or Everyday Rewards to see only the prices anyone pays.</li>
-  </ul>
-  <Shot name="swaps" alt="The Cheaper swaps panel showing current items above cheaper alternatives" caption="Cheaper swaps." />
+  <h2>Check out with your supermarket</h2>
+  <p>While you’re signed out, GCC saves your trolley on your computer. Sign in to shop with your account trolley. Review the final prices and place your order on the supermarket’s own page.</p>
+  <p class="notice">Testing with real accounts has been limited for trolley syncing, checkout, Everyday Rewards, purchase history and New World sign-in.</p>
 
-  <h2>Save time</h2>
-  <ul>
-    <li>Type or paste a <strong>shopping list</strong> or a recipe link, and check the matches before adding.</li>
-    <li>Save a trolley as a <strong>bundle</strong> and add it again in one click.</li>
-    <li><strong>Dietary needs</strong> filters at New World. For allergies, read the label.</li>
-    <li>Everyday Rewards at Woolworths: balance, Boosts and using Rewards on an order.</li>
-    <li>Export a store's product list as CSV or JSON.</li>
-  </ul>
-  <Shot name="settings" alt="GCC's settings, with stores, membership cards and layout" caption="Settings." />
-  <p class="notice">Several signed-in features have had little or no testing with real accounts, including trolley syncing, checkout, Everyday Rewards, purchase history and New World sign-in.</p>
+  <h2>What’s in Nightly</h2>
+  <p>Try <a href="/ask-gcc/">Ask GCC</a> for recipe suggestions, save items for later or use <strong>Compare</strong> to copy matches to another store without changing your original trolley. Check how many items matched before comparing totals.</p>
+  <p>See the <a href="/changelog/">changelog</a> for the full list of unreleased changes.</p>
 </Base>

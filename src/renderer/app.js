@@ -171,13 +171,13 @@ const proteinKey = (product) => `${product.retailer}:${state.settings.stores[pro
 // Move only the visible pane, never thousands of individual products. A quick
 // second navigation replaces the first animation without delaying the action.
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-function reveal(pane, offset) {
+const foldTiming = { duration: 420, easing: 'cubic-bezier(0.25, 0.6, 0.3, 1)' };
+function reveal(pane, offset, timing = { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }) {
   if (reducedMotion.matches) return;
   for (const animation of pane.getAnimations()) if (animation.id === 'reveal') animation.cancel();
   pane.animate([{ opacity: 0.72, translate: offset }, { opacity: 1, translate: '0 0' }], {
     id: 'reveal',
-    duration: 240,
-    easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+    ...timing,
   });
 }
 
@@ -196,8 +196,8 @@ function toggleFold(key) {
   if (!$('#app').getAnimations().some((animation) => animation.transitionProperty === 'grid-template-columns')) {
     measureRows();
     const left = key === 'foldLeft';
-    reveal(left ? $('#rail') : $('#cart'), left ? '-12px 0' : '12px 0');
-    reveal($('#main'), left === state[key] ? '12px 0' : '-12px 0');
+    reveal(left ? $('#rail') : $('#cart'), left ? '-12px 0' : '12px 0', foldTiming);
+    reveal($('#main'), left === state[key] ? '12px 0' : '-12px 0', foldTiming);
   }
 }
 

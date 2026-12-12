@@ -2,24 +2,26 @@
 import Base from '../layouts/Base.astro';
 import Shot from '../components/Shot.astro';
 ---
-<Base title="Ask GCC" description="Ask GCC is an optional shopping assistant in GCC that runs on your own ChatGPT plan.">
+<Base title="Ask GCC" description="Turn a recipe into product suggestions at your local store with Ask GCC, an optional assistant in GCC Nightly.">
   <h1>Ask GCC</h1>
-  <p class="lead">An optional assistant that runs on your own ChatGPT plan, so GCC needs no API key and no server.</p>
-  <p class="notice"><strong>Not in a full release yet.</strong> Ask GCC is currently in Nightly builds only. To try it, turn on <strong>Settings → Try new versions early (Nightly)</strong>. Nightly builds may be broken.</p>
-  <Shot name="ask-gcc" alt="The Ask GCC page with a Continue with ChatGPT button" caption="Ask GCC before signing in." />
-  <h2>What you can ask</h2>
-  <ul>
-    <li>“Three cheap dinners.”</li>
-    <li>“What am I about to run out of?”</li>
-    <li>“Make my trolley cheaper.”</li>
-    <li>Or paste a recipe link.</li>
-  </ul>
-  <p>It can search and browse your store, read product details and price history, and look at your trolley and what you buy often. It <strong>suggests</strong>; you press Add or Swap. It cannot change your trolley, check out or place an order.</p>
-  <h2>Which stores it uses</h2>
-  <p>Only the one you are shopping at, unless you say otherwise. Press <strong>+</strong> beside the question box to add another, or switch it on in <strong>Settings → Ask GCC</strong>. A store you add stays added until you remove it. With both supermarkets it can compare them, and each suggestion goes into its own store's trolley.</p>
-  <h2>What you need</h2>
-  <p>A ChatGPT Go, Plus, Pro or Business plan, and an internet connection. It uses OpenAI's <a href="https://developers.openai.com/siwc/token-sharing-open-source">ChatGPT plan usage for open-source apps</a>, which OpenAI calls a preview.</p>
-  <h2>What is sent to OpenAI</h2>
-  <p>Only if you sign in with ChatGPT, and as each question calls for it: what you ask and the products it looks up, and, for each store you let it use, your trolley and what you have added to it before, what you buy often, saved bundles and price watches, budget, dietary needs and your store location. Your store sign-ins and name are not sent.</p>
-  <p>It can be wrong. Check what you add, and read the label for allergies.</p>
+  <p class="lead">“I have penne. Find the rest for tomato and basil pasta for two.”</p>
+  <p>Ask GCC can find tomatoes, basil and other ingredients at your store. Check the pack sizes and prices, then press <strong>Add</strong> on the suggestions you want. <a href="/#tour">Watch the animated shopping tour</a>.</p>
+  <p class="notice"><strong>Nightly only.</strong> Ask GCC uses your own ChatGPT plan. You can also paste a recipe link into <strong>Shopping list</strong> in the stable release without ChatGPT.</p>
+  <Shot name="ask-gcc" alt="Ask GCC suggesting New World products for a tomato pasta recipe" caption="Scripted conversation with New World listings. Prices and availability are illustrative." />
+
+  <h2>Try it in Nightly</h2>
+  <ol>
+    <li><a href="/install/#nightly">Enable Nightly</a>, then open <strong>Ask GCC</strong> beside the aisles.</li>
+    <li>Choose <strong>Continue with ChatGPT</strong> and sign in through your browser. You’ll need an internet connection and a Go, Plus, Pro or Business plan.</li>
+    <li>Paste a recipe link or describe dinner. Mention how many people you’re feeding and what you already have.</li>
+  </ol>
+  <p>Ask GCC can suggest cheaper alternatives. Only you can approve an <strong>Add</strong> or <strong>Swap</strong>. The assistant can’t check out or place an order. Check suggestions carefully and read the label for allergens.</p>
+
+  <h2>Compare stores</h2>
+  <p>Ask GCC starts with your current store. Use <strong>+</strong> beside the question box to add another, then ask “Is this pasta cheaper there?” Only available matches of the same size count towards savings. Each suggestion goes into its own store’s trolley when you add it.</p>
+  <p>Stores stay enabled until you remove them. Manage them in <strong>Settings → Ask GCC</strong>.</p>
+
+  <h2>What OpenAI receives</h2>
+  <p>After you sign in with ChatGPT, GCC sends OpenAI your question and the products it looks up. Depending on the question, it may share your trolley, past additions, frequent purchases, bundles, price watches, budget, dietary needs and location for each enabled store. GCC keeps your name and supermarket sign-ins private.</p>
+  <p>Learn about <a href="https://developers.openai.com/siwc/token-sharing-open-source">OpenAI’s preview for open-source apps</a> or <a href="https://chatgpt.com/settings/usage">check your ChatGPT usage</a>.</p>
 </Base>

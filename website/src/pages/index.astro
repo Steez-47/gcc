@@ -1,63 +1,153 @@
 ---
-import penny from "../../../assets/icon.svg?url";
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import Meadow from '../components/Meadow.astro';
+import Tour from '../components/Tour.astro';
 import peek from '../../../assets/penny-peek.svg?url';
-const views = [
-  {name:'home', icon:'basket', label:'Shop', alt:'GCC home showing weekly price drops and a four-item trolley', text:'Choose your local Woolworths or New World, browse specials and fill your trolley.'},
-  {name:'swaps', icon:'swap', label:'Cheaper swaps', alt:'GCC comparing trolley items with lower-priced alternatives', text:'Compare similar items by unit price and decide which swaps are worth making.'},
-  {name:'product', icon:'chart', label:'Price history', alt:'Product details with price history and a price watch', text:'See how prices have changed since you installed GCC and set a watch for a price drop.'},
-];
 ---
-<Base description="Compare prices at Woolworths and New World, find cheaper swaps and plan your grocery shop with GCC, a free desktop app for New Zealand.">
-  <section class="hero wrap">
-    <div>
-      <p class="eyebrow">Grocery Cart Compare</p>
-      <h1>Shop smarter.<br/><span>Spend less.<svg viewBox="0 0 410 26" preserveAspectRatio="none" aria-hidden="true"><path d="M5 17Q173-12 401 11Q408 13 404 17Q221 6 17 25Q0 26 5 17" fill="#ffbe44"/></svg></span></h1>
-      <p class="intro">Compare prices at Woolworths and New World, find cheaper swaps and plan your weekly shop in one free app for New Zealand.</p>
+<Base description="Compare prices at Woolworths and New World, find cheaper swaps and plan your weekly shop with GCC, a free desktop app for New Zealand.">
+  <section class="hero">
+    <Meadow />
+    <div class="pitch">
+      <h1>Shop smarter. <span>Spend less.<svg viewBox="0 0 420 24" preserveAspectRatio="none" aria-hidden="true"><path d="M4 19Q170-9 410 11Q421 14 414 18Q209 6 16 24Q-3 25 4 19" fill="#ffb526"/></svg></span></h1>
+      <p>Compare prices and find cheaper swaps at <strong>Woolworths</strong> and <strong>New World</strong> in one free desktop app for New Zealand.</p>
       <div class="actions">
         <a class="button" href="/download/"><Icon name="download"/>Download GCC</a>
-        <a class="button plain" href="#tour">See how it works<Icon name="down" size={18}/></a>
+        <a class="button plain" id="watch" href="#tour"><Icon name="play" size={17}/>Watch the tour</a>
       </div>
-      <p class="meta">Windows &amp; Linux <span>·</span> Free &amp; open source</p>
+      <div class="platforms">Windows &amp; Linux <span>·</span> Free &amp; open source</div>
     </div>
-    <div class="art">
-      <img src="/basket.svg" width="620" height="530" alt="" fetchpriority="high"/>
-      <img class="penny" src={penny} width="512" height="512" alt="Penny Price, the GCC mascot"/>
-    </div>
+    <Tour />
   </section>
-  <section id="tour">
-    <div class="wrap">
-      <div class="tour-head">
-        <h2>Inside GCC</h2>
-        <div class="selector" role="group" aria-label="Choose an app preview">
-          {views.map((v,i) => <button aria-pressed={i===0 ? 'true':'false'} data-view={v.name}><Icon name={v.icon} size={18}/>{v.label}</button>)}
-        </div>
-      </div>
-      <div aria-live="polite">
-        {views.map((v,i) => <div id={v.name} class="preview" hidden={i!==0}>
-          <p>{v.text}</p>
-          <a class="zoom" href={'/screenshots/'+v.name+'.webp'}>
-            <img src={'/screenshots/'+v.name+'.webp'} width="2880" height="1800" alt={v.alt} loading="lazy"/>
-            <span><Icon name="expand"/></span>
-          </a>
-        </div>)}
-      </div>
-      <div class="caption">Screenshots use sample products and prices. <a href="/features/">Explore all features <Icon name="arrow" size={17}/></a></div>
+  <section class="wrap savings">
+    <div>
+      <div class="kicker"><Icon name="swap" size={18}/>Cheaper swaps</div>
+      <h2>One last look before checkout.</h2>
+      <p>Keep the penne. Save on the milk and bread. GCC compares unit prices and shows how much you’d save on each swap.</p>
+      <a class="more" href="/features/">Explore all features <Icon name="arrow" /></a>
     </div>
+    <a class="comparison zoom" href="/screenshots/swaps.webp">
+      <img src="/screenshots/swaps.webp" alt="GCC suggests lower-priced milk and bread, saving $1.37 in this trolley." width="2016" height="1260" loading="lazy"/>
+      <span><Icon name="expand" size={18}/></span>
+    </a>
   </section>
-  <section class="wrap end">
+  <section class="end">
     <h2>Ready for your next shop?</h2>
-    <p>Browse without a store account. When you’re ready to pay, check your trolley and final prices on the supermarket’s own checkout page.</p>
+    <p>Browse without a store account. Sign in when you’re ready to check out on your supermarket’s own site.</p>
     <a class="button" href="/download/"><img class="peek" src={peek} width="80" height="67" alt="" loading="lazy"/><Icon name="download"/>Get GCC for free</a>
   </section>
 </Base>
-<script>
-  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-view]');
-  buttons.forEach(button => button.onclick = () => {
-    buttons.forEach(item => {
-      item.setAttribute('aria-pressed',String(item === button));
-      document.getElementById(item.dataset.view!)!.hidden = item !== button;
-    });
-  });
-</script>
+
+<style>
+  .hero {
+    --scene: clamp(436px, 33.5vw, 510px);
+    position:relative;
+    background: linear-gradient(#caeeff 0, #e5f7ff calc(var(--scene) * .54), #fffde6 var(--scene), var(--paper) var(--scene));
+  }
+  .pitch {
+    position:relative;
+    height: var(--scene);
+    text-align:center;
+    padding:clamp(125px, 9.8vw, 158px) 20px 0;
+  }
+  h1 {
+    font-size:clamp(54px, 6vw, 92px);
+    line-height:1.06;
+    letter-spacing:-.054em;
+    word-spacing:.042em;
+    font-weight:830;
+    animation:open .68s var(--ease) both;
+  }
+  h1 span { color:var(--green); display:inline-block; position:relative; }
+  h1 svg {
+    position:absolute; width:99%; height:.27em; left:1%; bottom:-.15em;
+    animation: draw .68s .36s var(--ease) both;
+  }
+  .pitch p {
+    max-width: 640px;
+    margin: 28px auto 0;
+    color:#314f49;
+    font-size:clamp(18px, 1.5vw, 22px);
+    line-height:1.48;
+    letter-spacing:-.012em;
+    text-wrap:balance;
+    animation:open .66s .1s var(--ease) both;
+  }
+  strong { white-space:nowrap; font-weight:680; color:var(--ink); }
+  .actions { justify-content:center; margin-top:26px; animation:open .66s .18s var(--ease) both; }
+  .actions .button:first-child { box-shadow:0 4px 0 #064b31; }
+  .actions .button:first-child:hover { box-shadow:0 7px 0 #064b31; }
+  .actions .button:first-child:active { box-shadow:0 1px 0 #064b31; }
+  .platforms { font-size:15px; color:#425e52; font-weight:500; margin-top:16px; animation:open .66s .22s var(--ease) both; }
+  .platforms span { padding:0 7px; }
+  @keyframes draw { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0); } }
+  @keyframes open { from { opacity:0; transform:translateY(16px); } }
+  .savings {
+    max-width:1060px;
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    align-items:center;
+    gap:8%;
+    margin:clamp(74px, 8vw, 140px) auto;
+  }
+  .kicker, .more { display:inline-flex; align-items:center; gap:9px; color:var(--green); font-weight:690; }
+  .kicker { margin-bottom:18px; font-size:16px; }
+  .more { text-decoration:none; margin-top:22px; }
+  .more :global(svg) { transition:translate .3s var(--ease); }
+  .more:hover :global(svg) { translate:5px 0; }
+  .savings p, .end p { margin:20px auto 0; color:var(--text); font-size:20px; line-height:1.55; }
+  .comparison {
+    aspect-ratio:1.1; border-radius:26px; background:linear-gradient(135deg,#e0d2ff,#c2edf8);
+    padding:7% 0 0; overflow:hidden; box-shadow:0 1px 0 #09263512;
+  }
+  .comparison img {
+    width:197%; margin:-9.4% 0 0 -105.5%; max-width:none;
+    clip-path:inset(8.45% 1.05% 0 57.6% round 17px);
+    transition:translate .45s var(--ease); transform:none;
+  }
+  .comparison:hover img { translate:0 -6px; }
+  .comparison span { display:grid; place-items:center; width:38px; height:38px; border-radius:50%; background:white; position:absolute; bottom:12px; right:12px; box-shadow:0 2px 8px #102f2720; }
+  .end { background:linear-gradient(var(--paper),#def2df); text-align:center; padding:28px 20px 90px; }
+  .end p { max-width:540px; }
+  .end .button { position:relative; margin-top:104px; }
+  .peek { position:absolute; bottom:100%; left:50%; translate:-50% 0; transition:transform .35s var(--ease); }
+  .end .button:hover .peek { transform:rotate(-8deg); }
+  @supports (animation-timeline:view()) {
+    .savings > *, .end h2, .end p, .end .button {
+      animation:open linear both;
+      animation-timeline:view();
+      animation-range:entry 0% entry 75%;
+    }
+  }
+  @media (max-width:960px) {
+    .pitch { padding-top:118px; }
+    .pitch p { max-width:560px; }
+    .hero { --scene:420px; }
+    .savings { gap:5%; }
+  }
+  @media (max-width:760px) {
+    .hero { --scene:525px; }
+    .pitch { padding:105px 16px 0; }
+    h1 { font-size:clamp(46px,11.4vw,65px); }
+    h1 span { display:table; margin:auto; }
+    .pitch p { max-width:495px; margin-top:22px; font-size:18px; }
+    .actions { gap:10px; margin-top:23px; }
+    .actions .button { font-size:15px; padding:0 17px; min-height:49px; gap:7px; }
+    .platforms { font-size:14px; margin-top:15px; }
+    .savings { display:flex; flex-direction:column; align-items:stretch; gap:28px; max-width:520px; }
+    .savings p, .end p { font-size:18px; }
+    .end { padding:0 20px 68px; }
+  }
+  @media (max-width:480px) {
+    .hero { --scene:max(475px, 105vw); }
+    .pitch { padding-top:98px; }
+    h1 { font-size:clamp(42px,12.4vw,59px); }
+    .pitch p { font-size:17px; max-width:365px; text-wrap:pretty; }
+    .actions .button { font-size:14px; min-height:47px; padding:0 13px; gap:6px; }
+  }
+  @media (max-width:365px) {
+    .platforms { font-size:13px; }
+    .actions { gap:6px; }
+    .actions .button { font-size:13px; padding:0 9px; }
+  }
+</style>

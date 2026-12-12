@@ -102,7 +102,8 @@ body { background: var(--canvas); font-family: Inter, Archivo, system-ui, 'Segoe
 .nav::before { content: ''; position: absolute; left: 0; width: 3px; height: 18px; border-radius: 3px; background: var(--store); transform: scaleY(0); transition: transform 0.22s var(--ease); }
 .nav.on::before { transform: scaleY(1); }
 .dept.here > .deptRow .nav:not(.on) { background: rgb(30 30 70 / 5%); }
-.drop { transition: opacity 0.18s, background-color 0.16s; }
+.nav span { transition: opacity 300ms; }
+.drop { transition: opacity 300ms, background-color 0.16s; }
 .drop:hover { background: rgb(30 30 70 / 7%); }
 .sub > div { border-left-color: rgb(30 30 70 / 10%); }
 .sub button:hover { background: rgb(30 30 70 / 6%); }
@@ -241,6 +242,8 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 .full, .mini { bottom: 10px; left: 10px; border-radius: 22px; background: var(--glass); box-shadow: var(--panel); }
 .full { width: calc(var(--open-right) - 20px); padding-bottom: 10px; }
 .mini { right: 10px; width: auto; padding-top: 10px; }
+#app .full, #app.foldRight .mini { transition: opacity 300ms 120ms, visibility 0s; }
+#app.foldRight .full, #app .mini { transition: opacity 180ms, visibility 0s 180ms; }
 .ch { padding: 12px 12px 6px 18px; }
 .cartCount { background: var(--store); color: white; }
 .ch h3 { font-size: 18px; letter-spacing: -0.02em; }
