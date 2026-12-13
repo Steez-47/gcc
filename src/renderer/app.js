@@ -12,6 +12,7 @@ import { createHome } from './home.js';
 import { appendPage, emptyListing, readProtein } from './listing.js';
 import { anchorAt, createNavigation, offsetFor } from './navigation.js';
 import { createRewards } from './rewards.js';
+import { bindSearch } from './search.js';
 import { createSettings } from './settings.js';
 import { createTitleBar } from './titlebar.js';
 import { createTools } from './tools.js';
@@ -484,6 +485,7 @@ function go(section, { anyDiet = false, revisit } = {}) {
   if (section.aisle) state.openAisles.add(aisleKey(section.department));
   $('#main').scrollTop = 0;
   if (from !== section) reveal($('#main'), '0 10px');
+  $('#recent').hidden = true;
   $('#query').value = section.kind === 'search' ? section.query : '';
   const atHome = section.kind === 'home';
   const asking = section.kind === 'assistant';
@@ -1252,42 +1254,6 @@ function noCardSpecials() {
   ];
 }
 
-// ---------------------------------------------------------------- recent searches
-
-const RECENT = 'recentSearches';
-const recentSearches = () => {
-  try {
-    return JSON.parse(localStorage.getItem(RECENT)) ?? [];
-  } catch {
-    return [];
-  }
-};
-const keepSearches = (list) => {
-  try {
-    localStorage.setItem(RECENT, JSON.stringify(list.slice(0, 6)));
-  } catch {
-    // Only a convenience.
-  }
-};
-
-function showRecent() {
-  const box = $('#recent');
-  const list = recentSearches();
-  box.hidden = !list.length || $('#query').value.trim() !== '';
-  if (box.hidden || box.contains(document.activeElement)) return;
-  box.replaceChildren(
-    el('header', {}, el('b', {}, 'Recent searches'), el('button', { type: 'button', onclick: () => (keepSearches([]), (box.hidden = true)) }, 'Clear')),
-    ...list.map((query) =>
-      el('button', { type: 'button', class: 'recentRow', onclick: () => ((box.hidden = true), $('#query').blur(), search(query)) }, icon('recent'), el('span', { class: 'ell' }, query)),
-    ),
-  );
-}
-
-function search(query) {
-  keepSearches([query, ...recentSearches().filter((entry) => entry.toLowerCase() !== query.toLowerCase())]);
-  go({ kind: 'search', query });
-}
-
 // ---------------------------------------------------------------- start
 
 new IntersectionObserver(
@@ -1340,52 +1306,27 @@ $('#back').addEventListener('click', () => travel());
 document.addEventListener('mouseup', (event) => {
   if ((event.button === 3 || event.button === 4) && $('#welcome').hidden && !document.querySelector('dialog[open]')) travel(event.button === 4);
 });
+$('.searchIcon').replaceWith(icon('search'));
+const focusSearch = bindSearch((query) => go({ kind: 'search', query }));
 document.addEventListener('keydown', (event) => {
   if (!$('#welcome').hidden || document.querySelector('dialog[open]') || event.isComposing) return;
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
-    if (trolley.find()) event.preventDefault();
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+    if (event.key.toLowerCase() === 'f' && trolley.find()) event.preventDefault();
+    if (event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      focusSearch();
+    }
     return;
   }
   if (event.altKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
     event.preventDefault();
     travel(event.key === 'ArrowRight');
-  }
-});
-$('.searchIcon').replaceWith(icon('search'));
-$('#searchForm').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const query = $('#query').value.trim();
-  if (query) {
-    $('#recent').hidden = true;
-    search(query);
-  }
-});
-for (const type of ['focus', 'click', 'input']) $('#query').addEventListener(type, showRecent);
-// Pressing inside the list must not take focus from the box and close it first.
-$('#recent').addEventListener('mousedown', (event) => event.preventDefault());
-$('#searchForm').addEventListener('focusout', (event) => {
-  if (!event.currentTarget.contains(event.relatedTarget)) $('#recent').hidden = true;
-});
-$('#searchForm').addEventListener('keydown', (event) => {
-  const box = $('#recent');
-  if (box.hidden) return;
-  if (event.key === 'Escape') {
-    // Focusing the box opens the list, so it is closed afterwards.
-    $('#query').focus();
-    box.hidden = true;
     return;
   }
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-  event.preventDefault();
-  const stops = [$('#query'), ...box.querySelectorAll('.recentRow')];
-  const at = stops.indexOf(document.activeElement);
-  stops[(at + (event.key === 'ArrowDown' ? 1 : stops.length - 1)) % stops.length].focus();
-});
-document.addEventListener('keydown', (event) => {
-  if (event.target?.closest?.('input, select, textarea') || document.querySelector('dialog[open]') || event.ctrlKey || event.metaKey) return;
+  if (event.target?.closest?.('input, select, textarea') || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === '[') toggleFold('foldLeft');
   else if (event.key === ']') toggleFold('foldRight');
-  else if (event.key === '/') $('#query').focus();
+  else if (event.key === '/') focusSearch();
   else return;
   event.preventDefault();
 });
