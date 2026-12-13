@@ -8,6 +8,7 @@ import { compareLine } from './compare.js';
 import { searchOtherStore } from './counterpart.js';
 import { createHomeData } from './home.js';
 import { jsonFile } from './jsonfile.js';
+import { createMemo } from './memo.js';
 import { multibuySpecials } from './multibuy.js';
 import { createNewWorld, DEFAULT_STORE, DIETS } from './newworld.js';
 import { createPriceHistory, priceVerdict } from './prices.js';
@@ -36,34 +37,6 @@ const LIST_CACHE_TTL_MS = 3 * 60000;
 const DETAIL_CACHE_MAX = 100;
 const DETAIL_CACHE_TTL_MS = 5 * 60000;
 
-/** Bounded LRU + TTL cache that deduplicates in-flight promises and evicts rejections. */
-function createLruCache(max, ttlMs) {
-  const entries = new Map();
-  return {
-    get(key, compute) {
-      const now = Date.now();
-      const hit = entries.get(key);
-      if (hit && now - hit.at < ttlMs) {
-        entries.delete(key);
-        entries.set(key, hit);
-        return hit.promise;
-      }
-      const promise = Promise.resolve().then(compute);
-      const record = { at: now, promise };
-      entries.delete(key);
-      entries.set(key, record);
-      if (entries.size > max) entries.delete(entries.keys().next().value);
-      promise.catch(() => {
-        if (entries.get(key) === record) entries.delete(key);
-      });
-      return promise;
-    },
-    clearPrefix(prefix) {
-      for (const key of entries.keys()) if (key.startsWith(prefix)) entries.delete(key);
-    },
-  };
-}
-
 /** Runs `fn` over `items` with bounded concurrency, preserving item order. */
 async function mapConcurrent(items, limit, fn) {
   const results = new Array(items.length);
@@ -91,8 +64,8 @@ export async function createService(
   const downloads = new Map();
   const comparisonRefreshes = new Map();
   const savedRefreshes = new Map();
-  const listCache = createLruCache(LIST_CACHE_MAX, LIST_CACHE_TTL_MS);
-  const detailCache = createLruCache(DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS);
+  const listCache = createMemo(null, { max: LIST_CACHE_MAX, ttlMs: LIST_CACHE_TTL_MS });
+  const detailCache = createMemo(null, { max: DETAIL_CACHE_MAX, ttlMs: DETAIL_CACHE_TTL_MS });
   // `retailer` stays null until the shopper has picked where to shop.
   // `storePicked` marks a location chosen in the app, which a store account does not override.
   let settings = { retailer: null, stores: { woolworths: '', newworld: DEFAULT_STORE }, storePicked: {}, cards: { woolworths: true, newworld: true }, budgetCents: null, diet: [], nightly: false, clearance: false, clearanceFilters: [], askStores: [] };
@@ -215,8 +188,10 @@ export async function createService(
 
   const forgetRetailerCache = (retailer) => {
     savedRefreshes.delete(retailer);
-    listCache.clearPrefix(`${retailer}:`);
-    detailCache.clearPrefix(`${retailer}:`);
+    const matches = (key) => key.startsWith(`${retailer}:`);
+    listCache.forget(matches);
+    detailCache.forget(matches);
+    shelves.forget(matches);
   };
 
   const saveSettings = () => settingsFile.save(settings);
@@ -229,11 +204,11 @@ export async function createService(
 
   // A line from a New World account trolley may not say which shelf it is on.
   // All such are asked for in one request, shared by every swap being looked for.
-  const shelves = createLruCache(4, LIST_CACHE_TTL_MS);
+  const shelves = createMemo(null, { max: 4, ttlMs: LIST_CACHE_TTL_MS });
   async function shelvesOf(retailer, lines) {
     const ids = retailer === 'newworld' ? lines.filter((line) => !line.product.subcategory).map((line) => line.product.id) : [];
     if (!ids.length) return new Map();
-    const found = shelves.get(`${settings.stores[retailer]}:${ids}`, () => adapter(retailer).lookup(ids));
+    const found = shelves.get(`${retailer}:${settings.stores[retailer]}:${ids}`, () => adapter(retailer).lookup(ids));
     // Without it, each line still finds its own shelf.
     return new Map((await found.catch(() => [])).map((product) => [product.id, product.subcategory]));
   }
@@ -398,8 +373,11 @@ export async function createService(
 
     async priceHistory(retailer, product) {
       adapter(retailer);
-      if (!history.summary(retailer, bookOf(retailer), product.id)) await adapter(retailer).lookup([product.id]).catch(() => {});
-      const summary = history.summary(retailer, bookOf(retailer), product.id);
+      let summary = history.summary(retailer, bookOf(retailer), product.id);
+      if (!summary) {
+        await adapter(retailer).lookup([product.id]).catch(() => {});
+        summary = history.summary(retailer, bookOf(retailer), product.id);
+      }
       return { summary, verdict: priceVerdict(summary, { special: Boolean(product.special) }), watch: saved.watch(retailer, product.id) };
     },
 
@@ -609,6 +587,7 @@ export async function createService(
     },
 
     async signedOut(retailer) {
+      forgetRetailerCache(retailer);
       home.forget(retailer);
       accounts[retailer].forget();
       return trolley.signedOut(retailer);
@@ -620,12 +599,8 @@ export async function createService(
       const store = adapter(retailer);
       const fullOptions = { ...options, diet: anyDiet ? [] : dietOf(retailer) };
       const key = `${retailer}:${settings.stores[retailer]}:${hasCard(retailer)}:${JSON.stringify(fullOptions)}`;
-      return listCache.get(key, async () => {
-        const result = await store.list(fullOptions);
-        // Half an answer (one of the clearance shops was down) is asked for afresh next time.
-        if (result.notice) listCache.clearPrefix(key);
-        return result;
-      });
+      // A partial response (one clearance shop is down) can be retried.
+      return listCache.get(key, () => store.list(fullOptions), (result) => !result.notice);
     },
     detail,
     /** One destination per request so a slow store never holds up another on screen. */

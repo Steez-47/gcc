@@ -1,24 +1,72 @@
-// Asking a store the same question twice costs a second on a polite client, and
-// the answers (the list of stores, the aisles) hardly ever change.
-
-/**
- * `work(key)` is run at most once at a time for each key, and a good answer is
- * kept for `ttlMs`. Callers that arrive while it is running share it. A failure
- * is never kept, so the next caller tries again. Past `max` keys the oldest go.
- */
+// Share in-flight store reads and keep good answers for a limited time.
+// A hit moves the entry to the back of the eviction order without renewing
+// the price or stock information in it.
 export function createMemo(work, { ttlMs = 10 * 60 * 1000, max = Infinity, now = Date.now } = {}) {
   const held = new Map();
+  let timer;
+
+  // One timer per cache, even when a long search visits hundreds of pages.
+  // Expired answers should be released even if the shopper leaves GCC idle.
+  function schedule(delay) {
+    if (timer || !held.size || !Number.isFinite(delay)) return;
+    timer = setTimeout(expire, Math.max(1, Math.ceil(delay)));
+    timer.unref?.();
+  }
+
+  function expire() {
+    timer = null;
+    const time = now();
+    let next = Infinity;
+    for (const [key, entry] of held) {
+      const left = entry.until - time;
+      if (left <= 0) held.delete(key);
+      else next = Math.min(next, left);
+    }
+    schedule(next);
+  }
+
+  function cancelIfEmpty() {
+    if (held.size || !timer) return;
+    clearTimeout(timer);
+    timer = null;
+  }
+
   return {
-    get(key = '') {
+    get size() {
+      return held.size;
+    },
+    /** Supply a loader per call when the key combines several request fields. */
+    get(key = '', load = work, keep) {
+      const time = now();
       const hit = held.get(key);
-      if (hit && now() - hit.at < ttlMs) return hit.value;
-      const value = Promise.resolve().then(() => work(key));
+      if (hit && time < hit.until) {
+        held.delete(key);
+        held.set(key, hit);
+        return hit.value;
+      }
+      const request = Promise.resolve().then(() => load(key));
+      const value = keep ? request.then((answer) => {
+        if (!keep(answer)) discard();
+        return answer;
+      }) : request;
+      const entry = { until: time + ttlMs, value };
       held.delete(key);
-      held.set(key, { at: now(), value });
+      held.set(key, entry);
       if (held.size > max) held.delete(held.keys().next().value);
-      value.catch(() => held.get(key)?.value === value && held.delete(key));
+      schedule(ttlMs);
+
+      // An old failure or partial response cannot evict a newer request.
+      const discard = () => {
+        if (held.get(key) === entry) held.delete(key);
+        cancelIfEmpty();
+      };
+      value.catch(discard);
       return value;
     },
-    forget: () => held.clear(),
+    forget(matches) {
+      if (!matches) held.clear();
+      else for (const key of held.keys()) if (matches(key)) held.delete(key);
+      cancelIfEmpty();
+    },
   };
 }

@@ -87,3 +87,56 @@ test('Woolworths asks for its aisles once while they are wanted by both the wind
   await adapter.categories();
   assert.equal(asked.filter((path) => path.endsWith('/shell')).length >= 2, true, 'another store, another answer');
 });
+
+test('an idle cache releases staggered entries without extending their lifetimes on hits', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  let reads = 0;
+  const memo = createMemo(async (key) => ({ key, id: ++reads }), { ttlMs: 100, max: 3 });
+  const first = await memo.get('milk');
+  t.mock.timers.tick(60);
+  await memo.get('eggs');
+  assert.equal(await memo.get('milk'), first);
+  t.mock.timers.tick(40);
+  assert.equal(memo.size, 1);
+  t.mock.timers.tick(60);
+  assert.equal(memo.size, 0);
+  assert.notEqual(await memo.get('milk'), first);
+  memo.forget();
+  assert.equal(memo.size, 0);
+});
+
+test('memo eviction favours recent hits and a store reset leaves other retailers alone', async () => {
+  const memo = createMemo(async () => ({}), { max: 2 });
+  const a = await memo.get('nw:milk');
+  const b = await memo.get('ww:eggs');
+  assert.equal(await memo.get('nw:milk'), a);
+  await memo.get('nw:tea');
+  assert.equal(memo.size, 2);
+  assert.equal(await memo.get('nw:milk'), a);
+  const refreshed = await memo.get('ww:eggs');
+  assert.notEqual(refreshed, b);
+  memo.forget((key) => key.startsWith('nw:'));
+  assert.equal(memo.size, 1);
+  assert.equal(await memo.get('ww:eggs'), refreshed);
+});
+
+test('a late failure or partial response cannot evict a fresh answer', async () => {
+  for (const reject of [true, false]) {
+    const first = Promise.withResolvers();
+    const memo = createMemo(null);
+    const old = memo.get('sale', () => first.promise, (result) => !result.notice);
+    memo.forget();
+    const current = await memo.get('sale', async () => ({ value: 'current' }));
+    if (reject) {
+      first.reject(new Error('offline'));
+      await assert.rejects(old, /offline/);
+    } else {
+      first.resolve({ notice: 'missing supplier' });
+      assert.ok((await old).notice);
+    }
+    assert.equal(await memo.get('sale', () => assert.fail('already cached')), current);
+    await memo.get('partial', () => ({ notice: 'retry' }), (answer) => !answer.notice);
+    assert.equal(memo.size, 1);
+    assert.equal(await memo.get('partial', () => 'ok'), 'ok');
+  }
+});

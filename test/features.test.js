@@ -275,3 +275,23 @@ test('list matches share case variants, retry errors and never offer unavailable
   assert.deepEqual(requests, ['Milk', 'Salt', 'bread', 'bread']);
   await service.flush();
 });
+
+test('price diary pruning counts reloaded and duplicate products and protects watched items', async () => {
+  const file = await scratch('prices.json');
+  const options = { keep: () => new Set(['p0']) };
+  let history = await createPriceHistory(file, options);
+  const page = Array.from({ length: 4400 }, (_, id) => item('p' + id, 200));
+  history.record('newworld', 'city', page);
+  history.record('newworld', 'city', page.map((product) => ({ ...product, priceCents: 250 })));
+  assert.equal(history.summary('newworld', 'city', 'p1').currentCents, 250);
+  await history.flush();
+  history = await createPriceHistory(file, options);
+  history.record('newworld', 'town', [item('p1', 100)]);
+  history.record('newworld', 'city', [item('extra', 500)]);
+  assert.equal(history.summary('newworld', 'city', 'p1'), null);
+  assert.equal(history.summary('newworld', 'city', 'p401'), null);
+  assert.equal(history.summary('newworld', 'city', 'p402').currentCents, 250);
+  assert.equal(history.summary('newworld', 'city', 'p0').currentCents, 250);
+  assert.equal(history.summary('newworld', 'town', 'p1').currentCents, 100);
+  await history.flush();
+});

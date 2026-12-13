@@ -2,6 +2,7 @@
 // soon as it is ready, and the feed below arrives a few shelves at a time.
 
 import { COLLECTIONS, pickForFeed, planFeed } from './feed.js';
+import { createMemo } from './memo.js';
 import { savingCents } from './pricing.js';
 import { hasEach, inUnit } from './units.js';
 import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickEssentials, pickPair, rankDeals, runningLow } from './recommend.js';
@@ -25,27 +26,8 @@ function asBought(habit) {
 }
 
 export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], cardOf = () => true, notUsualOf = () => new Set(), random = Math.random }) {
-  const cache = new Map();
-  const feeds = new Map(); // the order of each feed, kept for as long as the app runs
-
-  /** Remembers an answer for a while; a failure is not remembered. */
-  function remember(key, work) {
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < FRESH_FOR) {
-      cache.delete(key);
-      cache.set(key, hit);
-      return hit.value;
-    }
-    const value = work();
-    const record = { at: Date.now(), value };
-    cache.delete(key);
-    cache.set(key, record);
-    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
-    value.catch(() => {
-      if (cache.get(key) === record) cache.delete(key);
-    });
-    return value;
-  }
+  const { get: remember, forget } = createMemo(null, { max: CACHE_LIMIT, ttlMs: FRESH_FOR });
+  const feeds = new Map(); // only the current location and filters per retailer
 
   const inTrolley = async (retailer) => (await trolley.view(retailer)).lines.map((line) => line.product);
 
@@ -68,27 +50,40 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     remember(`popular:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}:${cardOf(retailer)}`, async () => (await adapters[retailer].list({ diet: dietOf(retailer) })).products);
 
   async function feedFor(retailer, fromTop) {
-    const key = `${retailer}:${storeOf(retailer)}:${dietOf(retailer)}`;
-    // Signing in or out changes what is known to have been bought. The order only
-    // changes for someone starting from the top, never part of the way down.
-    const session = () => trolley.status(retailer).session;
-    const stale = () => !feeds.has(key) || (fromTop && feeds.get(key).session !== session());
-    if (stale()) {
-      const knownAs = session();
-      const [tree, best, mine] = await Promise.all([
+    const context = () => JSON.stringify([storeOf(retailer), dietOf(retailer), cardOf(retailer)]);
+    const key = context();
+    const session = trolley.status(retailer).session;
+    const current = feeds.get(retailer);
+    // Signing in can reorder the feed, but never halfway down an open page.
+    if (current?.key === key && (!fromTop || current.session === session)) return current.ready;
+
+    // Share the plan while the category tree and purchase history are arriving.
+    const feed = { key, session };
+    feeds.set(retailer, feed);
+    feed.ready = build();
+    try {
+      return await feed.ready;
+    } catch (error) {
+      if (feeds.get(retailer) === feed) feeds.delete(retailer);
+      throw error;
+    }
+
+    async function build() {
+      const [tree, best, mine, cart] = await Promise.all([
         remember(`tree:${retailer}:${storeOf(retailer)}`, () => adapters[retailer].categories()),
-        // Only the order depends on these, so the feed carries on without them.
         popular(retailer).catch((error) => (console.warn(`No best sellers to order the feed by: ${error.message}`), [])),
         bought(retailer),
+        inTrolley(retailer),
       ]);
-      const added = [...trolley.added(retailer).map((entry) => entry.product), ...(await inTrolley(retailer))];
+      // A store change or sign-out may have invalidated this plan mid-read.
+      if (feeds.get(retailer) !== feed || key !== context() || session !== trolley.status(retailer).session) {
+        return feedFor(retailer, true);
+      }
+      const added = [...trolley.added(retailer).map((entry) => entry.product), ...cart];
       const shelves = (products) => new Set(products.map((product) => product.subcategory).filter(Boolean));
       const plan = planFeed(tree, { bought: shelves(mine.products), added: shelves(added), popular: shelves(pickEssentials(best, { count: 40 })), random, collections: adapters[retailer].collections });
-      // Two requests can get here together; both must see the same order.
-      if (knownAs !== session()) return feedFor(retailer, fromTop);
-      if (stale()) feeds.set(key, { plan, session: knownAs, claimed: new Map() });
+      return { plan, claimed: new Map() };
     }
-    return feeds.get(key);
   }
 
   /** Today's prices for some products, or none of them if the store will not say. */
@@ -115,10 +110,10 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     if (signedIn) {
       const key = `history:${retailer}:${session}:${storeOf(retailer)}:${cardOf(retailer)}`;
       try {
-        history = await remember(key, () => accounts[retailer].history({ card: cardOf(retailer), lookup: (ids) => adapters[retailer].lookup(ids) }));
+        history = await remember(key,
+          () => accounts[retailer].history({ card: cardOf(retailer), lookup: (ids) => adapters[retailer].lookup(ids) }),
+          (answer) => !answer.errors?.length || answer.buyAgain.length || answer.purchases.length);
         errors.push(...(history.errors ?? []));
-        // Nothing but errors is worth asking for again.
-        if (history.errors?.length && !history.buyAgain.length && !history.purchases.length) cache.delete(key);
       } catch (error) {
         errors.push(error.message);
       }
@@ -176,7 +171,8 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
 
   return {
     forget(retailer) {
-      for (const key of cache.keys()) if (key.includes(retailer)) cache.delete(key);
+      forget((key) => key.split(':', 2)[1] === retailer);
+      feeds.delete(retailer);
     },
 
     async deals(retailer) {

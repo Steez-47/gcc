@@ -261,19 +261,30 @@ function renderStoreNotice() {
   );
 }
 
-const loadingAisles = new Set();
+function resetListing() {
+  const hadNotice = state.listing.notice;
+  state.listing = emptyListing();
+  if (hadNotice) renderStoreNotice();
+}
+
+const loadingAisles = new WeakSet();
 
 async function loadCategories(retailer) {
   if (state.categories[retailer]) return;
-  state.categories[retailer] = [];
-  loadingAisles.add(retailer);
+  // A location change discards this placeholder. Its old request must not
+  // replace the new store’s aisles or clear their loading state.
+  const waiting = [];
+  state.categories[retailer] = waiting;
+  loadingAisles.add(waiting);
   try {
-    state.categories[retailer] = await call('categories', retailer);
+    const categories = await call('categories', retailer);
+    if (state.categories[retailer] !== waiting) return;
+    state.categories[retailer] = categories;
   } catch (error) {
+    if (state.categories[retailer] !== waiting) return;
     delete state.categories[retailer];
     if (!isOutage(error.message)) toast(`${NAMES[retailer]} aisles: ${error.message}`);
   }
-  loadingAisles.delete(retailer);
   if (retailer === state.retailer) {
     renderRail();
     // A page that was waiting to be laid out can be now, or has to be a list.
@@ -286,7 +297,7 @@ async function loadCategories(retailer) {
 async function load({ more = false } = {}) {
   const { retailer, section } = state;
   const ticket = more ? state.ticket : ++state.ticket;
-  if (!more) state.listing = emptyListing();
+  if (!more) resetListing();
   const listing = state.listing;
   if (listing.loading) return;
   listing.loading = true;
@@ -485,7 +496,7 @@ function go(section, { anyDiet = false, revisit } = {}) {
   requestAnimationFrame(showCurrentAisle);
   if (atHome || asking) {
     state.ticket++;
-    state.listing = emptyListing();
+    resetListing();
     clearShelves();
     $('#title').replaceChildren();
     $('#listFoot').replaceChildren();
@@ -497,10 +508,10 @@ function go(section, { anyDiet = false, revisit } = {}) {
     return;
   }
   state.plan = planFor(section);
-  if (state.plan || (couldBeBays(section) && loadingAisles.has(state.retailer))) {
+  if (state.plan || (couldBeBays(section) && loadingAisles.has(state.categories[state.retailer]))) {
     // One list at a time: this page is bays, or will be as soon as the aisles are known.
     state.ticket++;
-    state.listing = emptyListing();
+    resetListing();
     clearShelves();
     $('#shelves').hidden = true;
     $('#listFoot').hidden = true;
@@ -536,7 +547,7 @@ function go(section, { anyDiet = false, revisit } = {}) {
 async function enter(retailer, section) {
   if (retailer !== state.retailer) forgetVisited();
   state.retailer = retailer;
-  state.listing = emptyListing();
+  resetListing();
   state.ticket++;
   // Protein is not known for clearance stock.
   if (retailer === CLEARANCE && state.sort === 'protein') state.sort = '';

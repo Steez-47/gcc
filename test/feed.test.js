@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { planFeed, shelvesOf } from '../src/core/feed.js';
+import { createHomeData } from '../src/core/home.js';
 import { createService } from '../src/core/service.js';
 
 const aisle = (name, ...shelves) => ({ name, value: name, shelves });
@@ -73,4 +74,41 @@ test('the feed arrives in batches without repeats, and a failure can be asked ag
   assert.equal(asked.length, 8);
   // Coming back to the top shows the same sections with the same products.
   assert.deepEqual((await service.homeFeed('newworld', 0)).groups, first);
+});
+
+test('an outstanding Home request cannot bring back the previous store’s shelves', async () => {
+  let store = 'old';
+  const hold = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const tree = (name) => [{ name: 'Dairy', value: 'dairy', children: [{ name, value: name }] }];
+  let reads = 0;
+  const home = createHomeData({
+    adapters: { newworld: {
+      collections: [],
+      async categories() {
+        reads++;
+        if (store !== 'old') return tree(store);
+        started.resolve();
+        return hold.promise;
+      },
+      async list({ aisle }) {
+        return { products: aisle ? Array.from({ length: 6 }, (_, id) => ({ id: aisle + id, name: aisle, priceCents: 200 })) : [] };
+      },
+    } },
+    trolley: { status: () => ({}), view: async () => ({ lines: [] }), added: () => [] },
+    storeOf: () => store,
+  });
+  const earlier = home.feed('newworld');
+  await started.promise;
+  store = 'new';
+  home.forget('newworld');
+  const fresh = await home.feed('newworld');
+  assert.equal(fresh.groups[0].title, 'new');
+  hold.resolve(tree('old'));
+  assert.deepEqual(await earlier, fresh);
+  assert.deepEqual(await home.feed('newworld'), fresh);
+  assert.equal(reads, 2);
+  store = 'old-again';
+  home.forget('newworld');
+  assert.equal((await home.feed('newworld')).groups[0].title, 'old-again');
 });

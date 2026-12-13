@@ -214,7 +214,7 @@ export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
     const { store, shelf, diet, cardHeld } = JSON.parse(key);
     const data = await search({ filters: [`category2${store.region}:${quote(shelf)}`, ...dietFilters(diet)], store, sort: SORTS.unit });
     return (data.products ?? []).map((item) => normalizeProduct(item, { card: cardHeld }));
-  });
+  }, { max: 80 });
 
   async function currentStore() {
     const stores = await allStores();

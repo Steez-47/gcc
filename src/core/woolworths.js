@@ -264,7 +264,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
   }
 
   // The same search is wanted by every pack size of a thing, and again on reopening.
-  const lookalikes = createMemo(async (key) => (await list({ query: JSON.parse(key)[2], size: MAX_PAGE_SIZE })).products);
+  const lookalikes = createMemo(async (key) => (await list({ query: JSON.parse(key)[2], size: MAX_PAGE_SIZE })).products, { max: 80 });
 
   return {
     list,

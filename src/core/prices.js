@@ -14,6 +14,9 @@ const timeOf = (day) => day * DAY + new Date(day * DAY).getTimezoneOffset() * 60
 export async function createPriceHistory(file, { now = Date.now, keep = () => new Set(), delayMs = 2000 } = {}) {
   const store = await jsonFile(file, { delayMs });
   const data = store.data ?? {};
+  // Count an existing diary once. Recording a small page should not have
+  // to enumerate thousands of unrelated products on every visit.
+  const counts = new WeakMap();
   const bookFor = (retailer, storeId) => {
     const shops = (data[retailer] ??= {});
     return (shops[storeId || 'default'] ??= {});
@@ -21,24 +24,28 @@ export async function createPriceHistory(file, { now = Date.now, keep = () => ne
 
   function trim(retailer, book) {
     const ids = Object.keys(book);
-    if (ids.length <= PRODUCTS * 1.1) return;
     const wanted = keep(retailer);
-    ids
-      .filter((id) => !wanted.has(id))
+    const remove = ids.filter((id) => !wanted.has(id))
       .sort((a, b) => book[a].s - book[b].s)
-      .slice(0, ids.length - PRODUCTS)
-      .forEach((id) => delete book[id]);
+      .slice(0, ids.length - PRODUCTS);
+    for (const id of remove) delete book[id];
+    return ids.length - remove.length;
   }
 
   return {
     record(retailer, storeId, products) {
       const today = dayOf(now());
       const book = bookFor(retailer, storeId);
+      let count = counts.get(book) ?? Object.keys(book).length;
       let changed = false;
       for (const product of products) {
         const cents = product.priceCents;
         if (!product.id || !(cents > 0)) continue;
-        const entry = (book[product.id] ??= { p: [], s: today });
+        let entry = book[product.id];
+        if (!entry) {
+          entry = book[product.id] = { p: [], s: today };
+          count++;
+        }
         const last = entry.p.at(-1);
         if (last?.[1] === cents) {
           changed ||= entry.s !== today;
@@ -50,8 +57,9 @@ export async function createPriceHistory(file, { now = Date.now, keep = () => ne
         }
         entry.s = today;
       }
+      if (changed && count > PRODUCTS * 1.1) count = trim(retailer, book);
+      counts.set(book, count);
       if (!changed) return;
-      trim(retailer, book);
       store.save(data);
     },
 
@@ -84,7 +92,8 @@ export async function createPriceHistory(file, { now = Date.now, keep = () => ne
 }
 
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
-const date = (time) => new Date(time).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' });
+let shortDate;
+const date = (time) => (shortDate ??= new Intl.DateTimeFormat('en-NZ', { day: 'numeric', month: 'short' })).format(time);
 
 /** The answer to "is this really a special?". */
 export function priceVerdict(summary, { special = false } = {}) {
