@@ -44,6 +44,13 @@ class Node {
     this.childNodes = [];
     this.append(...nodes);
   }
+  before(node) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    node.parentNode?.removeChild(node);
+    parent.childNodes.splice(parent.childNodes.indexOf(this), 0, node);
+    node.parentNode = parent;
+  }
   replaceWith(node) {
     const parent = this.parentNode;
     if (!parent) return;

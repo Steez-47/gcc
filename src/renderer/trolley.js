@@ -7,7 +7,7 @@ import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
 import { CLEARANCE, comparisonStores, SHOP_NAMES } from '../core/shops.js';
 import { hasEach, inUnit, nearestQuantity, quantityIn } from '../core/units.js';
 import { createTrolleyMemory } from './trolley-memory.js';
-import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, photoAt, picture, price, setText, toast } from './ui.js';
+import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, picture, price, setText, toast } from './ui.js';
 
 const BY_ITEM = 'boughtByItem';
 const BY_ITEM_LIMIT = 200;
@@ -15,7 +15,7 @@ const BY_ITEM_LIMIT = 200;
 /** Loose things last bought by the item rather than by weight. */
 const rememberedByItem = () => {
   try {
-    return new Set(JSON.parse(localStorage.getItem(BY_ITEM)));
+    return new Set(JSON.parse(localStorage.getItem(BY_ITEM)).slice(-BY_ITEM_LIMIT));
   } catch {
     return new Set();
   }
@@ -42,6 +42,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   const byItem = rememberedByItem();
   let panel = null;
   let panelScheduled = false;
+  const needsPricing = new Set();
 
   const keyOf = (product) => `${product.retailer}:${product.id}`;
   const rebuildIndex = (retailer) => {
@@ -68,8 +69,9 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const key = keyOf(product);
     byItem.delete(key);
     if (!product.perKg) byItem.add(key);
+    if (byItem.size > BY_ITEM_LIMIT) byItem.delete(byItem.values().next().value);
     try {
-      localStorage.setItem(BY_ITEM, JSON.stringify([...byItem].slice(-BY_ITEM_LIMIT)));
+      localStorage.setItem(BY_ITEM, JSON.stringify([...byItem]));
     } catch {
       // Only a convenience.
     }
@@ -105,7 +107,9 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     memory.record(view, edited);
     const retailer = view.retailer;
     const prev = lineMaps[retailer];
-    views[retailer] = view;
+    needsPricing.delete(retailer);
+    // The Undo toast alone owns the removed lines until it expires.
+    views[retailer] = view.removed ? { ...view, removed: undefined } : view;
     rebuildIndex(retailer);
     const next = lineMaps[retailer];
     // Only sync controls whose quantity or unit changed (or were added/removed).
@@ -137,11 +141,17 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     state.onTrolley?.();
   }
 
-  /** Until a signed-out trolley is saved, work its totals out here. */
-  function retotal(view) {
-    view.lines = priceLines(view.lines);
-    view.subtotalCents = view.lines.reduce((sum, line) => sum + line.totalCents, 0);
-    view.savingsCents = view.lines.reduce((sum, line) => sum + line.savedCents, 0);
+  // A bundle can add dozens of lines in one turn. Quantities must change
+  // immediately, but the whole local trolley only needs pricing once per read.
+  function pricedView(retailer) {
+    const view = views[retailer];
+    if (needsPricing.delete(retailer)) {
+      view.lines = priceLines(view.lines);
+      view.subtotalCents = view.lines.reduce((sum, line) => sum + line.totalCents, 0);
+      view.savingsCents = view.lines.reduce((sum, line) => sum + line.savedCents, 0);
+      rebuildIndex(retailer);
+    }
+    return view;
   }
 
   /** Updates the screen at once, then lets the store's answer correct it. */
@@ -157,12 +167,18 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       const line = lineFor(product);
       const before = line?.totalCents ?? 0;
       const totalCents = Math.round((product.priceCents ?? 0) * quantity);
-      if (!quantity) view.lines = view.lines.filter((entry) => entry !== line);
-      else if (line) Object.assign(line, { quantity, totalCents }, line.product.perKg !== product.perKg && { product });
-      else view.lines.push({ product, quantity, totalCents });
+      if (!quantity) {
+        if (line) view.lines.splice(view.lines.indexOf(line), 1);
+        lineMaps[retailer].delete(product.id);
+      } else if (line) {
+        Object.assign(line, { quantity, totalCents }, line.product.perKg !== product.perKg && { product });
+      } else {
+        const added = { product, quantity, totalCents };
+        view.lines.push(added);
+        lineMaps[retailer].set(product.id, added);
+      }
       if (view.account.signedIn) view.subtotalCents += (quantity ? totalCents : 0) - before;
-      else retotal(view);
-      rebuildIndex(retailer);
+      else needsPricing.add(retailer);
     }
     // O(1) immediate update for this product's controls; coalesce panel redraw for batch adds.
     syncControlKey(key);
@@ -531,17 +547,10 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
   function makeRow(line) {
     const row = { product: line.product };
-    const image = picture(line.product.image, '', 48);
     const name = el('div', { class: 'lnName' });
     const total = el('b');
     const steps = stepper(() => row.product);
-    const units = unitSwitch(() => row.product);
-    let nudge = null;
-    const hint = el('button', { class: 'nudge', hidden: true, onclick: () => setQuantity(row.product, held(row.product) + nudge.need) });
-    const old = el('small', { class: 'stale', hidden: true }, 'Price may be out of date');
-    // Clearance stock can sell out for good.
-    const shop = line.product.shop;
-    const gone = shop && el('small', { class: 'stale', hidden: true }, 'Sold out or no longer listed');
+    let units, hint, old, gone, shown;
     const later = el('button', {
       type: 'button', class: 'bin later', title: 'Save for later',
       onclick: () => memory.save(row.product, held(row.product)),
@@ -549,14 +558,17 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const remove = el('button', {
       type: 'button',
       class: 'bin',
+      title: 'Remove from trolley',
       onclick: () => {
         const product = row.product;
+        const session = views[product.retailer].account.session;
         const had = held(product);
         const bundle = memory.bundles(product.retailer).get(product.id);
         setQuantity(product, 0);
         toast(`Removed ${product.name}`, {
           label: 'Undo',
           run: () => {
+            if (session !== views[product.retailer].account.session) return toast('The account has changed. Could not undo removal.');
             restoreAtLeast(product, had, bundle);
             // It comes back at the end of the list, which may be out of sight.
             const lists = [rows, ...panel.open.shops.map((group) => group.rows)];
@@ -566,28 +578,59 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
         });
       },
     }, icon('bin'));
-    const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) }, image);
-    const caption = el('div', { class: 'lnCaption' }, name, total);
-    row.node = el('div', { class: 'ln' }, thumb, el('div', { class: 't' }, caption, el('span', { class: 'lnTools' }, steps, units, remove, later), old, gone, hint));
+    const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) });
+    const tools = el('span', { class: 'lnTools' }, steps, remove, later);
+    const text = el('div', { class: 't' }, el('div', { class: 'lnCaption' }, name, total), tools);
+    function warning(node, visible, message) {
+      if (!visible) {
+        node?.remove();
+        return null;
+      }
+      if (node) return node;
+      const note = el('small', { class: 'stale' }, message);
+      text.append(note);
+      return note;
+    }
+    row.node = el('div', { class: 'ln' }, thumb, text);
     row.update = (next) => {
-      nudge = next.nudge;
-      hint.hidden = !nudge;
+      // Store replies replace even unchanged products. Keep the latest data
+      // for clicks, but leave unrelated rows and the focused control alone.
+      const { product, nudge } = next;
+      const before = shown?.product;
+      row.product = product;
+      const renamed = before?.name !== product.name;
+      const unitChanged = before?.perKg !== product.perKg || before?.each?.grams !== product.each?.grams;
+      if (renamed) {
+        setText(name, product.name);
+        name.title = product.name;
+        thumb.setAttribute('aria-label', product.name);
+        remove.setAttribute('aria-label', `Remove ${product.name} from the trolley`);
+        later.setAttribute('aria-label', `Save ${product.name} for later`);
+        if (before) {
+          steps.firstChild.setAttribute('aria-label', `Remove ${product.name}`);
+          steps.lastChild.setAttribute('aria-label', `Add more ${product.name}`);
+        }
+      }
+      if (!before || before.image !== product.image) thumb.replaceChildren(picture(product.image, '', 48));
+      if (shown?.totalCents !== next.totalCents) setText(total, dollars(next.totalCents));
+      if (unitChanged || shown?.quantity !== next.quantity) steps.refresh();
+      if (hasEach(product) && !units) {
+        units = unitSwitch(() => row.product);
+        remove.before(units);
+      }
+      if (units && (renamed || unitChanged)) {
+        units.hidden = !hasEach(product);
+        if (!units.hidden) units.refresh(product);
+      }
+      old = warning(old, product.stalePrice, 'Price may be out of date');
+      gone = warning(gone, product.shop && product.inStock === false, 'Sold out or no longer listed');
+      if (nudge && !hint) {
+        hint = el('button', { class: 'nudge', onclick: () => setQuantity(row.product, held(row.product) + shown.nudge.need) });
+        text.append(hint);
+      }
+      if (hint && Boolean(nudge) !== Boolean(shown?.nudge)) hint.hidden = !nudge;
       if (nudge) setText(hint, nudgeText(nudge));
-      old.hidden = !next.product.stalePrice;
-      if (gone) gone.hidden = next.product.inStock !== false;
-      row.product = next.product;
-      setText(name, next.product.name);
-      name.title = next.product.name;
-      thumb.setAttribute('aria-label', next.product.name);
-      remove.setAttribute('aria-label', `Remove ${next.product.name} from the trolley`);
-      remove.title = 'Remove from trolley';
-      later.setAttribute('aria-label', `Save ${next.product.name} for later`);
-      const photo = photoAt(next.product.image, 48);
-      if (photo && image.getAttribute('src') !== photo) image.src = photo;
-      setText(total, dollars(next.totalCents));
-      steps.refresh();
-      units.hidden = !hasEach(next.product);
-      if (!units.hidden) units.refresh(next.product);
+      shown = next;
     };
     return row;
   }
@@ -648,9 +691,18 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     keepIn(container, cache, [...entries.values()], (entry) => entry.key ?? keyOf(entry.product), (entry) => entry.lines ? makeBundleRow() : makeRow(entry));
   }
 
-  function makeThumb(line) {
-    const node = picture(line.product.image, line.product.name, 48);
-    return { node, update() {} };
+  function makeThumb({ product }) {
+    return {
+      node: picture(product.image, product.name, 48),
+      update(next) {
+        if (next.product.image !== product.image) {
+          const photo = picture(next.product.image, next.product.name, 48);
+          this.node.replaceWith(photo);
+          this.node = photo;
+        } else if (next.product.name !== product.name) this.node.alt = next.product.name;
+        product = next.product;
+      },
+    };
   }
 
   /** Rewrites the price only when the amount changes. */
@@ -669,7 +721,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     panel ??= build();
     const { open, folded } = panel;
     const retailer = state.retailer;
-    const view = views[retailer];
+    const view = pricedView(retailer);
     const lines = view?.lines ?? [];
     const count = lines.reduce((sum, line) => sum + (line.product.perKg ? 1 : line.quantity), 0);
     const total = view?.subtotalCents ?? 0;
@@ -799,7 +851,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     refresh,
     account: (retailer) => views[retailer]?.account ?? null,
     shopping: () => state.retailer,
-    lines: (retailer) => views[retailer]?.lines ?? [],
+    lines: (retailer) => pricedView(retailer)?.lines ?? [],
     /**
      * Reads a trolley that has not been shown yet. Needed before offering to add
      * to the other store's, or a press could set less than is already there.
@@ -814,7 +866,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     contents: (retailer) => (views[retailer]?.lines ?? []).map((line) => line.product.id).sort().join(),
     isBusy: (retailer) => Boolean(busy[retailer]),
     settled: (retailer) => !busy[retailer] && !pending[retailer],
-    total: (retailer) => views[retailer]?.subtotalCents ?? 0,
+    total: (retailer) => pricedView(retailer)?.subtotalCents ?? 0,
     load,
     /** Brings saved prices up to date. Skipped by the app if checked lately. */
     async reprice(retailer) {

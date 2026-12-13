@@ -437,3 +437,87 @@ test('budget plans cannot spend the same limited discount twice', () => {
   const plan = budgetPlan(entries, 200, lines);
   assert.deepEqual(plan.map(({ choice }) => choice.savedCents), [200]);
 });
+
+test('a trolley refresh updates photos, labels and loose units without replacing the stepper', async () => {
+  storage.clear();
+  const details = [];
+  const panel = createTrolleyPanel({ state, openDetail: (product) => details.push(product) });
+  panel.show(view([line(milk)]));
+  const row = page.find('#cart .ln');
+  const steps = row.querySelector('.step');
+  assert.equal(row.querySelector('.units'), null);
+  assert.ok(row.querySelector('img').classList.contains('missing'));
+
+  const apple = { ...milk, name: 'Apple', image: 'apple.jpg', each: { grams: 140 }, stalePrice: true };
+  panel.show(view([line(apple, 2)]));
+  assert.equal(row.querySelector('.step'), steps);
+  assert.equal(steps.textContent, '−2 ea+');
+  assert.equal(steps.lastChild.getAttribute('aria-label'), 'Add more Apple');
+  assert.match(row.querySelector('.units').title, /140g/);
+  assert.match(row.textContent, /out of date/);
+  assert.equal(row.querySelector('img').src, 'apple.jpg');
+  assert.equal(page.find('#cart .stack img').alt, 'Apple');
+  assert.equal(page.find('#cart .stack img').src, 'apple.jpg');
+
+  const fresh = { ...apple, each: { grams: 145 }, stalePrice: false, perKg: true };
+  panel.show(view([line(fresh, 0.6)]));
+  assert.match(row.querySelector('.units').title, /145g/);
+  assert.equal(steps.textContent, '−0.6 kg+');
+  assert.doesNotMatch(row.textContent, /out of date/);
+  const corrected = { ...fresh, qtyStep: 0.125 };
+  panel.show(view([line(corrected, 0.6)]));
+  await row.querySelector('.thumb').click();
+  assert.equal(details[0], corrected);
+  panel.show(view([line(milk)]));
+  assert.ok(row.querySelector('.units').hidden);
+  assert.ok(row.querySelector('img').classList.contains('missing'));
+  assert.ok(page.find('#cart .stack img').classList.contains('missing'));
+});
+
+test('a burst of trolley edits has immediate quantities and correct shared discounts before confirmation', async () => {
+  storage.clear();
+  const multibuy = { id: 'mix', mix: true, qty: 3, cents: 850 };
+  const a = { ...milk, multibuy };
+  const b = { ...tea, multibuy };
+  const panel = createTrolleyPanel({ state });
+  const replies = [];
+  calls.setQuantity = () => new Promise((resolve) => replies.push(resolve));
+  panel.show(view([]));
+  const edits = [panel.set(a, 1), panel.set(b, 1)];
+  assert.equal(panel.quantity(b), 1);
+  assert.equal(panel.total('newworld'), 900);
+  await settle();
+  assert.match(page.find('#cart .nudge').textContent, /pay \$0.50 less/);
+  edits.push(panel.set(a, 2));
+  assert.equal(panel.quantity(a), 2);
+  assert.equal(panel.lines('newworld').reduce((sum, item) => sum + item.totalCents, 0), 850);
+  assert.equal(panel.total('newworld'), 850);
+  await settle();
+  assert.ok(!page.find('#cart .nudge') || page.find('#cart .nudge').hidden);
+  edits.push(panel.set(a, 0), panel.set(b, 2), panel.set(b, 1));
+  assert.equal(panel.quantity(a), 0);
+  assert.equal(panel.total('newworld'), 500);
+  for (const reply of replies) reply(view([line(b)]));
+  await Promise.all(edits);
+  assert.equal(page.findAll('#cart .ln').length, 1);
+  assert.equal(panel.total('newworld'), 500);
+});
+
+test('Undo for a single removed line stays with the account it came from', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  storage.clear();
+  const panel = createTrolleyPanel({ state });
+  const account = (session, items) => ({ ...view(items), account: { signedIn: true, session } });
+  const edits = [];
+  calls.setQuantity = (_, product, quantity) => {
+    edits.push(quantity);
+    return account(1, []);
+  };
+  panel.show(account(1, [line(milk)]));
+  await page.find('#cart .ln .bin').click();
+  await settle();
+  panel.show(account(2, []));
+  await page.find('#toast button').click();
+  assert.deepEqual(edits, [0]);
+  assert.match(page.find('#toast').textContent, /account has changed/);
+});

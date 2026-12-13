@@ -38,6 +38,14 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
   const previous = new Map();
   const saved = new Map();
   const pending = new Set();
+  let shownList;
+  let shownChanges;
+  const empty = [];
+  const working = (token, active) => {
+    if (active) pending.add(token);
+    else pending.delete(token);
+    shownList = null;
+  };
 
   // Keep the display groups with the local trolley. A supermarket only knows
   // about individual lines, so its groups live for the account session.
@@ -59,13 +67,19 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
       }
     }
     // Reconcile with confirmed lines, including capped or rejected additions.
-    const present = new Set(lines.map(({ product }) => product.id));
-    for (const id of members.keys()) if (!present.has(id)) members.delete(id);
-    groups.set(retailer, { account, members, loaded: !account.signedIn && loaded });
+    if (members.size) {
+      const present = new Set(lines.map(({ product }) => product.id));
+      for (const id of members.keys()) if (!present.has(id)) members.delete(id);
+    }
+    const group = { account, members, loaded: !account.signedIn && loaded, stored: before?.stored };
+    groups.set(retailer, group);
     if (!loaded) return;
+    const stored = account.signedIn || !members.size ? null : JSON.stringify([...members]);
+    if (stored === group.stored) return;
     try {
-      if (account.signedIn || !members.size) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify([...members]));
+      if (stored === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, stored);
+      group.stored = stored;
     } catch {
       // Grouping still works for the current session.
     }
@@ -89,7 +103,6 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
       return false;
     }
     saved.set(retailer, list);
-    delete later.dataset.key; // Buttons capture entry references even when the values are identical.
     return true;
   }
 
@@ -103,14 +116,14 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
     const others = list.filter((item) => item.id !== id);
     // Persist first. A failed disk write must never remove a trolley item.
     if (!write(retailer, [entry, ...others])) return;
-    pending.add(token);
+    working(token, true);
     let ok;
     try {
       ok = await setQuantity(product, 0);
     } catch {
       ok = false;
     } finally {
-      pending.delete(token);
+      working(token, false);
     }
     if (ok && !quantityOf(product)) toast('Saved for later', { label: 'Undo', run: () => items(retailer).includes(entry) && restore(retailer, entry) });
     else toast(`Saved ${name}, but could not confirm removal from the trolley.`);
@@ -125,7 +138,7 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
   async function restore(retailer, entry) {
     const token = `${retailer}:${entry.id}`;
     if (pending.has(token)) return;
-    pending.add(token);
+    working(token, true);
     renderPanel();
     try {
       const fresh = await call('savedProduct', retailer, entry.id);
@@ -140,16 +153,16 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
     } catch (error) {
       toast(error.message);
     } finally {
-      pending.delete(token);
+      working(token, false);
       renderPanel();
     }
   }
 
   function drawLater(retailer) {
     const list = items(retailer) ?? [];
-    const signature = JSON.stringify([retailer, list, [...pending]]);
-    if (later.dataset.key === signature) return;
-    later.dataset.key = signature;
+    // A write replaces the list, even if the entries have identical values.
+    if (list === shownList && later.dataset.retailer === retailer) return;
+    shownList = list;
     if (!list.length || later.dataset.retailer !== retailer) later.open = false;
     later.dataset.retailer = retailer;
     later.hidden = !list.length;
@@ -185,6 +198,10 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
     } catch {
       // Price reminders are optional.
     }
+    if (!diff.length) {
+      notices.delete(retailer);
+      return;
+    }
     const names = new Map(lines.map(({ product }) => [product.id, product.name]));
     notices.set(retailer, diff.map((change) => ({ ...change, name: names.get(change.id) })));
   }
@@ -192,10 +209,9 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
   const notices = new Map();
   function draw(retailer) {
     drawLater(retailer);
-    const diff = notices.get(retailer) ?? [];
-    const signature = JSON.stringify([retailer, diff]);
-    if (changes.dataset.key === signature) return;
-    changes.dataset.key = signature;
+    const diff = notices.get(retailer) ?? empty;
+    if (diff === shownChanges && changes.dataset.retailer === retailer) return;
+    shownChanges = diff;
     if (!diff.length || changes.dataset.retailer !== retailer) changes.open = false;
     changes.dataset.retailer = retailer;
     changes.hidden = !diff.length;
