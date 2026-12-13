@@ -261,6 +261,9 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 .ln .step { background: rgb(30 30 70 / 7%); }
 .ln .step button:hover { background: rgb(30 30 70 / 10%); }
 .shopGroup header { color: var(--muted); }
+.cartBundle { background: rgb(255 255 255 / 48%); box-shadow: var(--ring); }
+.cartBundle summary:hover { background: rgb(255 255 255 / 65%); }
+.cartBundle summary .ic:first-child { color: var(--store); }
 .bin { color: var(--muted); }
 .pennyGuide { background: none; }
 #cart .empty b { color: var(--ink); }

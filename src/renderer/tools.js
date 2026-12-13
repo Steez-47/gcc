@@ -255,7 +255,11 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
         add.disabled = true;
         add.textContent = 'Adding…';
         try {
-          const failed = await applyChanges(available);
+          // The trolley shows edits immediately. Group them while the store
+          // confirms the quantities, even if some products were already held.
+          const adding = applyChanges(available);
+          trolley.groupBundle(panel.retailer, bundle);
+          const failed = await adding;
           const names = (items) => items.map(({ product }) => product.name).join(', ');
           const problems = [];
           if (soldOut.length) problems.push(`Out of stock: ${names(soldOut)}.`);
@@ -296,7 +300,10 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     }
 
     panel.body.replaceChildren(note('Groups of things you add together, in one click.'), form, list);
-    call('bundles', panel.retailer).then(({ bundles: all, problem }) => draw(all, problem), (error) => list.replaceChildren(warn(error.message)));
+    Promise.all([call('bundles', panel.retailer), trolley.ensure(panel.retailer)]).then(
+      ([{ bundles: all, problem }]) => draw(all, problem),
+      (error) => list.replaceChildren(warn(error.message)),
+    );
   }
 
   // ---------------------------------------------------------------- price watch

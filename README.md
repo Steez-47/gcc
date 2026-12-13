@@ -115,7 +115,7 @@ It uses OpenAI's [ChatGPT plan usage for open-source apps](https://developers.op
 ### Saving time
 
 - **Shopping list:** type or paste one item per line, or paste a link to a recipe. GCC searches up to 40 items at a time and keeps the rest for your next search. Check the matches and estimated extra cost before adding. GCC combines duplicate requests and only tops up what you need. Unmatched items and failed additions stay on the list on this computer until you edit it or try again.
-- **Bundles:** save a trolley under a name and add it again in one click. GCC keeps higher quantities already in your trolley and tells you which items were unavailable or short.
+- **Bundles:** save a trolley under a name and add it again in one click. Expand the bundle in your trolley to see or edit its products. Its subtotal reflects the quantities in your trolley, including any higher quantities you already had. Shared products appear once, under the most recently added bundle. GCC tells you which items were unavailable or short.
 - **Dietary needs** (New World): only show products tagged gluten free, vegan and so on.
 
 Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to search, which offers your recent searches. The arrow beside the logo, **Alt + ←** or a mouse's back button goes back.

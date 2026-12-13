@@ -117,6 +117,18 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     }
   }
 
+  function groupBundle(retailer, { id, name, items }) {
+    const view = views[retailer];
+    if (!view) return;
+    const members = memory.bundles(retailer);
+    for (const { product } of items) {
+      // Shared lines count once, under the most recently added bundle.
+      if (lineFor(product)) members.set(product.id, { id, name });
+    }
+    if (!pending[retailer]) memory.recordBundles(view);
+    schedulePanel();
+  }
+
   function show(view) {
     applyView(view);
     justAdded = null;
@@ -356,16 +368,19 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   }
 
   // An undo can arrive after the shopper added the same item again.
-  function restoreAtLeast(product, quantity) {
-    if (quantityOf(product) < quantity) return setQuantity(product, quantity);
+  function restoreAtLeast(product, quantity, bundle) {
+    if (quantityOf(product) >= quantity) return;
+    if (bundle) memory.bundles(product.retailer).set(product.id, bundle);
+    return setQuantity(product, quantity);
   }
 
   /** Everything out at once, with Undo rather than a question first. */
   async function clear(retailer) {
+    const previous = new Map(memory.bundles(retailer));
     const view = await run(retailer, 'Clearing your trolley…', 'clearTrolley');
     if (!view?.removed.length) return;
     const undo = () => {
-      for (const { product, quantity } of view.removed) restoreAtLeast(product, quantity);
+      for (const { product, quantity } of view.removed) restoreAtLeast(product, quantity, previous.get(product.id));
     };
     // Longer than usual: there is a lot more to lose than one line.
     toast(view.notice ?? 'Trolley cleared', { label: 'Undo', run: undo }, 15000);
@@ -526,14 +541,16 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       onclick: () => {
         const product = row.product;
         const had = held(product);
+        const bundle = memory.bundles(product.retailer).get(product.id);
         setQuantity(product, 0);
         toast(`Removed ${product.name}`, {
           label: 'Undo',
           run: () => {
-            restoreAtLeast(product, had);
+            restoreAtLeast(product, had, bundle);
             // It comes back at the end of the list, which may be out of sight.
             const lists = [rows, ...panel.open.shops.map((group) => group.rows)];
-            queueMicrotask(() => lists.find((list) => list.has(keyOf(product)))?.get(keyOf(product)).node.scrollIntoView({ block: 'nearest' }));
+            const key = bundle ? bundleKey(product.retailer, bundle) : keyOf(product);
+            queueMicrotask(() => lists.find((list) => list.has(key))?.get(key).node.scrollIntoView({ block: 'nearest' }));
           },
         });
       },
@@ -562,6 +579,47 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       if (!units.hidden) units.refresh(next.product);
     };
     return row;
+  }
+
+  const bundleKey = (retailer, bundle) => `bundle:${retailer}:${bundle.id}`;
+
+  function makeBundleRow() {
+    const name = el('b');
+    const count = el('small');
+    const total = el('b');
+    const list = el('div');
+    const children = new Map();
+    const summary = el('summary', {}, icon('bundle'), el('span', {}, name, count), total, icon('right'));
+    const node = el('details', { class: 'cartBundle' }, summary, list);
+    return {
+      node,
+      update(group) {
+        setText(name, group.name);
+        setText(count, `Bundle · ${group.lines.length} ${group.lines.length === 1 ? 'product' : 'products'}`);
+        setText(total, dollars(group.lines.reduce((sum, line) => sum + line.totalCents, 0)));
+        keepIn(list, children, group.lines, (line) => keyOf(line.product), makeRow);
+      },
+    };
+  }
+
+  function drawRows(container, cache, lines) {
+    const members = memory.bundles(state.retailer);
+    if (!members?.size || !lines.length) {
+      keepIn(container, cache, lines, (line) => keyOf(line.product), makeRow);
+      return;
+    }
+    const entries = new Map();
+    for (const line of lines) {
+      const { product } = line;
+      const bundle = members.get(product.id);
+      if (!bundle) entries.set(keyOf(product), line);
+      else {
+        const key = bundleKey(product.retailer, bundle);
+        if (!entries.has(key)) entries.set(key, { key, name: bundle.name, lines: [] });
+        entries.get(key).lines.push(line);
+      }
+    }
+    keepIn(container, cache, [...entries.values()], (entry) => entry.key ?? keyOf(entry.product), (entry) => entry.lines ? makeBundleRow() : makeRow(entry));
   }
 
   function makeThumb(line) {
@@ -612,12 +670,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
     const nudges = new Map(multibuyNudges(lines).map((nudge) => [nudge.productId, nudge]));
     const shown = lines.map((line) => ({ ...line, nudge: nudges.get(line.product.id) }));
-    keepIn(open.rows, rows, clearance ? [] : shown, (line) => keyOf(line.product), makeRow);
+    drawRows(open.rows, rows, clearance ? [] : shown);
     for (const group of open.shops) {
       const own = clearance ? shown.filter((line) => line.product.shop === group.shop) : [];
       group.node.hidden = !own.length;
       setText(group.sum, dollars(own.reduce((sum, line) => sum + line.totalCents, 0)));
-      keepIn(group.list, group.rows, own, (line) => keyOf(line.product), makeRow);
+      drawRows(group.list, group.rows, own);
     }
 
     const elsewhere = signedIn && view.store && state.settings.stores[retailer] && view.store.id !== state.settings.stores[retailer];
@@ -724,6 +782,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       if (!views[retailer]) await load(retailer);
     },
     set: setQuantity,
+    groupBundle,
     quantity: quantityOf,
     /** Which products are in the trolley, for noticing additions and removals. */
     contents: (retailer) => (views[retailer]?.lines ?? []).map((line) => line.product.id).sort().join(),

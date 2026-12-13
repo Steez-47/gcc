@@ -38,6 +38,39 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
   const previous = new Map();
   const saved = new Map();
   const pending = new Set();
+
+  // Keep the display groups with the local trolley. A supermarket only knows
+  // about individual lines, so its groups live for the account session.
+  const groups = new Map();
+  const bundles = (retailer) => groups.get(retailer)?.members;
+  function recordBundles({ retailer, account, lines }) {
+    const key = `trolleyBundles:${retailer}`;
+    const before = groups.get(retailer);
+    let members = before?.members ?? new Map();
+    let loaded = before?.loaded;
+    if (before?.account.signedIn && (!account.signedIn || account.session !== before.account.session)) {
+      members = new Map();
+    }
+    if (!account.signedIn && !loaded) {
+      const stored = read(key, (pair) => Array.isArray(pair) && nonempty(pair[0]) && nonempty(pair[1]?.id) && nonempty(pair[1]?.name));
+      if (stored) {
+        members = new Map([...stored, ...members]);
+        loaded = true;
+      }
+    }
+    // Reconcile with confirmed lines, including capped or rejected additions.
+    const present = new Set(lines.map(({ product }) => product.id));
+    for (const id of members.keys()) if (!present.has(id)) members.delete(id);
+    groups.set(retailer, { account, members, loaded: !account.signedIn && loaded });
+    if (!loaded) return;
+    try {
+      if (account.signedIn || !members.size) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify([...members]));
+    } catch {
+      // Grouping still works for the current session.
+    }
+  }
+
   const key = (retailer) => `later:${retailer}`;
   function items(retailer) {
     if (!saved.has(retailer)) {
@@ -131,6 +164,7 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
 
   // Compare against the prior launch throughout this session, even after a reprice.
   function record(view, edited = false) {
+    recordBundles(view);
     const { retailer, lines, account, store } = view;
     const id = ['receipt', retailer, store?.id || state.settings?.stores?.[retailer], state.settings?.cards?.[retailer] !== false, Boolean(account.signedIn)].join(':');
     if (!previous.has(id)) {
@@ -172,5 +206,5 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
       ...diff.map(({ name, was, cents }) => el('p', {}, `${name} · ${dollars(was)} → ${dollars(cents)}`)));
   }
 
-  return { later, changes, draw, record, save };
+  return { later, changes, draw, record, save, bundles, recordBundles };
 }

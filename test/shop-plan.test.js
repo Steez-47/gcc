@@ -243,26 +243,101 @@ test('undoing a clear restores missing lines without lowering a newer quantity',
   assert.deepEqual(edits, [['m', 3], ['t', 1]]);
 });
 
+test('adding a bundle shows one expandable row with the live subtotal and editable products', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  storage.clear();
+  const trolley = createTrolleyPanel({ state });
+  const bread = { ...milk, id: 'b', name: 'Bread' };
+  const items = [line(milk), line(tea)];
+  const breakfast = { id: 'breakfast', name: 'Breakfast', items, totalCents: 900 };
+  const current = (quantity) => view([line(bread), line(milk, 2), ...(quantity ? [line(tea, quantity)] : [])]);
+  trolley.show(current(0));
+  calls.bundles = () => ({ bundles: [breakfast] });
+  calls.setQuantity = (_, product, quantity) => {
+    assert.equal(product.id, tea.id);
+    return current(quantity);
+  };
+  createTools({ state, trolley }).bundles();
+  await settle();
+  await page.find('#tools .cards .solid').click();
+  const group = page.find('#cart details.cartBundle');
+  assert.ok(group && !group.open);
+  assert.match(group.querySelector('summary').textContent, /Breakfast.*2 products.*\$13\.00/);
+  assert.deepEqual(group.querySelectorAll('.lnName').map((node) => node.textContent), ['Milk', 'Tea']);
+  assert.equal(page.findAll('#cart .ln').length, 3);
+  assert.equal(trolley.total('newworld'), 1700);
+  assert.equal(page.find('#cart .cartCount').textContent, '4');
+  group.open = true;
+  await group.querySelectorAll('.step button').at(-1).click();
+  assert.ok(group.open && group === page.find('.cartBundle'));
+  assert.match(group.querySelector('summary').textContent, /\$18\.00/);
+  assert.equal(trolley.total('newworld'), 2200);
+  await group.querySelectorAll('.bin')[2].click();
+  await settle();
+  assert.match(group.querySelector('summary').textContent, /1 product.*\$8\.00/);
+  await page.find('#toast button').click();
+  await settle();
+  assert.match(group.querySelector('summary').textContent, /2 products.*\$18\.00/);
+
+  const reopened = createTrolleyPanel({ state });
+  reopened.show(current(2));
+  assert.match(page.find('.cartBundle summary').textContent, /Breakfast.*\$18\.00/);
+  calls.clearTrolley = () => ({ ...view([]), removed: current(2).lines });
+  await page.find('#cart .clear').click();
+  assert.equal(page.find('.cartBundle'), null);
+  reopened.show(current(2));
+  assert.equal(page.find('.cartBundle'), null);
+});
+
+test('overlapping bundles count a shared line once and stay with the current account', () => {
+  storage.clear();
+  const trolley = createTrolleyPanel({ state });
+  const items = [line(milk), line(tea)];
+  const account = (session) => ({ ...view(items), account: { signedIn: true, session } });
+  trolley.show(view(items));
+  trolley.groupBundle('newworld', { id: 'one', name: 'Breakfast', items });
+  trolley.show(account(1));
+  trolley.groupBundle('newworld', { id: 'two', name: 'Afternoon tea', items: [line(tea)] });
+  trolley.show(account(1));
+  const summaries = page.findAll('.cartBundle summary');
+  assert.equal(summaries.length, 2);
+  assert.match(summaries[0].textContent, /Breakfast.*1 product.*\$4\.00/);
+  assert.match(summaries[1].textContent, /Afternoon tea.*1 product.*\$5\.00/);
+  assert.equal(page.findAll('#cart .ln').length, 2);
+  trolley.show(account(2));
+  assert.equal(page.find('.cartBundle'), null);
+});
+
+test('clearance bundles show only each shop’s products and subtotal under its checkout group', async () => {
+  const retailer = 'clearance';
+  const trolley = createTrolleyPanel({ state: { ...state, retailer } });
+  const items = [line({ ...milk, retailer, shop: 'crackerjack' }), line({ ...tea, retailer, shop: 'reducedtoclear' })];
+  trolley.show({ ...view(items), retailer });
+  trolley.groupBundle(retailer, { id: 'one', name: 'Breakfast', items });
+  await settle();
+  const shops = page.findAll('.shopGroup');
+  assert.match(shops[0].querySelector('.cartBundle summary').textContent, /Breakfast.*1 product.*\$4\.00/);
+  assert.match(shops[1].querySelector('.cartBundle summary').textContent, /Breakfast.*1 product.*\$5\.00/);
+  assert.equal(trolley.total(retailer), 900);
+});
+
 test('bundles wait for confirmation and report unavailable, capped and rejected items', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const sold = { ...milk, id: 'b', name: 'Bread', inStock: false };
   const coffee = { ...tea, id: 'c', name: 'Coffee' };
-  const quantities = new Map([[milk.id, 3]]);
   const pending = Promise.withResolvers();
   const writes = [];
-  const trolley = {
-    contents: () => milk.id,
-    quantity: (product) => quantities.get(product.id) ?? 0,
-    async set(product, quantity) {
-      writes.push([product.id, quantity]);
-      if (product === coffee) throw new Error('Offline');
-      await pending.promise;
-      quantities.set(product.id, 1);
-      return true;
-    },
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(view([line(milk, 3)]));
+  calls.trolley = () => view([line(milk, 3), line(tea)]);
+  calls.setQuantity = async (_, product, quantity) => {
+    writes.push([product.id, quantity]);
+    await pending.promise;
+    if (product === coffee) throw new Error('Offline');
+    return calls.trolley();
   };
   const items = [line(milk), line(sold), line(tea, 2), line(coffee)];
-  calls.bundles = () => ({ bundles: [{ name: 'Breakfast', items, totalCents: 2300 }] });
+  calls.bundles = () => ({ bundles: [{ id: 'breakfast', name: 'Breakfast', items, totalCents: 2300 }] });
   createTools({ state, trolley }).bundles();
   await settle();
   const add = page.find('#tools .cards .solid');
@@ -274,7 +349,9 @@ test('bundles wait for confirmation and report unavailable, capped and rejected 
   await adding;
   assert.equal(add.disabled, false);
   assert.match(page.find('#toast').textContent, /Out of stock: Bread.*full quantity: Tea, Coffee/);
-  assert.equal(quantities.get(milk.id), 3);
+  assert.equal(trolley.quantity(milk), 3);
+  assert.match(page.find('.cartBundle summary').textContent, /Breakfast.*2 products.*\$17\.00/);
+  assert.deepEqual(page.findAll('.cartBundle .lnName').map((node) => node.textContent), ['Milk', 'Tea']);
 });
 
 test('a price check started during an edit cannot replace its confirmation', async () => {
