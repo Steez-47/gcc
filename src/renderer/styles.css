@@ -248,9 +248,9 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .sorts button.on { background: var(--ink); color: #fff; }
 .sorts button:focus-visible, .tabs button:focus-visible, .units button:focus-visible { outline-offset: 0; }
 
-/* Every row is the same height, so one soft shelf is drawn behind them all.
-   Rows are grouped into fixed-row chunks so off-screen layout and paint are
-   skipped per chunk instead of tracking hundreds of individual grid items. */
+/* Keep the height fixed as nearby controls are added and released. Explicit
+   containment lets Chromium discard old layout nodes as soon as they leave
+   the document, including rows well outside the viewport. */
 #shelves {
   --min-cell: 184px;
   --gap: 14px;
@@ -266,8 +266,8 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
   gap: var(--space) var(--gap);
   overflow: hidden; /* trims the divider after the last product in a row */
   background: repeating-linear-gradient(to bottom, transparent 0 184px, #1d1d23 184px 187px, rgb(16 16 20 / 9%) 187px, transparent 202px 368px);
-  content-visibility: auto;
-  contain-intrinsic-height: calc(var(--chunk-rows, 2) * var(--row) + (var(--chunk-rows, 2) - 1) * var(--space));
+  contain: strict;
+  height: calc(var(--chunk-rows, 2) * var(--row) + (var(--chunk-rows, 2) - 1) * var(--space));
 }
 .shelfChunk + .shelfChunk { margin-top: var(--space); }
 .item {

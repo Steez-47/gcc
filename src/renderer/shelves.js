@@ -1,17 +1,85 @@
 // Fixed-row chunking for long product lists (#shelves).
-// Grouping rows into `.shelfChunk` grid containers lets `content-visibility: auto`
-// skip off-screen layout and paint per chunk rather than tracking hundreds of
-// individual grid items, while keeping every `.item` in DOM order.
+// Observe a few rows at once rather than tracking hundreds of individual grid
+// items, while keeping every product in DOM order.
+
+// A labelled product button stays in each position so Tab and Shift+Tab still
+// work across the entire list. Only nearby rows need live prices and controls.
+function watchChunks(container, { root, mount, unmount, prune }) {
+  const live = new WeakSet();
+  const near = new WeakSet();
+  function fill(chunk) {
+    for (const item of chunk.children) {
+      if (live.has(item)) continue;
+      mount(item);
+      live.add(item);
+    }
+  }
+
+  function release(chunk) {
+    if (chunk.contains(document.activeElement)) return false;
+    let changed = false;
+    for (const item of chunk.children) {
+      if (!live.delete(item)) continue;
+      unmount(item);
+      changed = true;
+    }
+    return changed;
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    let dropped = false;
+    for (const { target, isIntersecting } of entries) {
+      if (target.parentNode !== container) continue;
+      if (isIntersecting) {
+        near.add(target);
+        fill(target);
+      } else {
+        near.delete(target);
+        if (release(target)) dropped = true;
+      }
+    }
+    if (dropped) prune();
+  }, { root, rootMargin: '1200px 0px' });
+
+  container.addEventListener('focusin', (event) => {
+    const item = event.target.closest('.item');
+    if (!item || live.has(item)) return;
+    // Keyboard focus can jump further than the observer's margin. Enter at
+    // the correct end of the product, including backwards from Show more.
+    const backwards = event.relatedTarget && (item.compareDocumentPosition(event.relatedTarget) & Node.DOCUMENT_POSITION_FOLLOWING);
+    fill(item.parentNode);
+    if (backwards) item.querySelector('.nm')?.focus({ preventScroll: true });
+  });
+  container.addEventListener('focusout', (event) => {
+    const chunk = event.target.closest('.shelfChunk');
+    if (!chunk || near.has(chunk)) return;
+    queueMicrotask(() => {
+      if (chunk.parentNode === container && !near.has(chunk) && release(chunk)) prune();
+    });
+  });
+  return {
+    reset: () => observer.disconnect(),
+    observe(chunk, first) {
+      // The first screen should never wait a frame for the observer.
+      if (first) fill(chunk);
+      observer.observe(chunk);
+    },
+    extend(chunk) {
+      if (near.has(chunk) || live.has(chunk.firstChild)) fill(chunk);
+    },
+  };
+}
 
 /**
  * Organises shelf item nodes into fixed-row `.shelfChunk` grid containers.
  * Appending only touches the tail chunk; changing the column count reflows
  * existing item nodes across chunks without recreating them.
  */
-export function createShelfChunks({ container, chunkRows = 2 }) {
+export function createShelfChunks({ container, chunkRows = 2, viewport }) {
   let columns = 3;
   let itemCount = 0;
   let hasGhosts = false;
+  const watch = viewport && watchChunks(container, viewport);
 
   const perChunk = () => columns * chunkRows;
 
@@ -29,12 +97,14 @@ export function createShelfChunks({ container, chunkRows = 2 }) {
   }
 
   function clear() {
+    watch?.reset();
     itemCount = 0;
     hasGhosts = false;
     container.replaceChildren();
   }
 
   function showGhosts(count, makeGhost) {
+    watch?.reset();
     itemCount = 0;
     hasGhosts = true;
     const ghosts = [];
@@ -46,15 +116,19 @@ export function createShelfChunks({ container, chunkRows = 2 }) {
     const size = perChunk();
     const chunks = [];
     for (let i = offset; i < nodes.length; i += size) {
-      chunks.push(makeChunk(nodes.slice(i, i + size)));
+      const chunk = makeChunk(nodes.slice(i, i + size));
+      watch?.observe(chunk, itemCount + i < size * 2);
+      chunks.push(chunk);
     }
     return chunks;
   }
 
   function replace(nodes) {
     hasGhosts = false;
-    itemCount = nodes.length;
+    watch?.reset();
+    itemCount = 0;
     container.replaceChildren(...chunksFor(nodes));
+    itemCount = nodes.length;
   }
 
   function append(nodes) {
@@ -71,6 +145,7 @@ export function createShelfChunks({ container, chunkRows = 2 }) {
       const take = nodes.slice(0, room);
       last.append(...take);
       updateChunkHeight(last);
+      watch?.extend(last);
       offset = take.length;
     }
     if (offset < nodes.length) container.append(...chunksFor(nodes, offset));

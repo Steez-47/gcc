@@ -161,14 +161,26 @@ const PAGE_HELPERS = `
   });
   window.__frames = (ms) => new Promise((resolve) => { const frames = []; let last = performance.now(); const end = last + ms;
     const step = (now) => { frames.push(now - last); last = now; now < end ? requestAnimationFrame(step) : resolve(frames); }; requestAnimationFrame(step); });
-  window.__appears = (selector) => new Promise((resolve) => { const look = () => document.querySelector(selector) && resolve(performance.now()); look(); new MutationObserver(look).observe(document.body, { subtree: true, childList: true }); });
-  window.__first = new Promise((resolve) => { const look = () => document.querySelector('.tile, .item:not(.ghost)') && resolve(performance.now()); look(); new MutationObserver(look).observe(document, { subtree: true, childList: true }); });
+  window.__appears = (selector) => new Promise((resolve) => {
+    const observer = new MutationObserver(look);
+    function look() {
+      if (!document.querySelector(selector)) return;
+      observer.disconnect();
+      resolve(performance.now());
+    }
+    observer.observe(document, { subtree: true, childList: true });
+    look();
+  });
+  window.__first = window.__appears('.tile, .item:not(.ghost)');
 `;
 
-async function run(index) {
+async function run() {
   const userData = mkdtempSync(path.join(os.tmpdir(), 'gcc-bench-user-'));
   writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ retailer: 'newworld' }));
-  const port = 9400 + index;
+  // An editor built on Electron may export this to its terminal. The benchmark
+  // needs a desktop app and its own debugging port, even in concurrent runs.
+  const env = { ...process.env, NODE_OPTIONS: `--import=${path.join(here, 'fixtures.mjs')}` };
+  delete env.ELECTRON_RUN_AS_NODE;
   const started = Date.now();
   const child = spawn(
     electron,
@@ -176,21 +188,30 @@ async function run(index) {
       '--no-sandbox',
       '--ozone-platform=headless',
       `--user-data-dir=${userData}`,
-      `--remote-debugging-port=${port}`,
+      '--remote-debugging-port=0',
       `--host-resolver-rules=MAP a.fsimg.co.nz 127.0.0.1:${picturePort}`,
       '--ignore-certificate-errors',
       ...(args.flags ? args.flags.split(' ') : []),
       appDir,
     ],
-    { env: { ...process.env, NODE_OPTIONS: `--import=${path.join(here, 'fixtures.mjs')}` }, stdio: 'ignore', cwd: appDir },
+    { env, stdio: 'ignore', cwd: appDir },
   );
   const result = { startup: {}, memory: {}, scenarios: {} };
   try {
     // The window exists as soon as its page shows up in the list of targets.
     let target = null;
+    let port;
     while (!target) {
+      if (child.exitCode !== null || child.signalCode) throw new Error(`Electron exited before opening a window (${child.signalCode ?? child.exitCode})`);
       if (Date.now() - started > 30000) throw new Error('The window never opened');
-      target = await getJson(port, '/json').then((list) => list.find((entry) => entry.type === 'page' && entry.url.endsWith('index.html')), () => null);
+      if (!port) {
+        try {
+          port = Number.parseInt(readFileSync(path.join(userData, 'DevToolsActivePort'), 'utf8'), 10);
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+      }
+      if (port) target = await getJson(port, '/json').then((list) => list.find((entry) => entry.type === 'page' && entry.url.endsWith('index.html')), () => null);
       if (!target) await sleep(10);
     }
     result.startup.windowMs = Date.now() - started;
@@ -328,16 +349,19 @@ async function run(index) {
     say('interactions');
     await ev(`document.querySelector('#main').scrollTop = 0`);
     await sleep(600);
-    const click = async (selector, nth = 0) => {
-      const point = await ev(`(() => { const e = document.querySelectorAll(${JSON.stringify(selector)})[${nth}]; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const click = async (selector, nth) => {
+      // Pick by product position. Controls can come and go as the list scrolls.
+      const item = `document.querySelectorAll('#shelves .item')[${nth}]`;
+      const control = `${item}.querySelector(${JSON.stringify(selector)})`;
+      await ev(`${item}.scrollIntoView({ block: 'center' })`);
+      await waitFor(`Boolean(${control})`);
       await sleep(60);
-      const fresh = await ev(`(() => { const e = document.querySelectorAll(${JSON.stringify(selector)})[${nth}]; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      const fresh = await ev(`(() => { const r = ${control}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: fresh.x, y: fresh.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-      return point;
     };
     await ev('window.__clicks.length = 0');
     for (let n = 0; n < 12; n++) {
-      await click('#shelves .item .plus', n * 3);
+      await click('.plus', n * 4);
       await sleep(250);
     }
     const adds = await ev('window.__clicks.slice()');
@@ -345,7 +369,7 @@ async function run(index) {
 
     await ev('window.__clicks.length = 0');
     for (let n = 0; n < 4; n++) {
-      await click('#shelves .item .nm', n * 2);
+      await click('.nm', n * 2);
       await sleep(900);
       await ev(`document.querySelector('#detail[open] .close, #detail[open] button[aria-label="Close"]')?.click(); document.querySelector('#detail')?.open && document.querySelector('#detail').close()`);
       await sleep(300);
@@ -402,7 +426,7 @@ async function run(index) {
 const all = [];
 for (let index = 0; index < runs; index++) {
   process.stderr.write(`run ${index + 1} of ${runs}…\n`);
-  all.push(await run(index));
+  all.push(await run());
 }
 
 /** The median of every number, run by run. */

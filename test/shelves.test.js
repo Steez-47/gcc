@@ -128,3 +128,83 @@ test('picture shares module-level load/error listeners and skips listeners for a
     document.createElement = origCreate;
   }
 });
+
+test('a long list keeps its order and only retains nearby controls, plus keyboard focus', async (t) => {
+  let report;
+  const observed = new Set();
+  const active = new Set();
+  let prunes = 0;
+  const prev = globalThis.IntersectionObserver;
+  t.after(() => {
+    globalThis.IntersectionObserver = prev;
+    document.activeElement = document.body;
+  });
+  globalThis.IntersectionObserver = class {
+    constructor(callback) { report = callback; }
+    observe(chunk) { observed.add(chunk); }
+    disconnect() { observed.clear(); }
+  };
+  const container = document.createElement('div');
+  const cards = Array.from({ length: 480 }, (_, i) => {
+    const card = makeItem(i);
+    const button = document.createElement('button');
+    button.closest = (name) => name === '.item' ? card : card.parentNode;
+    card.append(button);
+    return card;
+  });
+  const shelves = createShelfChunks({
+    container,
+    viewport: {
+      root: document.body,
+      mount(item) {
+        assert.ok(!active.has(item), 'only a single live set of controls per item');
+        active.add(item);
+        item.append(document.createElement('img'));
+      },
+      unmount(item) {
+        active.delete(item);
+        item.lastChild.remove();
+      },
+      prune: () => prunes++,
+    },
+  });
+  shelves.replace(cards.slice(0, 19));
+  const first = container.firstChild;
+  const last = container.lastChild;
+  assert.equal(observed.size, 4);
+  assert.equal(active.size, 12, 'initial rows are ready synchronously');
+  report([{ target: last, isIntersecting: true }]);
+  shelves.append(cards.slice(19));
+  assert.equal(last.children.length, 6);
+  assert.equal(last.lastChild.children.length, 2, 'topping up a visible chunk mounts its new cards');
+  assert.equal(active.size, 18);
+  assert.equal(observed.size, 80);
+  const atEnd = container.lastChild;
+  report([...observed].map((target) => ({ target, isIntersecting: target === atEnd })));
+  assert.equal(prunes, 1, 'one cleanup per observer delivery');
+  assert.equal(active.size, 6);
+  assert.equal(container.querySelectorAll('.item').length, 480);
+  assert.equal(container.querySelectorAll('img').length, 6);
+  const focused = cards[479].firstChild;
+  focused.focus();
+  report([{ target: atEnd, isIntersecting: false }]);
+  assert.equal(active.size, 6, 'an off-screen focused control stays live');
+  const next = cards[0].firstChild;
+  next.focus();
+  await container.emit('focusout', { target: focused });
+  await container.emit('focusin', { target: next });
+  assert.equal(active.size, 6);
+  assert.ok(active.has(cards[0]), 'a keyboard jump mounts the focused chunk immediately');
+  assert.equal(prunes, 2);
+  shelves.setColumns(4);
+  assert.equal(document.activeElement, next);
+  assert.equal(observed.size, 60);
+  assert.deepEqual(container.children.flatMap((chunk) => chunk.children), cards);
+  report([{ target: first, isIntersecting: true }]);
+  assert.equal(active.size, 16, 'stale observer entries after resize are ignored');
+  shelves.showGhosts(4, () => makeItem('ghost'));
+  assert.equal(observed.size, 0);
+  assert.equal(shelves.count(), 0);
+  shelves.clear();
+  assert.equal(container.firstChild, null);
+});

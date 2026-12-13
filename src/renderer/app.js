@@ -9,6 +9,7 @@ import { createAisle } from './aisle.js';
 import { createAssistantView } from './assistant.js';
 import { createDataDialog, createDetail, metaFor, openPicker, shelfFlag, showWelcome } from './dialogs.js';
 import { createHome } from './home.js';
+import { appendPage, emptyListing, readProtein } from './listing.js';
 import { createRewards } from './rewards.js';
 import { createSettings } from './settings.js';
 import { createTitleBar } from './titlebar.js';
@@ -26,8 +27,6 @@ const remembered = (key) => {
   }
 };
 
-const emptyListing = () => ({ products: [], total: 0, page: 0, hasMore: false, loading: false, error: null, capped: false });
-
 // New World and the clearance shops can be asked for one department's specials.
 const SPECIALS_BY_DEPARTMENT = { newworld: true, [CLEARANCE]: true };
 
@@ -43,7 +42,6 @@ const state = {
   ticket: 0,
   sort: '',
   anyDiet: false, // set to look past your dietary needs in the list on screen
-  protein: new Map(), // grams per dollar, by store and product
   foldLeft: remembered('foldLeft'),
   foldRight: remembered('foldRight'),
   refreshed: new Set(),
@@ -165,8 +163,6 @@ const serverSort = () =>
 const storeOrderFits = () => serverSort() && !onClearance() && hasCard(state.settings, state.retailer);
 // Whether more products simply go on the end of what is showing.
 const inStoreOrder = () => !state.sort || storeOrderFits();
-// Protein per dollar follows the price, which depends on the card.
-const proteinKey = (product) => `${product.retailer}:${state.settings.stores[product.retailer]}:${hasCard(state.settings, product.retailer)}:${product.id}`;
 
 // Move only the visible pane, never thousands of individual products. A quick
 // second navigation replaces the first animation without delaying the action.
@@ -312,13 +308,7 @@ async function load({ more = false } = {}) {
       result = await call('list', retailer, options);
     }
     if (ticket !== state.ticket) return;
-    const known = new Set(listing.products.map((product) => product.id));
-    const fresh = result.products.filter((product) => !known.has(product.id));
-    listing.products.push(...fresh);
-    // Without a card the specials are thinned out of bigger pages, so all that is known is what has turned up.
-    const total = result.partial ? listing.products.length : result.total;
-    Object.assign(listing, { total, page: result.page, hasMore: result.hasMore, capped: Boolean(result.capped), loading: false });
-    if (result.notice) listing.notice = result.notice;
+    const fresh = appendPage(listing, result);
     // A stretch that was mostly card-only deals can come back thin: carry on until there is a page's worth.
     again = Boolean(result.partial && result.hasMore && listing.products.length < 24 && (listing.fills = (listing.fills ?? 0) + 1) <= 2);
     // Adding to the end keeps the reader's place; a view sorted here must redraw.
@@ -404,23 +394,25 @@ let ranking = null;
 /** Reads nutrition for the loaded items, a few at a time, then reorders them. */
 async function rankProtein() {
   const { ticket, retailer, listing } = state;
-  if (ranking === ticket) return;
+  if (ranking === ticket || !listing.products.length) return;
   ranking = ticket;
+  const current = () => ticket === state.ticket && state.sort === 'protein';
   try {
-    for (;;) {
-      const waiting = listing.products.filter((product) => !state.protein.has(proteinKey(product)));
-      if (!waiting.length) break;
-      const status = $('#title .count');
-      if (status) status.textContent = `Reading nutrition: ${listing.products.length - waiting.length} of ${listing.products.length}`;
-      const batch = waiting.slice(0, 8);
-      const found = await call('protein', retailer, batch);
-      if (ticket !== state.ticket || state.sort !== 'protein') return;
-      for (const product of batch) state.protein.set(proteinKey(product), found[product.id] ?? null);
-    }
+    await readProtein(listing, {
+      current,
+      read: (batch) => call('protein', retailer, batch),
+      progress(done, total) {
+        const status = $('#title .count');
+        if (status) status.textContent = `Reading nutrition: ${done} of ${total}`;
+      },
+    });
+    if (!current()) return;
     renderShelves();
     renderTitle();
   } catch (error) {
-    toast(`Nutrition: ${error.message}`);
+    if (!current()) return;
+    renderTitle();
+    toast(`Nutrition: ${error.message}`, { label: 'Try again', run: () => current() && rankProtein() });
   } finally {
     if (ranking === ticket) ranking = null;
   }
@@ -573,7 +565,6 @@ function chooseStore(retailer, after) {
 /** Has, or has not, the store's card: everything priced the other way is out of date. */
 async function changeCard(retailer, on) {
   state.settings = await call('setCard', retailer, on);
-  state.protein.clear();
   // The service has already repriced the saved trolley; this fetches it.
   await trolley.load(retailer).catch((error) => console.warn(error.message));
   rewards.refresh();
@@ -945,8 +936,21 @@ function setAnyDiet(on) {
 
 let layoutMetrics = null;
 let lastCompact = null;
-const shelfChunks = createShelfChunks({ container: $('#shelves'), chunkRows: 2 });
 const shelfProducts = new WeakMap();
+const shelfChunks = createShelfChunks({
+  container: $('#shelves'),
+  viewport: {
+    root: $('#main'),
+    mount: fillShelfItem,
+    unmount(item) {
+      // Retain the lazy image. Recreating it forces Chromium to request and
+      // decode the same file again on the way back up.
+      item.lastChild.remove();
+      if (item.firstChild.classList.contains('forget')) item.firstChild.remove();
+    },
+    prune: trolley.prune,
+  },
+});
 
 $('#shelves').addEventListener('click', (event) => {
   const button = event.target?.closest?.('button.ph, button.nm, button.forget');
@@ -1021,16 +1025,23 @@ function fitColumns() {
 }
 
 function shelfItem(product) {
+  const item = el('article', { class: `item ${product.inStock === false ? 'gone' : ''}` },
+    el('button', { class: 'ph', 'aria-label': `Details for ${product.name}` }));
+  shelfProducts.set(item, product);
+  return item;
+}
+
+function fillShelfItem(item) {
+  const product = shelfProducts.get(item);
   const flag = shelfFlag(product);
-  const grams = state.sort === 'protein' ? state.protein.get(proteinKey(product)) : undefined;
+  const grams = state.sort === 'protein' ? state.listing.protein.get(product.id) : undefined;
   const protein = grams === undefined ? '' : grams === null ? 'No protein figure' : `${grams}g protein per $`;
   const meta = el('div', { class: 'meta ell' });
-  const item = el(
-    'article',
-    { class: `item ${product.inStock === false ? 'gone' : ''}` },
-    state.section?.kind === 'usuals' &&
-      el('button', { type: 'button', class: 'forget', 'aria-label': `Remove ${product.name} from your usuals`, title: 'Not a usual? Remove it from this list' }, icon('bin')),
-    el('button', { class: 'ph', 'aria-label': `Details for ${product.name}` }, picture(product.image, '', 172)),
+  if (!item.firstChild.firstChild) item.firstChild.append(picture(product.image, '', 172));
+  if (state.section?.kind === 'usuals') {
+    item.prepend(el('button', { type: 'button', class: 'forget', 'aria-label': `Remove ${product.name} from your usuals`, title: 'Not a usual? Remove it from this list' }, icon('bin')));
+  }
+  item.append(
     el(
       'div',
       { class: 'ticket' },
@@ -1049,14 +1060,12 @@ function shelfItem(product) {
       meta,
     ),
   );
-  shelfProducts.set(item, product);
-  return item;
 }
 
 function sorted(products) {
   if (!state.sort || storeOrderFits()) return products;
   if (state.sort === 'protein') {
-    const grams = (product) => state.protein.get(proteinKey(product)) ?? -1;
+    const grams = (product) => state.listing.protein.get(product.id) ?? -1;
     return [...products].sort((a, b) => grams(b) - grams(a));
   }
   const key = (product) => (state.sort === 'price' ? product.priceCents : product.unitPrice?.cents) ?? Infinity;
