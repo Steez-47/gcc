@@ -1,6 +1,7 @@
 // A list owns its product index and price-dependent nutrition scores. Leaving
 // the list releases them. New prices always get a fresh score.
 export const emptyListing = () => ({
+  started: Date.now(),
   products: [], ids: new Set(), protein: new Map(),
   total: 0, page: 0, hasMore: false, loading: false, error: null, capped: false,
 });

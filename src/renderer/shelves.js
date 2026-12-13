@@ -4,10 +4,12 @@
 
 // A labelled product button stays in each position so Tab and Shift+Tab still
 // work across the entire list. Only nearby rows need live prices and controls.
-function watchChunks(container, { root, mount, unmount, prune }) {
+export function watchRows(container, { root, mount, unmount, prune, itemSelector = '.item', lastButton = '.nm', variableHeight = false }) {
   const live = new WeakSet();
   const near = new WeakSet();
+  let tracked = new WeakMap();
   function fill(chunk) {
+    if (variableHeight) chunk.style.height = '';
     for (const item of chunk.children) {
       if (live.has(item)) continue;
       mount(item);
@@ -17,6 +19,13 @@ function watchChunks(container, { root, mount, unmount, prune }) {
 
   function release(chunk) {
     if (chunk.contains(document.activeElement)) return false;
+    if (variableHeight) {
+      // The Home feed alternates single and double rows. Keep the measured
+      // height until the controls return so the scrollbar never jumps.
+      const height = tracked.get(chunk);
+      if (!height) return false;
+      chunk.style.height = `${height}px`;
+    }
     let changed = false;
     for (const item of chunk.children) {
       if (!live.delete(item)) continue;
@@ -28,8 +37,9 @@ function watchChunks(container, { root, mount, unmount, prune }) {
 
   const observer = new IntersectionObserver((entries) => {
     let dropped = false;
-    for (const { target, isIntersecting } of entries) {
-      if (target.parentNode !== container) continue;
+    for (const { target, isIntersecting, boundingClientRect } of entries) {
+      if (!tracked.has(target) || !container.contains(target)) continue;
+      if (variableHeight) tracked.set(target, boundingClientRect?.height ?? 0);
       if (isIntersecting) {
         near.add(target);
         fill(target);
@@ -42,24 +52,28 @@ function watchChunks(container, { root, mount, unmount, prune }) {
   }, { root, rootMargin: '1200px 0px' });
 
   container.addEventListener('focusin', (event) => {
-    const item = event.target.closest('.item');
-    if (!item || live.has(item)) return;
+    const item = event.target.closest(itemSelector);
+    if (!item || live.has(item) || !tracked.has(item.parentNode)) return;
     // Keyboard focus can jump further than the observer's margin. Enter at
     // the correct end of the product, including backwards from Show more.
     const backwards = event.relatedTarget && (item.compareDocumentPosition(event.relatedTarget) & Node.DOCUMENT_POSITION_FOLLOWING);
     fill(item.parentNode);
-    if (backwards) item.querySelector('.nm')?.focus({ preventScroll: true });
+    if (backwards) item.querySelector(lastButton)?.focus({ preventScroll: true });
   });
   container.addEventListener('focusout', (event) => {
-    const chunk = event.target.closest('.shelfChunk');
-    if (!chunk || near.has(chunk)) return;
+    const chunk = event.target.closest(itemSelector)?.parentNode;
+    if (!tracked.has(chunk) || near.has(chunk)) return;
     queueMicrotask(() => {
-      if (chunk.parentNode === container && !near.has(chunk) && release(chunk)) prune();
+      if (tracked.has(chunk) && !near.has(chunk) && release(chunk)) prune();
     });
   });
   return {
-    reset: () => observer.disconnect(),
+    reset() {
+      observer.disconnect();
+      tracked = new WeakMap();
+    },
     observe(chunk, first) {
+      tracked.set(chunk, 0);
       // The first screen should never wait a frame for the observer.
       if (first) fill(chunk);
       observer.observe(chunk);
@@ -79,7 +93,7 @@ export function createShelfChunks({ container, chunkRows = 2, viewport }) {
   let columns = 3;
   let itemCount = 0;
   let hasGhosts = false;
-  const watch = viewport && watchChunks(container, viewport);
+  const watch = viewport && watchRows(container, viewport);
 
   const perChunk = () => columns * chunkRows;
 

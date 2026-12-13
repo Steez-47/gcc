@@ -104,7 +104,9 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     const more =
       total > shown.length &&
       el('button', { class: 'moreCard', onclick: bay.open, 'aria-label': `See all ${items(total, capped)} in ${bay.spec.title}` }, el('b', {}, `See all ${total.toLocaleString()}${capped ? '+' : ''}`), el('span', {}, bay.spec.title), icon('right'));
-    bay.body.replaceChildren(el('div', { class: 'strip' }, shown.map((product) => tile(product, badgeFor(product), { meta: true })), more));
+    const strip = el('div', { class: 'strip' }, shown.map((product) => tile(product, badgeFor(product), { meta: true })), more);
+    bay.body.replaceChildren(strip);
+    if (bay.left) strip.scrollLeft = bay.left;
     bay.measure();
   }
 
@@ -191,23 +193,23 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
    * The sign hung over the aisle: what is down it, and a way to walk straight there.
    * A long one shows two rows, so the first shelf is not pushed off the screen.
    */
-  function sign() {
+  function sign(expanded) {
     // Empty bays drop off the sign, so it only counts what is left.
     const all = () => `Show all ${bays.filter((bay) => bay.state !== 'empty').length}`;
-    const chips = el('div', { class: 'chips tight' }, bays.map((bay) => bay.chip));
+    const chips = el('div', { class: expanded ? 'chips' : 'chips tight' }, bays.map((bay) => bay.chip));
     const toggle = el(
       'button',
       {
         class: 'signToggle',
-        hidden: true,
-        'aria-expanded': 'false',
+        hidden: !expanded,
+        'aria-expanded': String(expanded),
         onclick: () => {
           const tight = chips.classList.toggle('tight');
           toggle.textContent = tight ? all() : 'Show fewer';
           toggle.setAttribute('aria-expanded', String(!tight));
         },
       },
-      all(),
+      expanded ? 'Show fewer' : all(),
     );
     fitSign = () => {
       if (!chips.classList.contains('tight')) return;
@@ -218,19 +220,26 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     return el('nav', { class: 'sign', 'aria-label': plan.label }, el('div', { class: 'signHead' }, el('b', {}, plan.label), toggle), chips);
   }
 
-  function show(next) {
+  function show(next, position) {
     stop();
     plan = next;
     bays = plan.bays.map(makeBay);
+    if (position) bays.forEach((bay, i) => { bay.left = position.left[i]; });
     foot = el('div', { class: 'bayFoot' });
     root.hidden = false;
-    root.replaceChildren(...(bays.length >= CHIPS_FROM ? [sign()] : []), ...bays.map((bay) => bay.node), foot);
+    root.replaceChildren(...(bays.length >= CHIPS_FROM ? [sign(Boolean(position?.expanded))] : []), ...bays.map((bay) => bay.node), foot);
     trolley.prune?.();
     for (const bay of bays) seen.observe(bay.node);
   }
 
   return {
     show,
+    position() {
+      return {
+        expanded: root.querySelector('.signToggle')?.getAttribute('aria-expanded') === 'true',
+        left: bays.map((bay) => bay.body.querySelector('.strip')?.scrollLeft ?? bay.left ?? 0),
+      };
+    },
     /** The order or the filter changed: ask for every bay again, keeping the place. */
     reload() {
       if (plan) show(plan);

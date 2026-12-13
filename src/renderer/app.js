@@ -10,6 +10,7 @@ import { createAssistantView } from './assistant.js';
 import { createDataDialog, createDetail, metaFor, openPicker, shelfFlag, showWelcome } from './dialogs.js';
 import { createHome } from './home.js';
 import { appendPage, emptyListing, readProtein } from './listing.js';
+import { anchorAt, createNavigation, offsetFor } from './navigation.js';
 import { createRewards } from './rewards.js';
 import { createSettings } from './settings.js';
 import { createTitleBar } from './titlebar.js';
@@ -425,28 +426,45 @@ const planFor = (section) =>
 const couldBeBays = (section) =>
   !noClearanceSpecials() && ((section.kind === 'aisle' && !section.shelf) || (section.kind === 'specials' && !section.department && SPECIALS_BY_DEPARTMENT[state.retailer]));
 
-const visited = []; // where you have been in this store, newest last
+// A store, account, card or filter change invalidates the old prices and order.
+const pageContext = () => JSON.stringify([
+  state.retailer, state.settings.stores[state.retailer], accountSession(), hasCard(state.settings, state.retailer), dietNow(),
+]);
+const navigation = createNavigation(() => {
+  const { section, sort, anyDiet, listing } = state;
+  const top = $('#main').scrollTop;
+  const entry = { section, sort, anyDiet, top, context: pageContext() };
+  if (state.plan) entry.bays = bayView.position();
+  else if (section.kind === 'home') {
+    if (top) entry.snapshot = home.snapshot();
+  } else if (section.kind !== 'usuals' && listing.products.length && listing.products.length <= 1000 && !listing.error) {
+    const shelves = $('#shelves');
+    entry.anchor = anchorAt(top - shelves.offsetTop, Number(shelves.dataset.columns), readLayoutMetrics().stride);
+    // An in-flight next page is ignored when leaving. Show more must be usable
+    // on return, even if that request never completed.
+    entry.snapshot = { started: listing.started, listing: { ...listing, loading: false } };
+  }
+  return entry;
+});
 
 /** Another store, or store location, has other aisles, so there is nothing to go back to. */
 function forgetVisited() {
-  visited.length = 0;
+  navigation.clear();
   state.section = null;
 }
 
-function back() {
-  const previous = visited.pop();
-  if (!previous) return;
-  state.section = null; // so that going back is not itself remembered
-  go(previous);
+function travel(forward = false) {
+  const page = navigation.move(forward);
+  if (!page) return;
+  const same = page.context === pageContext();
+  state.sort = page.sort;
+  go(page.section, { anyDiet: same && page.anyDiet, revisit: same ? page : {} });
 }
 
-function go(section, { anyDiet = false } = {}) {
+function go(section, { anyDiet = false, revisit } = {}) {
   const from = state.section;
-  if (from && JSON.stringify(from) !== JSON.stringify(section)) {
-    visited.push(from);
-    if (visited.length > 30) visited.shift();
-  }
-  $('#back').disabled = !visited.length;
+  if (!revisit && from && JSON.stringify(from) !== JSON.stringify(section)) navigation.visit();
+  $('#back').disabled = !navigation.hasBack();
   state.section = section;
   state.anyDiet = anyDiet;
   state.plan = null;
@@ -468,8 +486,13 @@ function go(section, { anyDiet = false } = {}) {
     state.ticket++;
     state.listing = emptyListing();
     clearShelves();
+    $('#title').replaceChildren();
+    $('#listFoot').replaceChildren();
     if (asking) assistant.show();
-    else home.show();
+    else {
+      home.show(revisit?.snapshot);
+      if (revisit?.snapshot) $('#main').scrollTop = revisit.top;
+    }
     return;
   }
   state.plan = planFor(section);
@@ -482,12 +505,26 @@ function go(section, { anyDiet = false } = {}) {
     $('#listFoot').hidden = true;
     // Each shelf is sorted on its own, and protein is only worked out for a list.
     if (state.sort === 'protein') state.sort = '';
-    if (state.plan) bayView.show(state.plan);
+    if (state.plan) bayView.show(state.plan, revisit?.bays);
     else {
       state.waitingForAisles = true;
       bayView.waiting();
     }
     renderTitle();
+    if (revisit?.bays) $('#main').scrollTop = revisit.top;
+    return;
+  }
+  if (revisit?.snapshot?.listing) {
+    state.ticket++;
+    state.listing = revisit.snapshot.listing;
+    renderTitle();
+    renderShelves();
+    renderFoot();
+    if (onClearance()) renderStoreNotice();
+    const { anchor } = revisit;
+    const shelves = $('#shelves');
+    $('#main').scrollTop = anchor ? shelves.offsetTop + offsetFor(anchor, Number(shelves.dataset.columns), readLayoutMetrics().stride) : revisit.top;
+    if (state.sort === 'protein') rankProtein();
     return;
   }
   load(); // clears the old list before its title is redrawn
@@ -1014,14 +1051,11 @@ function fitColumns() {
   // After a window resize, keep the same product at the top of the view. Only
   // for a list that is showing: elsewhere this would move the reader's place.
   const anchored = before && !shelves.hidden && shelfChunks.count() > 0;
-  const into = anchored ? main.scrollTop - shelves.offsetTop : 0;
+  const anchor = anchored && anchorAt(main.scrollTop - shelves.offsetTop, before, stride);
   shelves.dataset.columns = columns;
   shelves.style.setProperty('--columns', columns);
   shelfChunks.setColumns(columns);
-  if (anchored && into > 0) {
-    const first = Math.floor(into / stride) * before;
-    main.scrollTop = shelves.offsetTop + Math.floor(first / columns) * stride + (into % stride);
-  }
+  if (anchor) main.scrollTop = shelves.offsetTop + offsetFor(anchor, columns, stride);
 }
 
 function shelfItem(product) {
@@ -1286,14 +1320,14 @@ window.addEventListener('focus', () => {
 });
 $('#brand').addEventListener('click', () => go({ kind: 'home' }));
 $('#back').append(icon('left'));
-$('#back').addEventListener('click', back);
+$('#back').addEventListener('click', () => travel());
 document.addEventListener('mouseup', (event) => {
-  if (event.button === 3 && $('#welcome').hidden && !document.querySelector('dialog[open]')) back();
+  if ((event.button === 3 || event.button === 4) && $('#welcome').hidden && !document.querySelector('dialog[open]')) travel(event.button === 4);
 });
 document.addEventListener('keydown', (event) => {
-  if (event.altKey && event.key === 'ArrowLeft' && !document.querySelector('dialog[open]')) {
+  if (event.altKey && ['ArrowLeft', 'ArrowRight'].includes(event.key) && $('#welcome').hidden && !document.querySelector('dialog[open]')) {
     event.preventDefault();
-    back();
+    travel(event.key === 'ArrowRight');
   }
 });
 $('.searchIcon').replaceWith(icon('search'));

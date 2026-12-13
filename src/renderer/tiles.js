@@ -12,18 +12,27 @@ export function createTiles({ trolley, openDetail }) {
   /** The photo as a button that opens the product. */
   const open = (product, ...children) => el('button', { class: 'peek', onclick: () => openDetail(product), 'aria-label': `Details for ${product.name}`, title: product.name }, ...children);
 
-  /**
-   * `badge` is the corner label. `meta` adds the size and price per kg or litre,
-   * which is what tells two similar products apart.
-   */
-  function tile(product, badge = badgeFor(product), { meta = false } = {}) {
+  function face(product) {
+    return el('article', { class: `tile ${product.inStock === false ? 'gone' : ''}` },
+      el('div', { class: 'shot' }, open(product, picture(product.image, '', 140))));
+  }
+
+  // Keep the image and its keyboard target in place when a feed row is far
+  // away. The current trolley and unit choice are read on the way back.
+  function trim(node) {
+    const shot = node.firstChild;
+    while (shot.lastChild !== shot.firstChild) shot.lastChild.remove();
+    while (node.lastChild !== shot) node.lastChild.remove();
+  }
+
+  /** `meta` adds the size and price per kg or litre to distinguish similar items. */
+  function fill(node, product, badge = badgeFor(product), { meta = false } = {}) {
     const size = meta && el('div', { class: 'meta ell' });
     // A multibuy badge already says the deal, so only the card is left to say.
     const flag = product.multibuy ? (product.memberOnly ? shelfFlag({ ...product, multibuy: null }) : '') : product.memberOnly || product.promo ? shelfFlag(product) : '';
-    return el(
-      'article',
-      { class: `tile ${product.inStock === false ? 'gone' : ''}` },
-      el('div', { class: 'shot' }, open(product, picture(product.image, '', 140)), badge && el('em', {}, badge), trolley.control(product)),
+    if (badge) node.firstChild.append(el('em', {}, badge));
+    node.firstChild.append(trolley.control(product));
+    node.append(...[
       trolley.priced(product, el('div', { class: 'cost' }), (shown) => {
         // The line under the name says what one weighs, so it changes with the price.
         if (size) {
@@ -37,10 +46,12 @@ export function createTiles({ trolley, openDetail }) {
       el('button', { class: 'title', onclick: () => openDetail(product), title: product.name }, el('span', {}, product.name)),
       size,
       flag && el('span', { class: 'flag' }, flag),
-    );
+    ].filter(Boolean));
+    return node;
   }
 
-  return { tile, open };
+  const tile = (product, badge, options) => fill(face(product), product, badge, options);
+  return { tile, open, face, fill, trim };
 }
 
 // Home and aisle rows use the same paging controls. Batch geometry reads before

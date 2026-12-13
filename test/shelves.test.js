@@ -208,3 +208,58 @@ test('a long list keeps its order and only retains nearby controls, plus keyboar
   shelves.clear();
   assert.equal(container.firstChild, null);
 });
+
+test('distant Home rows retain the measured height, photo button and position while quantities are rebuilt', async (t) => {
+  const { watchRows } = await import('../src/renderer/shelves.js');
+  const { createTiles } = await import('../src/renderer/tiles.js');
+  const prev = globalThis.IntersectionObserver;
+  t.after(() => { globalThis.IntersectionObserver = prev; });
+  let update;
+  globalThis.IntersectionObserver = class {
+    constructor(listener) { update = listener; }
+    observe() {}
+    disconnect() {}
+  };
+  const container = document.createElement('div');
+  const strip = document.createElement('div');
+  strip.scrollLeft = 173;
+  container.append(strip);
+  const product = { retailer: 'newworld', name: 'Rice', id: 'rice', priceCents: 299, wasCents: 399 };
+  let quantity = 1;
+  let prunes = 0;
+  const trolley = {
+    control() {
+      const control = document.createElement('button');
+      control.className = 'act';
+      control.textContent = String(quantity);
+      return control;
+    },
+    priced: (_, node) => node,
+  };
+  const { face, fill, trim } = createTiles({ trolley });
+  const card = face(product);
+  strip.append(card);
+  const rows = watchRows(container, {
+    root: container, mount: (node) => fill(node, product), unmount: trim,
+    variableHeight: true, prune: () => prunes++,
+  });
+  rows.observe(strip, true);
+  const photo = card.querySelector('.peek');
+  assert.equal(card.querySelector('.act').textContent, '1');
+  const size = { height: 416.25 };
+  update([{ target: strip, isIntersecting: false, boundingClientRect: size }]);
+  assert.equal(strip.style.height, '416.25px');
+  assert.equal(card.querySelector('.act'), null);
+  assert.equal(card.querySelector('.peek'), photo);
+  assert.equal(prunes, 1);
+  quantity = 4;
+  update([{ target: strip, isIntersecting: true, boundingClientRect: size }]);
+  assert.equal(strip.style.height, '');
+  assert.equal(strip.scrollLeft, 173);
+  assert.equal(card.querySelector('.act').textContent, '4');
+  assert.equal(card.querySelectorAll('.title').length, 1);
+  assert.equal(card.querySelector('.peek'), photo);
+  rows.reset();
+  update([{ target: strip, isIntersecting: false, boundingClientRect: size }]);
+  assert.equal(prunes, 1, 'a previous feed cannot update the new page');
+});

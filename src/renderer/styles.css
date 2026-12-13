@@ -686,7 +686,8 @@ button.brand:active:not(:disabled) { transform: none; }
 #home h1 { font-size: 36px; font-stretch: 85%; overflow-wrap: anywhere; }
 #home h2 { font-size: 22px; font-weight: 800; font-stretch: 88%; letter-spacing: -0.01em; }
 .band { min-width: 0; }
-.band > header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; min-width: 0; }
+/* Reserve the paging arrows' height while each shelf is being measured. */
+.band > header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; min-width: 0; min-height: 34px; }
 .band > header .note { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .arrows { display: flex; gap: 6px; margin-left: auto; align-self: center; }
 .arrows button { display: grid; place-items: center; width: 34px; height: 34px; background: var(--soft); }
@@ -875,9 +876,9 @@ button.brand:active:not(:disabled) { transform: none; }
 .problems:empty { display: none; }
 
 /* the feed */
-/* The feed only ever grows, so what has scrolled far away is not laid out or painted. */
+/* Off-screen feed rows keep their measured height and their photo buttons. */
 .feed { display: flex; flex-direction: column; gap: 34px; }
-.feed > .band { content-visibility: auto; contain-intrinsic-size: auto 320px; }
+.feed > .band { contain: layout style; }
 .feed:empty { display: none; }
 .seeAll { flex: none; align-self: center; display: flex; align-items: center; gap: 4px; padding: 5px 9px 5px 13px; background: var(--soft); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
 .seeAll:hover { background: var(--ink); color: #fff; }
@@ -1097,7 +1098,7 @@ textarea { font: inherit; color: inherit; border: 0; }
 
 /* A bay: a label on the shelf edge, then what stands on the shelf. */
 .bay { margin-bottom: 14px; scroll-margin-top: calc(var(--titleH, 64px) + 4px); content-visibility: auto; contain-intrinsic-size: auto 340px; }
-.bayHead { position: sticky; top: var(--titleH, 64px); z-index: 2; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0 8px; background: #fff; }
+.bayHead { position: sticky; top: var(--titleH, 64px); z-index: 2; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 52px; padding: 10px 0 8px; background: #fff; }
 .bayHead h2 { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 20px; line-height: 1.2; font-weight: 800; font-stretch: 88%; letter-spacing: -0.01em; }
 .bayHead h2::before { content: ''; flex: none; width: 6px; height: 18px; border-radius: 3px; background: var(--store, var(--ink)); }
 .bayName { display: block; max-width: 100%; overflow: hidden; text-align: left; white-space: nowrap; text-overflow: ellipsis; border-radius: 6px; }

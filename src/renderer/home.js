@@ -9,6 +9,7 @@ import { CARDS, hasCard } from '../core/cards.js';
 import { dealText, percentOff as off, savingCents as saving, totalCents } from '../core/pricing.js';
 import { CLEARANCE, SHOP_NAMES } from '../core/shops.js';
 import { metaFor } from './dialogs.js';
+import { watchRows } from './shelves.js';
 import { createTiles, shelfArrows } from './tiles.js';
 import { $, NAMES, aisleIcon, amount, call, departmentIcon, dollars, el, icon, isOutage, keepIn, picture, price, setText, storeDown, toast } from './ui.js';
 
@@ -78,7 +79,14 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
 
   // ---------------------------------------------------------------- pieces
 
-  const { tile, open } = createTiles({ trolley, openDetail });
+  const { tile, open, face, fill, trim } = createTiles({ trolley, openDetail });
+  const feedProducts = new WeakMap();
+  const feedRows = watchRows(root, {
+    root: $('#main'), itemSelector: '.tile', lastButton: '.title', variableHeight: true,
+    mount: (node) => fill(node, feedProducts.get(node)),
+    unmount: trim,
+    prune: trolley.prune,
+  });
 
   /** A titled section with arrows when its contents scroll sideways. */
   function band(id, title, note) {
@@ -89,6 +97,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const node = el('section', { class: `band ${id}`, hidden: true }, el('header', {}, heading, aside, arrows), body);
     return {
       node,
+      body,
       measure,
       title: (text) => setText(heading, text),
       note: (text) => setText(aside, text),
@@ -275,8 +284,49 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (group.all !== false) section.node.querySelector('header .note').after(all);
     // Most sections are one row; every third is two, to break up the page.
     const deep = !collection && index % 3 === 2 && group.products.length >= 8;
-    section.fill(group.products, () => el('div', { class: `strip ${deep ? 'pantry' : ''}` }, group.products.map((product) => tile(product))));
+    section.strip = el('div', { class: `strip ${deep ? 'pantry' : ''}` }, group.products.map((product) => {
+      const node = face(product);
+      feedProducts.set(node, product);
+      return node;
+    }));
+    section.node.hidden = false;
+    section.body.append(section.strip);
+    section.group = group;
     return section;
+  }
+
+  function addShelf(group, saved) {
+    const section = feedBand(group, page.fed.length);
+    page.fed.push(section);
+    if (saved?.height) section.strip.style.height = `${saved.height}px`;
+    page.feed.append(section.node);
+    feedRows.observe(section.strip, !saved?.height);
+    if (saved?.left) section.strip.scrollLeft = saved.left;
+    section.measure();
+  }
+
+  function finishPage(next) {
+    page.cursor = next;
+    page.feeding = false;
+    page.tail.replaceChildren(next === null ? el('p', { class: 'note' }, 'That’s every shelf. Use the aisles or search to find anything else.') : '');
+    // Watching again reports straight away if the end is still in reach.
+    nearEnd.unobserve(page.tail);
+    if (next !== null) nearEnd.observe(page.tail);
+  }
+
+  function snapshot() {
+    // A short-lived Back entry may keep the data, never the old DOM. Put a
+    // ceiling on it even for a shopper who has traversed an entire store.
+    if (!page || page.down || page.fed.length > 80) return null;
+    const main = $('#main').getBoundingClientRect();
+    const index = page.fed.findIndex(({ node }) => node.getBoundingClientRect().bottom > main.top);
+    const offset = index >= 0 ? page.fed[index].node.getBoundingClientRect().top - main.top : null;
+    return {
+      started: page.started,
+      cursor: page.cursor,
+      anchor: offset !== null && offset < main.height ? { index, offset } : null,
+      rows: page.fed.map(({ group, strip }) => ({ group, height: strip.getBoundingClientRect().height, left: strip.scrollLeft })),
+    };
   }
 
   const waiting = () => el('div', { class: 'feedWaiting', 'aria-label': 'Loading more' }, Array.from({ length: 6 }, () => el('div', { class: 'skeleton' })));
@@ -292,18 +342,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     try {
       const { groups, next } = await call('homeFeed', state.retailer, current.cursor);
       if (overtaken()) return;
-      for (const group of groups) {
-        const section = feedBand(group, current.fed.length);
-        current.fed.push(section);
-        current.feed.append(section.node);
-        section.measure();
-      }
-      current.cursor = next;
-      current.feeding = false;
-      current.tail.replaceChildren(next === null ? el('p', { class: 'note' }, 'That’s every shelf. Use the aisles or search to find anything else.') : '');
-      // Watching again reports straight away if the end is still in reach.
-      nearEnd.unobserve(current.tail);
-      if (next !== null) nearEnd.observe(current.tail);
+      for (const group of groups) addShelf(group);
+      finishPage(next);
     } catch (error) {
       if (overtaken()) return;
       // Stays marked as busy so that only the button tries again.
@@ -321,6 +361,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (page.down || (main.scrollTop > 50 && page.feed.getBoundingClientRect().top < main.getBoundingClientRect().bottom)) return;
     page.feedRun++;
     Object.assign(page, { fed: [], cursor: 0, feeding: false });
+    feedRows.reset();
     page.feed.replaceChildren();
     trolley.prune?.();
     loadFeed();
@@ -575,11 +616,12 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   let basket = '';
 
   /** Opens the home page for the current store. */
-  function show() {
+  function show(saved) {
     // A second Home press or an account change replaces a visible page too.
     if (page) hide();
     ticket++;
     page = build();
+    page.started = saved?.started ?? Date.now();
     shownSession = session();
     basket = trolley.contents(state.retailer);
     const seen = memo();
@@ -610,7 +652,20 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     loadPairs();
     loadWatched();
     if (clearance()) loadFresh();
-    nearEnd.observe(page.tail);
+    if (saved) {
+      for (const row of saved.rows) addShelf(row.group, row);
+      finishPage(saved.cursor);
+      // A narrower window can wrap headings and change the height of the
+      // cards above the feed. Align the actual shelf after measuring arrows.
+      const current = page;
+      if (saved.anchor) requestAnimationFrame(() => {
+        if (page !== current) return;
+        const { index, offset } = saved.anchor;
+        const row = current.fed[index];
+        const main = $('#main');
+        if (row) main.scrollTop += row.node.getBoundingClientRect().top - main.getBoundingClientRect().top - offset;
+      });
+    } else nearEnd.observe(page.tail);
   }
 
   /** Called whenever the trolley changes. */
@@ -656,10 +711,11 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     ticket++;
     clearTimeout(timer);
     nearEnd.disconnect();
+    feedRows.reset();
     page = null;
     root.replaceChildren();
     trolley.prune?.();
   }
 
-  return { show, hide, onTrolley, measure, refreshAisles, usualsChanged };
+  return { show, hide, onTrolley, measure, refreshAisles, usualsChanged, snapshot };
 }
