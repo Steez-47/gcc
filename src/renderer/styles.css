@@ -351,7 +351,18 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .cartCount span, .mini em span, .step b span { display: inline-block; animation: tick 0.24s var(--ease); }
 @keyframes tick { from { opacity: 0.4; transform: translateY(3px) scale(0.9); } 55% { transform: translateY(-1px) scale(1.09); } }
 .ch button, .mini > button { display: grid; place-items: center; width: 36px; height: 36px; }
-.ch button.clear { width: auto; height: 28px; margin-left: auto; margin-right: 4px; padding: 0 10px; color: #a6a6b0; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.ch button.clear { display: block; width: auto; height: 28px; margin-left: auto; margin-right: 4px; padding: 0 10px; color: #a6a6b0; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.ch button.findLine { flex: none; width: 30px; height: 30px; margin-left: 5px; }
+.ch .findLine .ic { width: 17px; height: 17px; }
+.cartFind { display: flex; align-items: center; gap: 2px; padding: 8px 12px 4px; }
+.cartFind input { min-width: 0; flex: 1; height: 36px; padding: 0 10px; font-size: 13px; border-radius: 12px; background: #ffffff17; }
+.cartFind input:focus-visible { outline-offset: 0; outline-color: var(--lime); }
+.cartFind input::placeholder { color: #ccc; }
+.cartFind span { font-size: 12px; padding: 0 4px; }
+.cartFind .matchStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; }
+.cartFind button { display: grid; place-items: center; flex: none; width: 30px; height: 30px; }
+.cartFind button:hover:enabled { background: #ffffff1c; }
+.cartFind .ic { width: 17px; height: 17px; }
 .ch button.clear:hover:not(:disabled) { color: #fff; }
 .ch button[hidden] { display: none; }
 .ch button:hover, .mini > button:hover { background: #ffffff1c; }
@@ -363,6 +374,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .ln, .mini .stack img, .bayBody .strip, .bandBody > .strip, .bandBody > .spread, #settings [role='tabpanel'] { animation: enterRow 0.24s var(--ease); }
 @keyframes enterRow { from { opacity: 0.45; transform: translateY(7px); } }
 .ln:hover { background: #ffffff0d; }
+.ln.found { background: #cdfb3c16; box-shadow: inset 0 0 0 2px var(--lime); }
 .ln + .ln::before { content: ''; position: absolute; top: 0; left: 8px; right: 8px; height: 1px; background: #ffffff17; }
 .thumb { flex: none; border-radius: 12px; }
 .ln img, .mini .stack img { width: 48px; height: 48px; padding: 3px; border-radius: 12px; background: #fff; }
@@ -654,6 +666,8 @@ body:has(#welcome:not([hidden])) #head { visibility: hidden; }
   #rewardsSlot button { position: relative; }
   #rewardsSlot em { position: absolute; right: -3px; top: -3px; }
   .ch button.clear { font-size: 11px; padding: 0 5px; }
+  .ch .findLine:not([hidden]) + .clear span { display: none; }
+  .cartFind button { width: 26px; }
   #head { gap: 8px; }
   #searchForm { padding: 0 12px; gap: 6px; }
   h1 { font-size: 26px; }

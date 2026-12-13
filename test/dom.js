@@ -117,6 +117,7 @@ class Node {
   focus() {
     globalThis.document.activeElement = this;
   }
+  select() {}
   scrollIntoView() {}
   show() {
     this.open = true;
@@ -147,6 +148,10 @@ class Node {
       node = node.parentNode;
     }
     return !parts.length;
+  }
+  closest(selector) {
+    for (let node = this; node; node = node.parentNode) if (node.matches(selector)) return node;
+    return null;
   }
   querySelectorAll(selector) {
     return this.all().filter((node) => node.matches(selector));

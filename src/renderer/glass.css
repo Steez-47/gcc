@@ -246,6 +246,12 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 #app.foldRight .full, #app .mini { transition: opacity 180ms, visibility 0s 180ms; }
 .ch { padding: 12px 12px 6px 18px; }
 .cartCount { background: var(--store); color: white; }
+.cartFind { padding-top: 12px; padding-bottom: 6px; }
+.cartFind input { background: #fff; box-shadow: var(--ring); }
+.cartFind input:focus-visible { outline-color: var(--violet); }
+.cartFind input::placeholder { color: var(--muted); }
+.cartFind button:hover:enabled { background: rgb(35 52 96 / 11%); }
+.ln.found { background: rgb(255 255 255 / 72%); box-shadow: inset 0 0 0 2px var(--store); }
 .ch h3 { font-size: 18px; letter-spacing: -0.02em; }
 .ch button:hover, .mini > button:hover { background: rgb(35 52 96 / 11%); }
 .ch > button:last-child, .mini > button:last-of-type { background: var(--soft); }

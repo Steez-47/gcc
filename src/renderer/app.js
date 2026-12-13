@@ -1325,7 +1325,12 @@ document.addEventListener('mouseup', (event) => {
   if ((event.button === 3 || event.button === 4) && $('#welcome').hidden && !document.querySelector('dialog[open]')) travel(event.button === 4);
 });
 document.addEventListener('keydown', (event) => {
-  if (event.altKey && ['ArrowLeft', 'ArrowRight'].includes(event.key) && $('#welcome').hidden && !document.querySelector('dialog[open]')) {
+  if (!$('#welcome').hidden || document.querySelector('dialog[open]') || event.isComposing) return;
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+    if (trolley.find()) event.preventDefault();
+    return;
+  }
+  if (event.altKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
     event.preventDefault();
     travel(event.key === 'ArrowRight');
   }

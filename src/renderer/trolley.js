@@ -6,6 +6,7 @@
 import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
 import { CLEARANCE, comparisonStores, SHOP_NAMES } from '../core/shops.js';
 import { hasEach, inUnit, nearestQuantity, quantityIn } from '../core/units.js';
+import { createTrolleyFind } from './trolley-find.js';
 import { createTrolleyMemory } from './trolley-memory.js';
 import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, picture, price, setText, toast } from './ui.js';
 
@@ -419,7 +420,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const compare = el('button', { onclick: onCompare }, icon('compare'), 'Compare');
     const open = {
       badge: el('span', { class: 'cartCount' }),
-      clear: el('button', { type: 'button', class: 'clear', onclick: () => clear(state.retailer), title: 'Remove everything from this trolley' }, 'Clear trolley'),
+      clear: el('button', { type: 'button', class: 'clear', onclick: () => clear(state.retailer), title: 'Remove everything from this trolley' }, 'Clear', el('span', {}, ' trolley')),
       status: el('p', { class: 'status' }),
       empty: el(
         'div',
@@ -459,12 +460,17 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     open.subtotal = el('div', { class: 'r' }, el('span', {}, open.label, open.save), open.total);
     const folded = { badge: el('em'), stack: el('div', { class: 'stack' }), total: el('div', { class: 'tot' }) };
 
+    const header = el('div', { class: 'ch' }, el('h3', { 'aria-live': 'polite', 'aria-atomic': 'true' }, 'Trolley ', open.badge));
+    const lines = el('div', { class: 'lines' }, memory.changes, open.empty, open.rows, open.shops.map((group) => group.node), open.notes, memory.later);
+    open.find = createTrolleyFind(header, lines);
+    header.append(open.find.button, open.clear, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right')));
     open.layer = el(
       'div',
       { class: 'full' },
-      el('div', { class: 'ch' }, el('h3', { 'aria-live': 'polite', 'aria-atomic': 'true' }, 'Trolley ', open.badge), open.clear, el('button', { onclick: () => toggleFold('foldRight'), title: 'Fold trolley ( ] )' }, icon('right'))),
+      header,
+      open.find.bar,
       open.status,
-      el('div', { class: 'lines' }, memory.changes, open.empty, open.rows, open.shops.map((group) => group.node), open.notes, memory.later),
+      lines,
       open.tools,
       el(
         'div',
@@ -756,6 +762,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       drawRows(group.list, group.rows, own);
     }
 
+    open.find.update(retailer, view?.account.session, lines.length);
     const elsewhere = signedIn && view.store && state.settings.stores[retailer] && view.store.id !== state.settings.stores[retailer];
     const notes = [
       view?.unavailable.length && ['warn', `Not available here: ${view.unavailable.join(', ')}`],
@@ -820,6 +827,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
 
   function setFolded(folded) {
     if (!panel) return;
+    if (folded) panel.open.find.close();
     panel.open.layer.inert = folded;
     panel.folded.layer.inert = !folded;
   }
@@ -844,6 +852,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     render,
     renderPanel,
     setFolded,
+    find() {
+      if (!panel || !views[state.retailer]?.lines.length) return false;
+      if (state.foldRight) toggleFold('foldRight');
+      panel.open.find.open();
+      return true;
+    },
     prune,
     show,
     signIn,
