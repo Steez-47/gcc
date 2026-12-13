@@ -98,7 +98,9 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
         node.hidden = false;
         if (node.dataset.shown === next) return;
         node.dataset.shown = next;
+        const replacing = Boolean(body.firstChild);
         body.replaceChildren(build(arrows));
+        if (replacing) trolley.prune?.();
         measure();
       },
       loading(shape) {
@@ -320,6 +322,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     page.feedRun++;
     Object.assign(page, { fed: [], cursor: 0, feeding: false });
     page.feed.replaceChildren();
+    trolley.prune?.();
     loadFeed();
   }
 
@@ -573,6 +576,8 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
 
   /** Opens the home page for the current store. */
   function show() {
+    // A second Home press or an account change replaces a visible page too.
+    if (page) hide();
     ticket++;
     page = build();
     shownSession = session();

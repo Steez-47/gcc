@@ -82,10 +82,16 @@ function matchRow(product, entry, { trolley, open }) {
  */
 export function createDetail({ trolley, shopAt, storeNote = () => null, viewing = () => null, settings = () => null }) {
   let ticket = 0;
+  const dialog = $('#detail');
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    ticket++;
+    trolley.prune?.();
+  });
 
   async function open(product) {
     const mine = ++ticket;
-    const dialog = $('#detail');
+    const currentPanel = () => dialog.open && mine === ticket;
     const clearance = product.retailer === CLEARANCE;
     const gallery = el('div', { class: 'gallery' }, picture(product.image, product.name));
     const barcode = el('span', {}, product.barcode ? `Barcode ${product.barcode}` : '');
@@ -104,8 +110,13 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
     const elsewhere = Boolean(current) && product.retailer !== current;
     // A trolley not on screen is read first, so + adds to what is already in it.
     const adder = el('div', { class: 'adder' });
-    if (elsewhere) trolley.ensure(product.retailer).then(() => adder.replaceChildren(trolley.control(product))).catch((error) => toast(error.message));
-    else adder.append(trolley.control(product));
+    if (elsewhere) {
+      trolley.ensure(product.retailer).then(() => {
+        if (currentPanel()) adder.replaceChildren(trolley.control(product));
+      }).catch((error) => {
+        if (currentPanel()) toast(error.message);
+      });
+    } else adder.append(trolley.control(product));
 
     dialog.dataset.retailer = product.retailer;
     dialog.dataset.elsewhere = elsewhere ? 'yes' : '';
@@ -158,6 +169,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
         adder,
       ),
     );
+    if (dialog.open) trolley.prune?.(); // followed a match without closing the panel
     openDialog(dialog);
     dialog.querySelector('.db').scrollTop = 0;
     if (history) showHistory(history, weighed);
@@ -166,7 +178,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
     async function check({ other, results }) {
       try {
         const { entries, notice } = await call('compareProduct', weighed, other);
-        if (mine !== ticket) return;
+        if (!currentPanel()) return;
         const matches = entries.filter((entry) => entry.kind);
         const same = matches.filter((entry) => entry.kind !== 'size' && available(entry.product));
         const shown = (same.length ? same : matches).slice(0, 2);
@@ -174,13 +186,13 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
         // overwriting a quantity the shopper already has there.
         const needsTrolley = shown.some((entry) => available(entry.product));
         const ready = !needsTrolley || await trolley.ensure(other).then(() => true, () => false);
-        if (mine !== ticket) return;
+        if (!currentPanel()) return;
         const notes = [notice, !ready && `Couldn’t read your ${NAMES[other]} trolley.`].filter(Boolean);
         const cards = shown.map((entry) => matchRow(weighed, entry, { trolley: ready && trolley, open }));
         if (!cards.length) cards.push(el('p', { class: 'note' }, 'No matching product found.'));
         results.replaceChildren(...notes.map((text) => el('p', { class: 'warn' }, text)), ...cards);
       } catch (error) {
-        if (mine !== ticket) return;
+        if (!currentPanel()) return;
         const message = isOutage(error.message) ? `${NAMES[other]} isn’t answering right now.` : `Could not check ${NAMES[other]}: ${error.message}`;
         results.replaceChildren(el('p', { class: 'note' }, message, ' ', el('button', { class: 'link', onclick: () => {
           results.replaceChildren(el('p', { class: 'note' }, 'Looking…'));
@@ -192,7 +204,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
     let code = product.barcode;
     try {
       const detail = await call('detail', product.retailer, product.id);
-      if (mine !== ticket) return;
+      if (!currentPanel()) return;
       code ||= detail.barcode;
       barcode.textContent = code ? `Barcode ${code}` : '';
       if (detail.images.length > 1) gallery.replaceChildren(...detail.images.slice(0, 5).map((source) => picture(source, product.name)));
@@ -217,7 +229,7 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
         rawData(detail.raw),
       );
     } catch (error) {
-      if (mine !== ticket) return;
+      if (!currentPanel()) return;
       body.replaceChildren(el('p', { class: 'warn' }, `Details unavailable: ${error.message}`));
     }
 

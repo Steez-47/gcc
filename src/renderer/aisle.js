@@ -31,7 +31,7 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
   const seen = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
+        if (!entry.isIntersecting || !root.contains(entry.target)) continue;
         seen.unobserve(entry.target);
         queue.push(entry.target.bay);
       }
@@ -45,6 +45,11 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     seen.disconnect();
     queue.length = 0;
     busy = 0;
+    // The measuring closure keeps the sign, and through its buttons every
+    // product in the former aisle, alive until it is released.
+    fitSign = () => {};
+    bays = [];
+    foot = null;
   }
 
   // ---------------------------------------------------------------- one bay
@@ -216,11 +221,11 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
   function show(next) {
     stop();
     plan = next;
-    fitSign = () => {};
     bays = plan.bays.map(makeBay);
     foot = el('div', { class: 'bayFoot' });
     root.hidden = false;
     root.replaceChildren(...(bays.length >= CHIPS_FROM ? [sign()] : []), ...bays.map((bay) => bay.node), foot);
+    trolley.prune?.();
     for (const bay of bays) seen.observe(bay.node);
   }
 
@@ -240,7 +245,6 @@ export function createAisle({ state, trolley, openDetail, go, order, serverSort,
     hide() {
       stop();
       plan = null;
-      bays = [];
       root.hidden = true;
       root.replaceChildren();
       trolley.prune?.();

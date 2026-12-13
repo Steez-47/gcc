@@ -246,11 +246,16 @@ export function picture(src, alt = '', shownAt = 0) {
 let toastTimer;
 export function toast(message, action, stay = 7000) {
   const box = $('#toast');
+  const dismiss = () => {
+    clearTimeout(toastTimer);
+    box.hidden = true;
+    box.replaceChildren(); // Undo can hold a whole trolley or a completed swap review.
+  };
   box.textContent = message;
   if (action) {
-    box.append(el('button', { type: 'button', onclick: () => ((box.hidden = true), action.run()) }, action.label));
+    box.append(el('button', { type: 'button', onclick: () => (dismiss(), action.run()) }, action.label));
   }
   box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (box.hidden = true), stay);
+  toastTimer = setTimeout(dismiss, stay);
 }

@@ -7,7 +7,8 @@ const WIDTH = 460;
 const HEIGHT = 112;
 const EDGE = { left: 6, right: 6, top: 10, bottom: 8 };
 
-const date = (time) => new Date(time).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' });
+let dates;
+const date = (time) => (dates ??= new Intl.DateTimeFormat('en-NZ', { day: 'numeric', month: 'short' })).format(time);
 
 const shape = (tag, attributes) => {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -68,18 +69,20 @@ function chart(summary) {
     tip.hidden = true;
   });
 
+  // Keep the full table accessible without building hundreds of hidden cells
+  // every time a shopper looks at an item's chart.
+  const changes = el('details', {}, el('summary', {}, 'Every price change'));
+  changes.addEventListener('toggle', () => {
+    if (!changes.open || changes.children.length > 1) return;
+    changes.append(el('table', {}, el('tr', {}, el('th', {}, 'From'), el('th', {}, 'Price')), [...points].reverse().map((point) => el('tr', {}, el('td', {}, date(point.time)), el('td', {}, dollars(point.cents))))));
+  });
   return el(
     'figure',
     { class: 'priceChart' },
     el('figcaption', {}, el('span', {}, `High ${dollars(highestCents)}`), el('span', {}, `Low ${dollars(lowest.cents)}`), el('span', {}, `Usually ${dollars(summary.usualCents)}`)),
     plot,
     el('div', { class: 'axis' }, el('span', {}, date(since)), el('span', {}, date(lastSeen))),
-    el(
-      'details',
-      {},
-      el('summary', {}, 'Every price change'),
-      el('table', {}, el('tr', {}, el('th', {}, 'From'), el('th', {}, 'Price')), [...points].reverse().map((point) => el('tr', {}, el('td', {}, date(point.time)), el('td', {}, dollars(point.cents))))),
-    ),
+    changes,
   );
 }
 
@@ -126,6 +129,7 @@ export async function showHistory(box, product) {
   const draw = async () => {
     try {
       const { summary, verdict, watch } = await call('priceHistory', product.retailer, product);
+      if (!box.isConnected) return;
       box.replaceChildren(
         el('h3', {}, 'Price history here'),
         el('p', { class: `verdict ${verdict.tone}` }, verdict.text),
