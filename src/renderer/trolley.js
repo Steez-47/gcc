@@ -312,12 +312,12 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   }
 
   // `quiet` is for checks nobody asked for: an outage already has its own message on the page.
-  async function run(retailer, label, name, { quiet = false } = {}) {
+  async function run(retailer, label, name, { quiet = false, args = [] } = {}) {
     const current = currentRead(retailer);
     busy[retailer] = label;
     render();
     try {
-      const view = await call(name, retailer);
+      const view = await call(name, retailer, ...args);
       busy[retailer] = null;
       const stale = name === 'refreshTrolley' && !current();
       if (!stale) show(view);
@@ -374,16 +374,27 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     return setQuantity(product, quantity);
   }
 
-  /** Everything out at once, with Undo rather than a question first. */
-  async function clear(retailer) {
+  /** Remove a whole bundle or trolley with one Undo for all its lines. */
+  async function clear(retailer, bundle) {
     const previous = new Map(memory.bundles(retailer));
-    const view = await run(retailer, 'Clearing your trolley…', 'clearTrolley');
+    // A clearance bundle can span two shop sections. Collect its current
+    // products across the whole trolley, including any quantity edits.
+    const ids = bundle && views[retailer].lines
+      .filter(({ product }) => previous.get(product.id)?.id === bundle.id)
+      .map(({ product }) => product.id);
+    const label = bundle ? 'Removing bundle…' : 'Clearing your trolley…';
+    const view = await run(retailer, label, 'clearTrolley', { args: bundle ? [ids] : [] });
     if (!view?.removed.length) return;
+    if (retailer === CLEARANCE) {
+      for (const { product } of view.removed) reports.delete(product.shop);
+      renderPanel();
+    }
     const undo = () => {
-      for (const { product, quantity } of view.removed) restoreAtLeast(product, quantity, previous.get(product.id));
+      if (view.account.session !== views[retailer].account.session) return toast('The account has changed. Could not undo removal.');
+      return Promise.all(view.removed.map(({ product, quantity }) => restoreAtLeast(product, quantity, previous.get(product.id))));
     };
     // Longer than usual: there is a lot more to lose than one line.
-    toast(view.notice ?? 'Trolley cleared', { label: 'Undo', run: undo }, 15000);
+    toast(view.notice ?? (bundle ? `Removed ${bundle.name} from the trolley` : 'Trolley cleared'), { label: 'Undo', run: undo }, 15000);
   }
 
   // ---- the panel: an open layer and a folded one, both always present
@@ -584,17 +595,32 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
   const bundleKey = (retailer, bundle) => `bundle:${retailer}:${bundle.id}`;
 
   function makeBundleRow() {
+    let bundle;
     const name = el('b');
     const count = el('small');
     const total = el('b');
     const list = el('div');
     const children = new Map();
-    const summary = el('summary', {}, icon('bundle'), el('span', {}, name, count), total, icon('right'));
+    const remove = el('button', {
+      type: 'button',
+      class: 'bin removeBundle',
+      onclick: (event) => {
+        event.preventDefault(); // Leave the disclosure alone while removing.
+        return clear(state.retailer, bundle);
+      },
+    }, icon('bin'));
+    const summary = el('summary', {}, icon('bundle'), el('span', {}, name, count), total, remove, icon('right'));
     const node = el('details', { class: 'cartBundle' }, summary, list);
     return {
       node,
       update(group) {
-        setText(name, group.name);
+        bundle = group.bundle;
+        setText(name, bundle.name);
+        remove.disabled = Boolean(busy[state.retailer]);
+        remove.title = state.retailer === CLEARANCE
+          ? `Remove the entire ${bundle.name} bundle across all clearance shops`
+          : `Remove the entire ${bundle.name} bundle from the trolley`;
+        remove.setAttribute('aria-label', remove.title);
         setText(count, `Bundle · ${group.lines.length} ${group.lines.length === 1 ? 'product' : 'products'}`);
         setText(total, dollars(group.lines.reduce((sum, line) => sum + line.totalCents, 0)));
         keepIn(list, children, group.lines, (line) => keyOf(line.product), makeRow);
@@ -615,7 +641,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       if (!bundle) entries.set(keyOf(product), line);
       else {
         const key = bundleKey(product.retailer, bundle);
-        if (!entries.has(key)) entries.set(key, { key, name: bundle.name, lines: [] });
+        if (!entries.has(key)) entries.set(key, { key, bundle, lines: [] });
         entries.get(key).lines.push(line);
       }
     }

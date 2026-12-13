@@ -378,9 +378,10 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .cartBundle summary:hover { background: #ffffff0d; }
 .cartBundle summary span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cartBundle summary small { display: block; margin-top: 3px; font-size: 12px; font-weight: 500; opacity: 0.75; }
-.cartBundle summary .ic:first-child { color: var(--lime); width: 26px; height: 26px; }
-.cartBundle summary .ic:last-child { width: 16px; height: 16px; }
-.cartBundle[open] summary .ic:last-child { transform: rotate(90deg); }
+.cartBundle summary > .ic:first-child { color: var(--lime); width: 26px; height: 26px; }
+.cartBundle summary > .ic:last-child { width: 16px; height: 16px; }
+.cartBundle[open] summary > .ic:last-child { transform: rotate(90deg); }
+.cartBundle .removeBundle { flex: none; width: 30px; height: 30px; margin: 0; opacity: 1; }
 .bin { display: grid; place-items: center; width: 26px; height: 26px; margin-top: 5px; color: #a6a6b0; opacity: 0; }
 .bin .ic { width: 15px; height: 15px; }
 .ln:hover .bin, .bin:focus-visible { opacity: 1; }

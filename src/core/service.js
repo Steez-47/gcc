@@ -350,7 +350,7 @@ export async function createService(
       return trolley.set(retailer, product, quantity);
     },
 
-    clearTrolley: (retailer) => (adapter(retailer), trolley.clear(retailer)),
+    clearTrolley: (retailer, ids) => (adapter(retailer), trolley.clear(retailer, ids)),
     /** Fills one clearance shop's own cart with its part of the trolley. `fetchImpl` carries that shop's cookies. */
     async fillShopCart(shop, fetchImpl) {
       if (!Object.hasOwn(SHOP_NAMES, shop)) throw new Error(`Unknown shop: ${shop}`);

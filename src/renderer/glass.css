@@ -263,7 +263,7 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 .shopGroup header { color: var(--muted); }
 .cartBundle { background: rgb(255 255 255 / 48%); box-shadow: var(--ring); }
 .cartBundle summary:hover { background: rgb(255 255 255 / 65%); }
-.cartBundle summary .ic:first-child { color: var(--store); }
+.cartBundle summary > .ic:first-child { color: var(--store); }
 .bin { color: var(--muted); }
 .pennyGuide { background: none; }
 #cart .empty b { color: var(--ink); }

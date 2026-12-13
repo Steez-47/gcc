@@ -231,6 +231,16 @@ test('clearing an account trolley removes every line, and owns up to any it coul
   // Added on the store's own site since the trolley was last read.
   held = [['milk', 2], ['stuck', 1], ['jam', 1]];
 
+  const unchanged = await service.clearTrolley('woolworths', []);
+  assert.deepEqual(unchanged.removed, []);
+  assert.equal(unchanged.lines.length, 3);
+  assert.equal(unchanged.notice, null);
+  const partial = await service.clearTrolley('woolworths', ['milk', 'stuck']);
+  assert.deepEqual(partial.lines.map((line) => line.product.id), ['stuck', 'jam']);
+  assert.deepEqual(partial.removed.map(({ product, quantity }) => [product.id, quantity]), [['milk', 2]]);
+  assert.equal(partial.notice, '1 item is still in your account trolley. Try later');
+
+  held = [['milk', 2], ['stuck', 1], ['jam', 1]];
   const view = await service.clearTrolley('woolworths');
   assert.deepEqual(view.lines.map((line) => line.product.id), ['stuck']);
   assert.deepEqual(view.removed.map(({ product, quantity }) => [product.id, quantity]), [['milk', 2], ['jam', 1]]);

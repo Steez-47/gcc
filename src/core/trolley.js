@@ -295,15 +295,17 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
       }),
 
     /**
-     * Empties the trolley. `removed` is what came out, for putting back. An
-     * account trolley is changed a line at a time, so some may be left behind.
+     * Removes selected products, or everything when ids are omitted. Account
+     * edits can partially succeed, so Undo only gets what actually came out.
      */
-    clear: (retailer) =>
+    clear: (retailer, ids) =>
       inTurn(retailer, async () => {
+        const selected = ids === undefined ? null : new Set(ids);
+        const includes = (id) => !selected || selected.has(id);
         const account = accounts[retailer];
         // It may hold things added on the store's own site since it was last read.
         if (status[retailer].signedIn) remote[retailer] = await account.cart();
-        const { lines } = await view(retailer);
+        const lines = (await view(retailer)).lines.filter(({ product }) => includes(product.id));
         let problem = '';
         if (status[retailer].signedIn && lines.length) {
           const subject = subjects[retailer];
@@ -317,14 +319,17 @@ export async function createTrolley(file, { accounts, adapters, storeFor = () =>
               // Stop if the old account disappeared. Neither the remaining
               // removals nor an Undo for its lines belongs in another cart.
               if (!remote[retailer] || (subject && subjects[retailer] !== subject)) {
-                return { ...(await view(retailer, `Could not finish clearing the trolley: ${problem}`)), removed: [] };
+                const action = selected ? 'removing the bundle' : 'clearing the trolley';
+                return { ...(await view(retailer, `Could not finish ${action}: ${problem}`)), removed: [] };
               }
             }
           }
         }
-        const left = new Set(remote[retailer]?.lines.map((line) => line.id));
+        const left = new Set(remote[retailer]?.lines.map((line) => line.id).filter(includes));
         // Anything still waiting to move into an account would come straight back.
-        data.local[retailer] = {};
+        for (const id of Object.keys(data.local[retailer])) {
+          if (includes(id)) delete data.local[retailer][id];
+        }
         await save();
         const removed = lines.filter(({ product }) => !left.has(product.id)).map(({ product, quantity }) => ({ product, quantity }));
         const notice = left.size ? `${left.size} ${left.size === 1 ? 'item is' : 'items are'} still in your account trolley. ${problem}`.trim() : null;

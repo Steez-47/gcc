@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import { createService } from '../src/core/service.js';
 import { additions, budgetPlan, priceChanges, receipt } from '../src/core/shop-plan.js';
 import { createPage, settle } from './dom.js';
 
@@ -272,7 +276,7 @@ test('adding a bundle shows one expandable row with the live subtotal and editab
   assert.ok(group.open && group === page.find('.cartBundle'));
   assert.match(group.querySelector('summary').textContent, /\$18\.00/);
   assert.equal(trolley.total('newworld'), 2200);
-  await group.querySelectorAll('.bin')[2].click();
+  await group.querySelectorAll('.ln .bin')[2].click();
   await settle();
   assert.match(group.querySelector('summary').textContent, /1 product.*\$8\.00/);
   await page.find('#toast button').click();
@@ -289,7 +293,44 @@ test('adding a bundle shows one expandable row with the live subtotal and editab
   assert.equal(page.find('.cartBundle'), null);
 });
 
-test('overlapping bundles count a shared line once and stay with the current account', () => {
+test('one click removes a collapsed bundle and Undo restores its products, quantities and group', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  storage.clear();
+  const directory = await mkdtemp(path.join(tmpdir(), 'gcc-bundle-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const adapter = { setStore() {}, lookup: async () => [] };
+  const service = await createService(directory, { adapters: { newworld: adapter, woolworths: adapter } });
+  const retailer = 'newworld';
+  const bread = { ...milk, id: 'b', name: 'Bread' };
+  await service.setQuantity(retailer, milk, 2);
+  await service.setQuantity(retailer, tea, 1);
+  const [bundle] = await service.saveBundle(retailer, 'Breakfast');
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(await service.setQuantity(retailer, bread, 1));
+  trolley.groupBundle(retailer, bundle);
+  await settle();
+  const group = page.find('.cartBundle');
+  assert.ok(!group.open);
+  const remove = group.querySelector('summary .removeBundle');
+  assert.match(remove.getAttribute('aria-label'), /Remove.*Breakfast/);
+  calls.clearTrolley = service.clearTrolley;
+  calls.setQuantity = service.setQuantity;
+  await remove.click();
+  assert.equal(page.find('.cartBundle'), null);
+  assert.equal(trolley.total(retailer), 400);
+  assert.deepEqual(trolley.lines(retailer).map(({ product }) => product.id), ['b']);
+  assert.equal((await service.bundles(retailer)).bundles[0].id, bundle.id);
+  await page.find('#toast button').click();
+  await service.flush();
+  await settle();
+  assert.match(page.find('.cartBundle summary').textContent, /Breakfast.*2 products.*\$13\.00/);
+  assert.equal(trolley.quantity(milk), 2);
+  assert.equal(trolley.total(retailer), 1700);
+  assert.equal((await service.trolley(retailer)).subtotalCents, 1700);
+});
+
+test('overlapping bundles count and remove a shared line once and stay with the current account', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   storage.clear();
   const trolley = createTrolleyPanel({ state });
   const items = [line(milk), line(tea)];
@@ -304,11 +345,20 @@ test('overlapping bundles count a shared line once and stay with the current acc
   assert.match(summaries[0].textContent, /Breakfast.*1 product.*\$4\.00/);
   assert.match(summaries[1].textContent, /Afternoon tea.*1 product.*\$5\.00/);
   assert.equal(page.findAll('#cart .ln').length, 2);
+  let removed;
+  calls.clearTrolley = (_, ids) => {
+    removed = ids;
+    return { ...view([line(tea)]), account: { signedIn: true, session: 1 }, removed: [line(milk)] };
+  };
+  await summaries[0].querySelector('.removeBundle').click();
+  assert.deepEqual(removed, [milk.id]);
+  assert.match(page.find('.cartBundle summary').textContent, /Afternoon tea.*\$5\.00/);
   trolley.show(account(2));
   assert.equal(page.find('.cartBundle'), null);
 });
 
-test('clearance bundles show only each shop’s products and subtotal under its checkout group', async () => {
+test('clearance bundles show shop subtotals and one click removes both parts', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const retailer = 'clearance';
   const trolley = createTrolleyPanel({ state: { ...state, retailer } });
   const items = [line({ ...milk, retailer, shop: 'crackerjack' }), line({ ...tea, retailer, shop: 'reducedtoclear' })];
@@ -319,6 +369,15 @@ test('clearance bundles show only each shop’s products and subtotal under its 
   assert.match(shops[0].querySelector('.cartBundle summary').textContent, /Breakfast.*1 product.*\$4\.00/);
   assert.match(shops[1].querySelector('.cartBundle summary').textContent, /Breakfast.*1 product.*\$5\.00/);
   assert.equal(trolley.total(retailer), 900);
+  const requests = [];
+  calls.clearTrolley = (store, ids) => {
+    requests.push([store, ids]);
+    return { ...view([]), retailer, removed: items };
+  };
+  await shops[1].querySelector('.removeBundle').click();
+  assert.deepEqual(requests, [[retailer, ['m', 't']]]);
+  assert.equal(page.find('.cartBundle'), null);
+  assert.equal(trolley.total(retailer), 0);
 });
 
 test('bundles wait for confirmation and report unavailable, capped and rejected items', async (t) => {
