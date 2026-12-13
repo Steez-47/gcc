@@ -492,12 +492,21 @@ export async function createService(
         if (!firstQuery.has(key)) firstQuery.set(key, query);
       }
       const queries = [...firstQuery.values()];
+      let failures = 0;
+      let lastError;
       const [usuals, results] = await Promise.all([
         home.usuals(retailer).catch((error) => (console.warn(`Could not read your usuals: ${error.message}`), [])),
         mapConcurrent(queries, 5, async (query) => {
+          // A pasted list can contain 40 different searches. Stop queuing work
+          // during an outage, keeping skipped lines alongside the failed ones.
+          if (failures >= GIVE_UP_AFTER) return { error: lastError };
           try {
-            return { value: await this.list(retailer, { query }) };
+            const value = await this.list(retailer, { query });
+            failures = 0;
+            return { value };
           } catch (error) {
+            failures++;
+            lastError = error;
             return { error };
           }
         }),

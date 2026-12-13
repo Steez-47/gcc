@@ -276,6 +276,33 @@ test('list matches share case variants, retry errors and never offer unavailable
   await service.flush();
 });
 
+test('shopping lists stop sending new searches through an outage and can retry every line', async () => {
+  let calls = 0;
+  let online = false;
+  const store = {
+    setStore() {},
+    async list({ query }) {
+      calls++;
+      if (!online && query !== 'rice') throw new Error('Store offline');
+      return { products: [item(query, 350)] };
+    },
+  };
+  const service = await createService(await scratch('list-outage'), { adapters: { woolworths: store, newworld: store } });
+  const entries = Array.from({ length: LIST_LIMIT }, (_, i) => `apples ${i}`);
+  const text = entries.join('\n');
+  await assert.rejects(service.matchList('newworld', text), /Store offline/);
+  // Five reads can already be in flight when the first failure arrives.
+  assert.ok(calls >= 3 && calls <= 7, `sent ${calls} requests`);
+  const partial = await service.matchList('newworld', 'rice\n' + text);
+  assert.equal(partial.rows[0].options[0].product.id, 'rice');
+  assert.deepEqual(partial.rows.slice(1).filter((row) => row.failed).map((row) => row.text), entries.slice(0, -1));
+  assert.deepEqual(partial.remaining, entries.slice(-1));
+  online = true;
+  const retry = await service.matchList('newworld', text);
+  assert.deepEqual(retry.rows.map((row) => row.options[0].product.id), entries);
+  await service.flush();
+});
+
 test('price diary pruning counts reloaded and duplicate products and protects watched items', async () => {
   const file = await scratch('prices.json');
   const options = { keep: () => new Set(['p0']) };
