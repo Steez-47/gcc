@@ -79,6 +79,16 @@ export function createClient({
         if (!response.ok) {
           const error = new HttpError(`${host} answered HTTP ${response.status}`, response.status, text.slice(0, 500));
           if (response.status === 429 || response.status >= 500) {
+            // Repeating a request immediately cannot fix a maintenance page.
+            // Honour a shop asking us to wait longer than the next retry too.
+            const pause = response.headers.get?.('retry-after');
+            const delay = pause && (/^\d+$/.test(pause) ? Number(pause) * 1000 : Date.parse(pause) - Date.now());
+            const maintenance = /text\/html/i.test(response.headers.get?.('content-type') ?? '') &&
+              /temporarily unavailable|scheduled maintenance|down for maintenance/i.test(text);
+            if (maintenance || delay > retryDelayMs * (attempt + 1)) {
+              noteFailure(host);
+              throw error;
+            }
             lastError = error;
             if (attempt < attempts) await sleep(retryDelayMs * (attempt + 1));
             continue;

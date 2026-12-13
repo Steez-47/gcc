@@ -34,3 +34,17 @@ test('after a quiet spell the burst is there again', async () => {
   await Promise.all([client.request('https://example.com/d'), client.request('https://example.com/e')]);
   assert.ok(times[3] - again < 25 && times[4] - again < 25, 'both after the pause went at once');
 });
+
+test('a maintenance page or a long Retry-After ends this request without a retry burst', async () => {
+  for (const response of [
+    () => new Response('<html>Our website is temporarily unavailable</html>', { status: 500, headers: { 'content-type': 'text/html' } }),
+    () => new Response('Busy', { status: 429, headers: { 'retry-after': '60' } }),
+    () => new Response('Busy', { status: 503, headers: { 'retry-after': new Date(Date.now() + 60000).toUTCString() } }),
+  ]) {
+    let calls = 0;
+    const client = createClient({ minIntervalMs: 0, retryDelayMs: 1, fetchImpl: async () => ++calls === 1 ? response() : ok() });
+    await assert.rejects(client.request('https://example.com/shop'), /answered HTTP/);
+    assert.equal(calls, 1);
+    assert.deepEqual(await client.request('https://example.com/shop'), {});
+  }
+});

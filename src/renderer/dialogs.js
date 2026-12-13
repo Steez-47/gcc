@@ -6,7 +6,7 @@ import { CLEARANCE, comparisonStores } from '../core/shops.js';
 import { inUnit, shownUnitPrice } from '../core/units.js';
 import { showHistory } from './history.js';
 import { openDialog, syncInert } from './modal.js';
-import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, setText, shopName, toast } from './ui.js';
+import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, searchText, setText, shopName, toast } from './ui.js';
 
 export const flagFor = (product) => {
   if (product.inStock === false) return 'Out of stock';
@@ -241,13 +241,13 @@ export function createDetail({ trolley, shopAt, storeNote = () => null, viewing 
 
 // ---------------------------------------------------------------- store picker
 
-export function openPicker({ retailer, stores, selected, anyStore = true, onPick }) {
+export function openPicker({ retailer, stores, selected, anyStore = true, onPick, reload }) {
   const dialog = $('#picker');
   const all = [...(anyStore && retailer === 'woolworths' ? [{ id: '', name: 'No particular store', address: 'Prices for the website’s default area' }] : []), ...stores];
-  const emptyNote = el('p', { class: 'note', hidden: true }, stores.length ? 'No store matches that.' : 'The store list could not be loaded. Check your connection and try again.');
+  const emptyNote = el('p', { class: 'note', hidden: true }, stores.length ? 'No store matches that.' : 'The store list is temporarily unavailable.');
   // Build store buttons once and toggle `hidden` on keystroke instead of rebuilding 200 DOM nodes per key.
   const entries = all.map((store) => ({
-    haystack: `${store.name} ${store.address}`.toLowerCase(),
+    haystack: searchText(`${store.name} ${store.address ?? ''}`),
     node: el(
       'button',
       {
@@ -261,10 +261,20 @@ export function openPicker({ retailer, stores, selected, anyStore = true, onPick
       el('span', {}, store.address),
     ),
   }));
-  const list = el('div', { class: 'storeList' }, entries.map((entry) => entry.node), emptyNote);
-  const filter = el('input', { type: 'search', placeholder: 'Type a suburb, town or street', autofocus: true });
+  const retry = !stores.length && reload && el('button', { class: 'plain', onclick: async () => {
+    retry.disabled = true;
+    retry.textContent = 'Loading stores…';
+    const fresh = await reload();
+    if (!dialog.open || !dialog.contains(retry)) return;
+    if (fresh.length) return openPicker({ retailer, stores: fresh, selected, anyStore, onPick, reload });
+    retry.disabled = false;
+    retry.textContent = 'Try again';
+    retry.focus();
+  } }, 'Try again');
+  const list = el('div', { class: 'storeList' }, entries.map((entry) => entry.node), emptyNote, retry);
+  const filter = el('input', { type: 'search', placeholder: 'Type a suburb, town or street', 'aria-label': 'Find a store by suburb, town or street', hidden: !stores.length });
   const draw = () => {
-    const words = filter.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const words = searchText(filter.value ?? '').trim().split(/\s+/).filter(Boolean);
     let shown = 0;
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
@@ -278,14 +288,31 @@ export function openPicker({ retailer, stores, selected, anyStore = true, onPick
       entry.node.hidden = !match;
       if (match) shown++;
     }
-    emptyNote.hidden = shown > 0;
+    emptyNote.hidden = stores.length > 0 && shown > 0;
   };
   filter.addEventListener('input', draw);
+  filter.addEventListener('keydown', (event) => {
+    if (event.isComposing || !['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    const matches = entries.filter(({ node }) => !node.hidden);
+    if (!matches.length) return;
+    event.preventDefault();
+    if (event.key === 'Enter' && matches.length === 1) return matches[0].node.click();
+    matches.at(event.key === 'ArrowUp' ? -1 : 0).node.focus();
+  });
+  list.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const matches = entries.filter(({ node }) => !node.hidden);
+    const at = matches.findIndex(({ node }) => node === event.target);
+    if (at < 0) return;
+    event.preventDefault();
+    const target = matches[at + (event.key === 'ArrowDown' ? 1 : -1)]?.node;
+    (target || retry || filter).focus();
+  });
   dialog.dataset.retailer = retailer;
   dialog.replaceChildren(el('div', { class: 'dh' }, el('b', {}, `Choose your ${NAMES[retailer]}`), closeButton(dialog)), filter, list);
   draw();
   openDialog(dialog);
-  filter.focus();
+  (retry || filter).focus();
   list.querySelector('.on')?.scrollIntoView({ block: 'center' });
 }
 
@@ -300,7 +327,8 @@ export function openPicker({ retailer, stores, selected, anyStore = true, onPick
  */
 export function showWelcome({ storeName, pickStore, start }) {
   const box = $('#welcome');
-  let stuck = false; // a store list would not load, so there is a way past it
+  const failed = new Set();
+  let choice = 0;
   let skipped = false;
   const loading = new Set();
 
@@ -310,12 +338,15 @@ export function showWelcome({ storeName, pickStore, start }) {
   };
 
   async function pick(retailer) {
+    const ticket = ++choice;
+    const current = () => ticket === choice && !box.hidden;
     loading.add(retailer);
     draw();
-    const loaded = await pickStore(retailer, () => draw(true));
+    const loaded = await pickStore(retailer, () => current() && draw(true), current);
     loading.delete(retailer);
-    stuck ||= !loaded;
-    draw();
+    if (loaded) failed.delete(retailer);
+    else failed.add(retailer);
+    if (!box.hidden) draw(!loaded && current());
   }
 
   /** `moveOn` puts the keyboard on what there is to do next. */
@@ -323,20 +354,21 @@ export function showWelcome({ storeName, pickStore, start }) {
     const ready = skipped || RETAILERS.every((retailer) => storeName(retailer));
     const choices = RETAILERS.map((retailer) => {
       const name = storeName(retailer);
+      const unavailable = failed.has(retailer);
       return el(
         'div',
         { 'data-retailer': retailer },
         el('b', {}, NAMES[retailer]),
-        el('span', {}, name ?? 'No store chosen yet'),
+        el('span', {}, name ?? (unavailable ? 'Store list unavailable' : 'No store chosen yet')),
         el(
           'p',
           { class: 'row' },
           el(
             'button',
-            { class: name ? 'change' : 'pick', disabled: loading.has(retailer), onclick: () => pick(retailer) },
-            loading.has(retailer) ? 'Loading stores…' : name ? 'Change store' : `Choose your ${NAMES[retailer]}`,
+            { class: unavailable ? 'retryPick' : name ? 'change' : 'pick', disabled: loading.has(retailer), onclick: () => pick(retailer) },
+            loading.has(retailer) ? 'Loading stores…' : unavailable ? `Retry ${NAMES[retailer]}` : name ? 'Change store' : `Choose your ${NAMES[retailer]}`,
           ),
-          ready &&
+          (ready || (failed.size > 0 && name)) &&
             el(
               'button',
               {
@@ -356,10 +388,11 @@ export function showWelcome({ storeName, pickStore, start }) {
         'div',
         { class: 'hello' },
         el('img', { src: '../../assets/icon.svg', alt: 'GCC' }),
-        el('h1', {}, 'Choose your two stores'),
-        el('p', {}, 'GCC compares prices between them, so pick the ones you would shop at. You can change them later.'),
-        stuck &&
-          !ready &&
+        el('h1', {}, failed.size ? 'Choose where to start' : 'Choose your two stores'),
+        el('p', {}, failed.size === RETAILERS.length ? 'Store lists are unavailable. You can still open GCC and try again later.'
+          : failed.size ? 'Start with the available store. You can choose the other location later in Settings.'
+          : 'GCC compares prices between them, so pick the ones you would shop at. You can change them later.'),
+        failed.size > 0 && !ready && !RETAILERS.some(storeName) &&
           el(
             'button',
             {
@@ -369,7 +402,7 @@ export function showWelcome({ storeName, pickStore, start }) {
                 draw(true);
               },
             },
-            'A store list won’t load. Carry on without it',
+            'Skip store selection for now',
           ),
       ),
       el('div', { class: 'choices' }, choices),
@@ -377,7 +410,8 @@ export function showWelcome({ storeName, pickStore, start }) {
     if (!moveOn) return;
     // The picker may have closed without having said so yet, leaving this switched off.
     syncInert();
-    (box.querySelector('.pick') ?? box.querySelector('.start'))?.focus();
+    const nextStore = skipped ? null : box.querySelector('.pick');
+    (nextStore ?? box.querySelector('.start') ?? box.querySelector('.skip'))?.focus();
   }
 
   box.hidden = false;

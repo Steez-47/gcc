@@ -12,7 +12,10 @@ export const call = (name, ...args) => window.gcc.call(name, ...args);
 export const $ = (selector) => document.querySelector(selector);
 
 /** Whether an error means the store itself could not be used, not that one thing failed. */
-export const isOutage = (message) => /answered HTTP 5\d\d|Could not reach/.test(String(message));
+export const isOutage = (message) => /answered HTTP (?:5\d\d|429)|Could not reach/.test(String(message));
+
+/** Match names such as Ōtāhuhu with or without the macrons. */
+export const searchText = (text) => text.normalize('NFKD').replace(/\p{M}|['’]/gu, '').toLowerCase();
 
 function appendChild(parent, child) {
   if (child === null || child === undefined || child === false) return;
@@ -189,14 +192,16 @@ export function keepIn(container, cache, items, keyOf, make) {
 
 /** Stands in for a whole page of shelves when the store cannot be reached. */
 export function storeDown({ retailer, message, retry, shopAt, other = RETAILERS.find((name) => name !== retailer) }) {
-  const theirs = /answered HTTP/.test(message);
+  const advice = /answered HTTP 429/.test(message) ? 'The store is receiving too many requests. Give it a moment before trying again.'
+    : /answered HTTP/.test(message) ? 'Try again later or keep shopping at another store.'
+    : 'Check your internet connection, then try again.';
   return el(
     'div',
     { class: 'storeDown' },
     el('span', { class: 'mark' }, icon('offline')),
-    el('h2', {}, retailer === CLEARANCE ? 'Neither clearance shop is answering right now' : `${NAMES[retailer]} isn’t answering right now`),
-    el('p', {}, theirs ? 'The problem is on their website, not your computer.' : 'Check your internet connection, then try again.'),
-    el('p', { class: 'note' }, retailer === CLEARANCE ? 'Your trolley is saved on this computer.' : 'Your trolley, bundles and price watches are saved on this computer.'),
+    el('h2', {}, retailer === CLEARANCE ? 'Neither clearance shop is answering right now' : `${NAMES[retailer]} is unavailable`),
+    el('p', {}, advice),
+    el('p', { class: 'note' }, retailer === CLEARANCE ? 'Your trolley is saved on this computer.' : 'You can still open your shopping list and saved bundles.'),
     el(
       'div',
       { class: 'row' },

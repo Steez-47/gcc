@@ -594,6 +594,10 @@ function chooseStore(retailer, after) {
       retailer,
       stores: state.stores[retailer],
       selected: state.settings.stores[retailer],
+      async reload() {
+        await loadStores(retailer);
+        return state.stores[retailer];
+      },
       async onPick(id) {
         try {
           state.settings = await call('setStore', retailer, id);
@@ -1409,8 +1413,11 @@ async function start() {
 }
 
 /** The store list as first run shows it: nothing behind it needs reloading. */
-async function pickFirstStore(retailer, chosen) {
+async function pickFirstStore(retailer, chosen, current) {
   await loadStores(retailer);
+  if (!state.stores[retailer].length) return false;
+  // The other shop may have opened, or the shopper may have started already.
+  if (!current()) return true;
   openPicker({
     retailer,
     stores: state.stores[retailer],
@@ -1426,7 +1433,7 @@ async function pickFirstStore(retailer, chosen) {
       chosen();
     },
   });
-  return state.stores[retailer].length > 0;
+  return true;
 }
 
 createTitleBar();

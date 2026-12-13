@@ -324,6 +324,14 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .storeDown .row { justify-content: center; margin-top: 8px; }
 .storeDown details { margin-top: 6px; font-size: 12px; color: var(--muted); }
 .storeDown summary { font-weight: 600; }
+#main:has(.storeDown) #storeNotice { display: none; }
+@media (max-height: 700px) {
+  #listFoot:has(.storeDown) { padding: 8px 0; }
+  .storeDown { margin: 12px auto; gap: 7px; }
+  .storeDown .mark { width: 48px; height: 48px; }
+  .storeDown .mark .ic { width: 26px; height: 26px; }
+  #main .storeDown h2 { font-size: 21px; }
+}
 
 .noResults { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 520px; padding-top: 34px; }
 .noResults .mark { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--soft); }

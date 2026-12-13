@@ -1,8 +1,6 @@
 // Find within the visible trolley, including products inside closed bundles.
 // Moving between matches never filters lines or changes what the total covers.
-import { el, icon, setText } from './ui.js';
-
-const normal = (text) => text.normalize('NFKD').replace(/\p{M}|['’]/gu, '').toLowerCase();
+import { el, icon, searchText, setText } from './ui.js';
 
 export function createTrolleyFind(header, lines) {
   const button = el('button', {
@@ -49,9 +47,9 @@ export function createTrolleyFind(header, lines) {
   }
 
   function move(direction = 0, reset = false) {
-    const words = normal(input.value).trim().split(/\s+/).filter(Boolean);
+    const words = searchText(input.value).trim().split(/\s+/).filter(Boolean);
     const matches = words.length ? [...lines.querySelectorAll('.ln')].filter((row) => {
-      const name = normal(row.querySelector('.lnName').textContent);
+      const name = searchText(row.querySelector('.lnName').textContent);
       return words.every((word) => name.includes(word));
     }) : [];
     const at = reset ? -1 : matches.indexOf(current);

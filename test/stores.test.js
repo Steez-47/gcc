@@ -6,7 +6,7 @@ import { DEFAULT_STORE, storeChosen } from '../src/core/storechoice.js';
 import { createPage, settle } from './dom.js';
 
 const page = createPage();
-const { showWelcome } = await import('../src/renderer/dialogs.js');
+const { openPicker, showWelcome } = await import('../src/renderer/dialogs.js');
 
 test('a store counts as chosen once the shopper, or their account, has said which', () => {
   const untouched = { stores: { woolworths: '', newworld: DEFAULT_STORE }, storePicked: {} };
@@ -68,4 +68,54 @@ test('a store list that will not load does not leave a new shopper stuck', async
   assert.equal(starts(), 0);
   await press('#welcome .skip');
   assert.equal(starts(), 2);
+});
+
+test('a shopper can start directly at the working shop after the other list fails', async () => {
+  const { press, starts, started } = welcome({ broken: ['woolworths'] });
+  await press('#welcome .pick');
+  assert.match(page.find('.retryPick').textContent, /Retry Woolworths/);
+  assert.equal(document.activeElement, page.find('#welcome .pick'));
+  await press('#welcome .pick');
+  assert.equal(starts(), 1);
+  assert.match(page.find('#welcome .start').textContent, /New World/);
+  await press('#welcome .start');
+  assert.deepEqual(started, ['newworld']);
+});
+
+test('store picker accepts macron-free queries and keyboard navigation without selecting ambiguous results', async () => {
+  const picked = [];
+  const stores = [
+    { id: '1', name: 'Ōtāhuhu', address: 'Main Road' },
+    { id: '2', name: 'Mount Eden', address: 'Main Street' },
+  ];
+  openPicker({ retailer: 'newworld', stores, onPick: (id) => picked.push(id) });
+  const filter = page.find('#picker input');
+  const list = page.find('#picker .storeList');
+  const [first, last] = list.querySelectorAll('button');
+  filter.value = 'main';
+  await filter.emit('input');
+  await filter.emit('keydown', { key: 'Enter' });
+  assert.equal(document.activeElement, first);
+  await list.emit('keydown', { target: first, key: 'ArrowDown' });
+  assert.equal(document.activeElement, last);
+  await list.emit('keydown', { target: last, key: 'ArrowDown' });
+  assert.equal(document.activeElement, filter);
+  assert.deepEqual(picked, []);
+  filter.value = 'otahuhu';
+  await filter.emit('input');
+  assert.equal(first.hidden, false);
+  assert.equal(last.hidden, true);
+  await filter.emit('keydown', { key: 'Enter' });
+  assert.deepEqual(picked, ['1']);
+});
+
+test('retrying an unavailable store picker repopulates the same dialog and restores search focus', async () => {
+  const stores = [{ id: '1', name: 'Tawa', address: 'Main Road' }];
+  openPicker({ retailer: 'woolworths', stores: [], reload: async () => stores });
+  const retry = page.find('#picker .plain');
+  assert.equal(document.activeElement, retry);
+  await retry.click();
+  assert.equal(document.activeElement, page.find('#picker input'));
+  assert.match(page.find('#picker .storeList').textContent, /Tawa/);
+  page.find('#picker').close();
 });
