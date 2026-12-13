@@ -1,6 +1,7 @@
-// Downloaded catalogues: one JSON file per retailer, and CSV export.
+// Downloaded catalogues: one JSON file per retailer, and CSV or JSON export.
 
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const CSV_COLUMNS = ['retailer', 'id', 'barcode', 'name', 'brand', 'size', 'category', 'price', 'was', 'member_only', 'promo', 'unit_price', 'unit', 'url'];
@@ -20,26 +21,80 @@ function csvRows(products) {
   return rows.join('\n');
 }
 
-// writeFile consumes the iterable with backpressure, keeping only a batch of
-// formatted rows in memory. Preserve the indentation of a single JSON array.
-export function* exportChunks(products, format) {
-  const batch = 512;
-  if (format === 'json') {
-    if (!products.length) {
-      yield '[]';
+const BATCH = 128;
+const HEADER = '{"products":[\n';
+const CSV_HEADER = CSV_COLUMNS.join(',') + '\n';
+
+function* batches(products) {
+  for (let i = 0; i < products.length; i += BATCH) yield products.slice(i, i + BATCH);
+}
+
+// This remains an ordinary JSON object readable by older GCC versions. A
+// newline between batches lets an export read one batch of products at a time.
+// JSON.stringify escapes any line breaks in the product text itself.
+function* catalogueChunks({ products, ...details }) {
+  yield HEADER;
+  let first = true;
+  for (const batch of batches(products)) {
+    yield (first ? '' : ',') + JSON.stringify(batch).slice(1, -1) + '\n';
+    first = false;
+  }
+  const tail = JSON.stringify(details).slice(1);
+  yield (tail === '}' ? ']' : '],') + tail;
+}
+
+async function* readBatches(file) {
+  let handle;
+  try {
+    handle = await open(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  try {
+    const prefix = Buffer.alloc(HEADER.length);
+    await handle.read(prefix, 0, prefix.length, 0);
+    if (prefix.toString() !== HEADER) {
+      // Older catalogues were stored on one line. Load only one shop at a time.
+      const { products } = JSON.parse(await handle.readFile('utf8'));
+      yield* batches(products);
       return;
     }
-    for (let i = 0; i < products.length; i += batch) {
-      const chunk = JSON.stringify(products.slice(i, i + batch), null, 2);
-      yield (i ? ',\n' : '[\n') + chunk.slice(2, -2);
+    let first = true;
+    let complete = false;
+    for await (const line of handle.readLines({ start: HEADER.length })) {
+      if (complete) throw new Error('Unexpected text after the catalogue');
+      if (line.startsWith(']')) {
+        JSON.parse(HEADER + line); // Check the metadata and closing brace too.
+        complete = true;
+        continue;
+      }
+      if (!first && !line.startsWith(',')) throw new Error('Missing catalogue separator');
+      const batch = JSON.parse('[' + (first ? line : line.slice(1)) + ']');
+      if (!batch.length) throw new Error('Empty catalogue batch');
+      yield batch;
+      first = false;
     }
-    yield '\n]';
-  } else {
-    yield CSV_COLUMNS.join(',') + '\n';
-    for (let i = 0; i < products.length; i += batch) {
-      yield csvRows(products.slice(i, i + batch)) + '\n';
-    }
+    if (!complete) throw new Error('The saved catalogue is incomplete. Download it again.');
+  } finally {
+    await handle.close();
   }
+}
+
+function formatted(batch, format, first) {
+  if (format !== 'json') return csvRows(batch) + '\n';
+  // Preserve the indentation of a single JSON array across shops.
+  return (first ? '[\n' : ',\n') + JSON.stringify(batch, null, 2).slice(2, -2);
+}
+
+export function* exportChunks(products, format) {
+  if (format !== 'json') yield CSV_HEADER;
+  let first = true;
+  for (const batch of batches(products)) {
+    yield formatted(batch, format, first);
+    first = false;
+  }
+  if (format === 'json') yield first ? '[]' : '\n]';
 }
 
 export function toCsv(products) {
@@ -98,7 +153,7 @@ export function createCatalogueStore(directory) {
       await mkdir(directory, { recursive: true });
       const temp = `${file(retailer)}.tmp`;
       try {
-        await writeFile(temp, JSON.stringify(catalogue), { signal });
+        await writeFile(temp, catalogueChunks(catalogue), { signal });
         signal?.throwIfAborted();
         await rename(temp, file(retailer));
       } catch (error) {
@@ -110,8 +165,37 @@ export function createCatalogueStore(directory) {
       notes.set(retailer, note);
     },
     async products(retailers) {
-      const all = await Promise.all(retailers.map(read));
-      return all.flatMap((catalogue) => catalogue?.products ?? []);
+      const products = [];
+      for (const retailer of retailers) {
+        const catalogue = await read(retailer);
+        if (catalogue) for (const product of catalogue.products) products.push(product);
+      }
+      return products;
+    },
+
+    /** Replace the chosen file only after every saved shop has been read. */
+    async exportTo(retailers, destination, format) {
+      let count = 0;
+      async function* contents() {
+        if (format !== 'json') yield CSV_HEADER;
+        for (const retailer of retailers) {
+          for await (const batch of readBatches(file(retailer))) {
+            yield formatted(batch, format, !count);
+            count += batch.length;
+          }
+        }
+        if (!count) throw new Error('Download a catalogue first');
+        if (format === 'json') yield '\n]';
+      }
+      const temp = path.join(path.dirname(destination), `.gcc-export-${randomUUID()}.tmp`);
+      try {
+        await writeFile(temp, contents(), { flag: 'wx' });
+        await rename(temp, destination);
+        return count;
+      } catch (error) {
+        await rm(temp, { force: true }).catch(() => {});
+        throw error;
+      }
     },
   };
 }

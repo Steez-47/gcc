@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -97,4 +97,46 @@ test('cancelling during the last page preserves the prior catalogue and metadata
   assert.equal(status.running, false);
   assert.equal(status.count, 1);
   assert.equal((await service.downloadCatalogue('newworld')).count, 2);
+});
+
+test('streamed catalogues stay standard JSON and export alongside earlier single-line files', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'gcc-batches-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createCatalogueStore(directory);
+  const legacy = { ...catalogue(131), retailer: 'woolworths' };
+  const current = catalogue(259);
+  current.products[127].name = 'Quoted "Kūmara"\n},\r\n] and a comma,';
+  current.products[128].nested = { tags: ['abc', 'def'], value: '],[' };
+  current.products[256].name = '大きい🍊'.repeat(25000);
+  await writeFile(path.join(directory, 'catalogue-woolworths.json'), JSON.stringify(legacy));
+  await store.save('newworld', current);
+  assert.deepEqual(JSON.parse(await readFile(path.join(directory, 'catalogue-newworld.json'), 'utf8')), current);
+
+  const file = path.join(directory, 'products');
+  const all = [...legacy.products, ...current.products];
+  for (const format of ['csv', 'json']) {
+    const count = await store.exportTo(['woolworths', 'newworld'], file, format);
+    assert.equal(count, all.length);
+    assert.equal(await readFile(file, 'utf8'), [...exportChunks(all, format)].join(''));
+  }
+});
+
+test('an empty or interrupted export leaves the chosen destination and directory intact', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'gcc-interrupted-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createCatalogueStore(directory);
+  const file = path.join(directory, 'existing.csv');
+  await writeFile(file, 'my existing file');
+  const save = () => store.exportTo(['woolworths', 'newworld'], file, 'csv');
+  await assert.rejects(save(), /Download a catalogue/);
+  assert.equal(await readFile(file, 'utf8'), 'my existing file');
+  await store.save('newworld', catalogue(300));
+  assert.equal(await save(), 300);
+  const before = await readFile(file, 'utf8');
+  const saved = path.join(directory, 'catalogue-newworld.json');
+  const full = await readFile(saved, 'utf8');
+  await writeFile(saved, full.slice(0, full.lastIndexOf('\n') + 1));
+  await assert.rejects(save(), /incomplete/);
+  assert.equal(await readFile(file, 'utf8'), before);
+  assert.equal((await readdir(directory)).some((name) => name.endsWith('.tmp')), false);
 });

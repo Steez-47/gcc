@@ -741,6 +741,7 @@ export async function createService(
     },
 
     catalogueProducts: () => catalogues.products(RETAILERS),
+    exportCatalogue: (destination, format) => catalogues.exportTo(RETAILERS, destination, format),
     flush: () => Promise.all([settingsFile.flush(), trolley.flush(), history.flush(), saved.flush(), nutritionFile.flush()]),
   };
 }

@@ -6,7 +6,7 @@ import { CLEARANCE, comparisonStores } from '../core/shops.js';
 import { inUnit, shownUnitPrice } from '../core/units.js';
 import { showHistory } from './history.js';
 import { openDialog, syncInert } from './modal.js';
-import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, shopName, toast } from './ui.js';
+import { $, NAMES, RETAILERS, call, dollars, el, icon, isOutage, picture, price, setText, shopName, toast } from './ui.js';
 
 export const flagFor = (product) => {
   if (product.inStock === false) return 'Out of stock';
@@ -391,9 +391,14 @@ export function createDataDialog() {
   const dialog = $('#data');
   const progress = {};
   let status = null;
+  let exporting = '';
+  let request = 0;
 
   async function refresh() {
-    status = await call('catalogueStatus');
+    const ticket = ++request;
+    const fresh = await call('catalogueStatus');
+    if (ticket !== request) return;
+    status = fresh;
     render();
   }
 
@@ -408,20 +413,39 @@ export function createDataDialog() {
       toast(`${NAMES[retailer]} download: ${error.message}`);
     }
     delete progress[retailer];
-    await refresh();
+    await refresh().catch((error) => toast(error.message));
+  }
+
+  function updateExports() {
+    const ready = RETAILERS.some((retailer) => status?.[retailer].count);
+    for (const button of dialog.querySelectorAll('.exports button')) {
+      const format = button.dataset.format;
+      button.disabled = !ready || Boolean(exporting);
+      setText(button, exporting === format ? `Exporting ${format.toUpperCase()}…` : `Export ${format.toUpperCase()}`);
+    }
   }
 
   async function exportAs(format) {
+    if (exporting) return;
+    exporting = format;
+    updateExports();
     try {
       const result = await call('exportCatalogue', format);
       if (result) toast(`Saved ${result.count.toLocaleString()} products to ${result.filePath}`);
     } catch (error) {
       toast(error.message);
+    } finally {
+      exporting = '';
+      updateExports();
     }
   }
 
+  const progressText = (step) => step ? `${step.label}: ${step.count.toLocaleString()} products` : 'Downloading…';
+
   function render() {
     if (!dialog.open || !status) return;
+    const top = dialog.querySelector('.db')?.scrollTop ?? 0;
+    const focused = document.activeElement?.closest('.download')?.dataset.retailer;
     dialog.replaceChildren(
       el('div', { class: 'dh' }, el('b', {}, 'Data & export'), closeButton(dialog)),
       el(
@@ -441,21 +465,34 @@ export function createDataDialog() {
               ? el(
                   'div',
                   {},
-                  el('progress', { max: step?.steps ?? 1, value: step?.done ?? 0 }),
-                  el('p', { class: 'note' }, step ? `${step.label}: ${step.count.toLocaleString()} products` : 'Downloading…'),
+                  el('progress', { max: step?.steps || 1, value: step?.done ?? 0, 'aria-label': `${NAMES[retailer]} download` }),
+                  el('p', { class: 'note downloadStep' }, progressText(step)),
                   el('button', { class: 'plain', onclick: () => call('cancelDownload', retailer) }, 'Cancel'),
                 )
               : el('button', { class: 'solid', onclick: () => download(retailer) }, saved.count ? 'Download again' : 'Download'),
           );
         }),
-        el('div', { class: 'row' }, el('button', { class: 'plain', onclick: () => exportAs('csv') }, 'Export CSV'), el('button', { class: 'plain', onclick: () => exportAs('json') }, 'Export JSON')),
+        el('div', { class: 'row exports' }, ['csv', 'json'].map((format) =>
+          el('button', { class: 'plain', 'data-format': format, onclick: () => exportAs(format) }))),
       ),
     );
+    updateExports();
+    dialog.querySelector('.db').scrollTop = top;
+    if (focused) section(focused)?.querySelector('button')?.focus({ preventScroll: true });
   }
 
+  const section = (retailer) => [...dialog.querySelectorAll('.download')].find((node) => node.dataset.retailer === retailer);
   window.gcc.onProgress((update) => {
     progress[update.retailer] = update;
-    render();
+    // Progress can arrive hundreds of times. Leave the scroll position,
+    // focused Cancel button and other store's controls in place.
+    if (!dialog.open) return;
+    const row = section(update.retailer);
+    const bar = row?.querySelector('progress');
+    if (!bar) return;
+    bar.max = update.steps || 1;
+    bar.value = update.done;
+    setText(row.querySelector('.downloadStep'), progressText(update));
   });
 
   return () => {

@@ -1,8 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, net, Notification, screen, shell } from 'electron';
-import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exportChunks } from '../core/catalogue.js';
 import { bestRateCents } from '../core/pricing.js';
 import { createService, RETAILERS } from '../core/service.js';
 import { SHOP_NAMES } from '../core/shops.js';
@@ -78,16 +76,14 @@ async function openShopPage(address) {
 }
 
 async function exportCatalogue(service, format) {
-  const products = await service.catalogueProducts();
-  if (!products.length) throw new Error('Download a catalogue first');
   const extension = format === 'json' ? 'json' : 'csv';
   const { filePath, canceled } = await dialog.showSaveDialog(window, {
     defaultPath: path.join(app.getPath('downloads'), `gcc-products.${extension}`),
     filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
   });
   if (canceled || !filePath) return null;
-  await writeFile(filePath, exportChunks(products, extension));
-  return { filePath, count: products.length };
+  const count = await service.exportCatalogue(filePath, extension);
+  return { filePath, count };
 }
 
 function accountCalls(service, accounts) {

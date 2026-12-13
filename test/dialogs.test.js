@@ -8,7 +8,7 @@ const calls = {
 };
 const page = createPage(calls);
 const { openDialog } = await import('../src/renderer/modal.js');
-const { createDetail } = await import('../src/renderer/dialogs.js');
+const { createDataDialog, createDetail } = await import('../src/renderer/dialogs.js');
 const tools = page.find('#tools');
 const detail = page.find('#detail');
 const main = page.find('#main');
@@ -115,4 +115,44 @@ test('an expired Undo releases its action, and using it does not dismiss a newer
   assert.equal(box.hidden, false);
   assert.equal(box.textContent, 'Restored');
   assert.equal(box.querySelector('button'), null);
+});
+
+test('catalogue progress leaves Cancel focused and exports wait for saved data', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const download = Promise.withResolvers();
+  const exporting = Promise.withResolvers();
+  let report, count = 0;
+  window.gcc.onProgress = (handler) => { report = handler; };
+  calls.catalogueStatus = () => ({
+    woolworths: { running: false, count, warnings: [], store: 'Town', downloadedAt: '2026-12-14' },
+    newworld: { running: false, count: 0, warnings: [] },
+  });
+  calls.downloadCatalogue = () => download.promise;
+  calls.exportCatalogue = () => exporting.promise;
+  const open = createDataDialog();
+  open();
+  await settle();
+  assert.equal(page.find('.exports button').disabled, true);
+  const work = page.find('#data .download button').click();
+  const cancel = page.find('#data .download button');
+  cancel.focus();
+  assert.equal(cancel.textContent, 'Cancel');
+  for (let i = 1; i <= 50; i++) report({ retailer: 'woolworths', done: i, steps: 60, label: 'Fruit', count: i * 20 });
+  assert.equal(page.find('#data .download button'), cancel);
+  assert.equal(document.activeElement, cancel);
+  assert.equal(page.find('#data progress').value, 50);
+  assert.match(page.find('.downloadStep').textContent, /Fruit/);
+  count = 1000;
+  download.resolve({ count });
+  await work;
+  assert.equal(page.find('.exports button').disabled, false);
+  const save = page.find('.exports button').click();
+  assert.ok(page.findAll('.exports button').every((button) => button.disabled));
+  assert.match(page.find('.exports button').textContent, /Exporting CSV/);
+  exporting.resolve(null);
+  await save;
+  assert.ok(page.findAll('.exports button').every((button) => !button.disabled));
+  page.find('#data').close();
+  report({ retailer: 'woolworths', done: 60, steps: 60, count });
+  assert.equal(page.find('#data').firstChild, null);
 });
