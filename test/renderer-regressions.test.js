@@ -182,3 +182,46 @@ test('Home clears purchase cards between sessions and ignores replies for a diff
   assert.equal(root.querySelector('.usual'), null);
   home.hide();
 });
+
+test('hidden Home expires product cards, keeping omitted usuals only for the same shopper', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { createHome } = await import('../src/renderer/home.js');
+  const root = document.createElement('div');
+  root.id = 'home';
+  page.body.append(root);
+  t.after(() => root.remove());
+  const trolley = createTrolleyPanel({ state });
+  let session = 1;
+  const signIn = () => trolley.show({ ...view(0), account: { signedIn: true, session } });
+  Object.assign(calls, {
+    homePersonal: () => ({ session, usualShop: [{ product: cheese, quantity: 1 }], buyAgain: [], runningLow: [], onSpecial: [], picks: [], errors: [] }),
+    homeDeals: () => ({ total: 0, top: [], aisles: [] }),
+    homeEssentials: () => [], homePairs: () => [], watches: () => ({ watches: [] }),
+    homeFeed: () => ({ groups: [], next: null }),
+  });
+  signIn();
+  const home = createHome({ state: { ...state, categories: {} }, trolley, rewards: { summary: () => null } });
+  const face = () => root.querySelector('.usual .face');
+  home.show();
+  await settle();
+  await face().click();
+  home.hide();
+  t.mock.timers.tick(30000);
+  home.show();
+  assert.equal(face().getAttribute('aria-pressed'), 'false');
+  await settle();
+  home.hide();
+  t.mock.timers.tick(120001);
+  home.show();
+  assert.equal(face(), null);
+  await settle();
+  assert.equal(face().getAttribute('aria-pressed'), 'false');
+  home.hide();
+  session++;
+  signIn();
+  home.show();
+  assert.equal(face(), null);
+  await settle();
+  assert.equal(face().getAttribute('aria-pressed'), 'true');
+  home.hide();
+});

@@ -54,8 +54,7 @@ const dueText = ({ due, every, since }) => {
 
 export function createHome({ state, trolley, rewards, openDetail, go, openList, openWatches, shopAt, reload }) {
   const root = $('#home');
-  const memory = new Map(); // what was last shown, per store
-  const skipped = new Set(); // items left out of the usual shop
+  const memory = new Map(); // one recent Home per retailer
   let ticket = 0;
   let page = null;
   let timer = null;
@@ -69,12 +68,16 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   const key = () => `${state.retailer}:${state.settings.stores[state.retailer]}:${diet()}:${card()}:${session()}`;
   const visible = () => !root.hidden;
   const memo = () => {
-    const k = key();
-    if (!memory.has(k)) {
-      if (memory.size >= 4) memory.delete(memory.keys().next().value);
-      memory.set(k, {});
+    const { retailer } = state;
+    const context = key();
+    let entry = memory.get(retailer);
+    if (entry?.context !== context) {
+      clearTimeout(entry?.expiry);
+      const skipped = entry && entry.session === session() ? entry.skipped : new Set();
+      entry = { context, session: session(), skipped, parts: {} };
+      memory.set(retailer, entry);
     }
-    return memory.get(k);
+    return entry;
   };
 
   // ---------------------------------------------------------------- pieces
@@ -126,6 +129,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   // ---- the greeting and the one-tap usual shop
 
   function usualCard(personal) {
+    const { skipped } = memo();
     const have = (product) => trolley.quantity(product) > 0;
     const entries = personal.usualShop;
     if (!entries.length) return null;
@@ -454,14 +458,15 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
   function greet() {
     const name = trolley.account(state.retailer)?.name;
     setText(page.hello, name ? `${greeting()}, ${name.split(' ')[0]}` : greeting());
-    const total = memo().deals?.total;
+    const { deals } = memo().parts;
+    const total = deals?.total;
     // On Clearance, picking one shop is a filter, and is said by naming it.
     const picked = clearance() ? diet().find((tag) => Object.values(SHOP_NAMES).includes(tag)) : undefined;
     const rest = diet().filter((tag) => tag !== picked);
     const only = rest.length ? ` · ${rest.join(', ')} only` : '';
     // Without a card the count is only what turned up, so there is no honest number to give.
     const noCard = card() ? '' : ` · no ${CARDS[state.retailer].name} needed`;
-    const capped = Boolean(memo().deals?.capped);
+    const capped = Boolean(deals?.capped);
     const here = clearance() ? (picked ?? Object.values(SHOP_NAMES).join(' and ')) : NAMES[state.retailer];
     const counted = `${total?.toLocaleString()}${capped ? '+' : ''} ${total === 1 && !capped ? 'special' : 'specials'}`;
     const specials = total && card() ? `${counted} ${clearance() ? `at ${SHOP_NAMES.crackerjack}` : `at ${here}`} this week` : `Shopping at ${here}`;
@@ -510,7 +515,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
 
   function showPersonal(personal) {
     const { bands, slot, problems } = page;
-    const shop = signature(personal.usualShop);
+    const shop = `${personal.session}:${signature(personal.usualShop)}`;
     if (slot.dataset.shown !== shop) {
       slot.dataset.shown = shop;
       const card = usualCard(personal);
@@ -560,7 +565,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const turn = (asked[name] = (asked[name] ?? 0) + 1);
     const current = () => mine === ticket && turn === asked[name];
     const retailer = state.retailer;
-    const store = memo();
+    const store = memo().parts;
     try {
       const data = await call(name, retailer);
       if (!current()) return;
@@ -621,10 +626,13 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (page) hide();
     ticket++;
     page = build();
+    page.retailer = state.retailer;
     page.started = saved?.started ?? Date.now();
     shownSession = session();
     basket = trolley.contents(state.retailer);
-    const seen = memo();
+    const entry = memo();
+    clearTimeout(entry.expiry);
+    const seen = entry.parts;
     showAisles();
     greet();
     if (seen.deals) showDeals(seen.deals);
@@ -676,10 +684,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     const now = session();
     if (now !== shownSession && trolley.settled(state.retailer)) {
       // Remove the old shopper's cards immediately, even if the next load fails.
-      if (shownSession) {
-        skipped.clear();
-        return show();
-      }
+      if (shownSession) return show();
       shownSession = now;
       loadPersonal();
       // Both depend on what has been bought, which only the account knows.
@@ -698,16 +703,20 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
 
   /** Something was taken off the usuals, or put back: what was shown before is wrong. */
   function usualsChanged() {
-    for (const seen of memory.values()) delete seen.personal;
+    for (const entry of memory.values()) delete entry.parts.personal;
     if (page && visible()) loadPersonal();
   }
 
   /** The aisles of this store have arrived, or changed. */
   const refreshAisles = () => page && visible() && showAisles();
 
-  /** Releases home feed DOM & decoded images when navigating away; cached data stays in memory for instant return. */
+  /** Keep recent cards for a quick return, then release photos and prices.
+   * The shopper's choices about which usuals to skip last for their session. */
   function hide() {
     if (!page) return;
+    const entry = memory.get(page.retailer);
+    entry.expiry = setTimeout(() => { entry.parts = {}; }, 2 * 60000);
+    entry.expiry.unref?.();
     ticket++;
     clearTimeout(timer);
     nearEnd.disconnect();
