@@ -224,3 +224,54 @@ test('a saved trolley is repriced, and views are recorded', async () => {
   assert.deepEqual([service.getSettings().diet, service.getSettings().budgetCents], [['Gluten Free'], 15000]);
   await service.flush();
 });
+
+test('fractions in typed weights and recipe measures never turn a denominator into the amount', async () => {
+  const lines = parseList('1/2kg beef,2x1/2kg mince\n½ kg pears\n1½kg rice\n1 3/4 L milk\n3/4kg apples');
+  assert.deepEqual(lines.map(({ query, quantity, size }) => [query, quantity, size.total]), [
+    ['beef', 1, 500], ['mince', 2, 500], ['pears', 1, 500], ['rice', 1, 1500], ['milk', 1, 1750], ['apples', 1, 750],
+  ]);
+  assert.equal(lines[0].text, '1/2kg beef');
+  const store = {
+    setStore() {},
+    async list({ query }) {
+      return { products: [item(query, 400, { perKg: true, qtyMin: 0.05, qtyStep: 0.05 })] };
+    },
+  };
+  const service = await createService(await scratch('measures'), {
+    adapters: { woolworths: store, newworld: store },
+    readRecipe: async () => ({ title: 'Pie', ingredients: ['½kg mince', '1 1/4 kg potatoes'] }),
+  });
+  const { rows } = await service.matchList('newworld', 'https://example.com/pie');
+  assert.deepEqual(rows.map(({ text, options }) => [text, options[0].product.name, options[0].quantity]), [
+    ['½kg mince', 'mince', 0.5], ['1 1/4 kg potatoes', 'potatoes', 1.25],
+  ]);
+  await service.flush();
+});
+
+test('list matches share case variants, retry errors and never offer unavailable products', async () => {
+  const requests = [];
+  const store = {
+    setStore() {},
+    async list({ query }) {
+      requests.push(query);
+      if (query === 'bread') throw new Error('Try again');
+      const products = [item('sold', 500, { name: query, inStock: false, boughtBefore: true }),
+        item('old', 400, { name: query, stalePrice: true }), item('no-price', 0, { name: query })];
+      if (query === 'Milk') products.push(item('good', 450, { name: 'Standard Milk', size: '2L' }));
+      return { products };
+    },
+  };
+  const service = await createService(await scratch('availability'), { adapters: { woolworths: store, newworld: store } });
+  await service.setQuantity('newworld', item('usual-bread', 350, { name: 'Wholemeal bread', retailer: 'newworld' }), 1);
+  for (let i = 0; i < 2; i++) {
+    const { rows } = await service.matchList('newworld', 'Milk\n2 x milk\nSalt\nbread');
+    assert.deepEqual(rows[0].options.map(({ product }) => product.id), ['good']);
+    assert.equal(rows[1].options[0].quantity, 2);
+    assert.equal(rows[2].unavailable, true);
+    assert.equal(rows[2].options.length, 0);
+    assert.equal(rows[3].failed, true);
+    assert.equal(rows[3].options.length, 0);
+  }
+  assert.deepEqual(requests, ['Milk', 'Salt', 'bread', 'bread']);
+  await service.flush();
+});

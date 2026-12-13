@@ -15,7 +15,7 @@ import { totalCents } from './pricing.js';
 import { proteinPerDollar } from './protein.js';
 import { fetchRecipe, ingredientItem, isLink } from './recipe.js';
 import { createSaved, isHit } from './saved.js';
-import { LIST_LIMIT, parseList, quantityFor, rankChoices } from './shoppinglist.js';
+import { LIST_LIMIT, normaliseMeasures, parseList, quantityFor, rankChoices } from './shoppinglist.js';
 import { CLEARANCE, comparisonStores, FILTERS, IN_DATE, SHOP_NAMES, SHOPS } from './shops.js';
 import { amountOf, findSwaps } from './swaps.js';
 import { createTrolley } from './trolley.js';
@@ -493,9 +493,10 @@ export async function createService(
         const recipe = await readRecipe(text.trim());
         title = recipe.title;
         entries = recipe.ingredients.flatMap((line) => {
-          const item = ingredientItem(line);
+          const normal = normaliseMeasures(line);
+          const item = ingredientItem(normal);
           // A weight in the line ("500g mince") sets how much loose food to get.
-          return item ? [{ text: line, query: item.query, quantity: 1, size: parseSize(line), staple: item.staple, recipe: true }] : [];
+          return item ? [{ text: line, query: item.query, quantity: 1, size: parseSize(normal), staple: item.staple, recipe: true }] : [];
         });
       } else {
         entries = parseList(text);
@@ -505,33 +506,43 @@ export async function createService(
       const remaining = entries.slice(LIST_LIMIT).map((entry) => entry.text);
       entries = entries.slice(0, LIST_LIMIT);
 
-      // What has been bought counts for far more than what was only added here.
-      const usuals = await home.usuals(retailer).catch((error) => (console.warn(`Could not read your usuals: ${error.message}`), []));
+      // Requests for different pack sizes share one store search. Read the
+      // shopper’s usuals alongside it, so a slow account cannot hold up the start.
+      const firstQuery = new Map();
+      for (const { query } of entries) {
+        const key = query.toLowerCase();
+        if (!firstQuery.has(key)) firstQuery.set(key, query);
+      }
+      const queries = [...firstQuery.values()];
+      const [usuals, results] = await Promise.all([
+        home.usuals(retailer).catch((error) => (console.warn(`Could not read your usuals: ${error.message}`), [])),
+        mapConcurrent(queries, 5, async (query) => {
+          try {
+            return { value: await this.list(retailer, { query }) };
+          } catch (error) {
+            return { error };
+          }
+        }),
+      ]);
+      if (results.every((result) => result.error)) throw results[0].error;
+      const byQuery = new Map(queries.map((query, index) => [query.toLowerCase(), results[index]]));
       const usualIds = new Set(usuals.map((product) => product.id));
       const added = trolley.added(retailer).map((entry) => entry.product).filter((product) => !usualIds.has(product.id));
       const addedIds = new Set(added.map((product) => product.id));
       const notUsual = saved.notUsualIds(retailer);
-      // Reuse the store response, but rank each line against its own pack size.
-      const queries = [...new Set(entries.map((entry) => entry.query))];
-      const results = await mapConcurrent(queries, 5, async (query) => {
-        try {
-          return { status: 'fulfilled', value: await adapter(retailer).list({ query, diet: dietOf(retailer) }) };
-        } catch (reason) {
-          return { status: 'rejected', reason };
-        }
-      });
-      if (results.every((result) => result.status === 'rejected')) throw results[0].reason;
-      const byQuery = new Map(queries.map((query, index) => [query, results[index]]));
+      const history = dietOf(retailer).length ? [] : [...usuals, ...added];
       const rows = entries.map((entry) => {
-        const result = byQuery.get(entry.query);
+        const result = byQuery.get(entry.query.toLowerCase());
+        if (result.error) return { text: entry.text, staple: Boolean(entry.staple), failed: true, options: [] };
         // The store's own "bought before" mark does not outweigh taking it off the usuals.
         const found = (result.value?.products ?? []).map((product) => (notUsual.has(product.id) ? { ...product, boughtBefore: false } : product));
         const ids = new Set(found.map((product) => product.id));
         // Something you have had before may not be on the first page of results.
         const words = entry.query.toLowerCase().split(/\s+/).map((word) => word.replace(/s$/, ''));
-        const mine = dietOf(retailer).length ? [] : [...usuals, ...added].filter((product) => !ids.has(product.id) && words.every((word) => product.name.toLowerCase().includes(word)));
+        const mine = history.filter((product) => !ids.has(product.id) && words.every((word) => product.name.toLowerCase().includes(word)));
         const options = rankChoices(entry, [...mine, ...found], usualIds, { addedIds }).map(({ product, usual }) => ({ product, usual, quantity: quantityFor(entry, product) }));
-        return { text: entry.text, staple: Boolean(entry.staple), failed: result.status === 'rejected', options };
+        const unavailable = !options.length && (found.length > 0 || mine.length > 0);
+        return { text: entry.text, staple: Boolean(entry.staple), failed: Boolean(result.value.notice && !options.length), unavailable, options };
       });
       return { title, rows, remaining };
     },

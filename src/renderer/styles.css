@@ -984,6 +984,9 @@ textarea { font: inherit; color: inherit; border: 0; }
 #tools .inline input:focus { box-shadow: 0 0 0 3px #4527ff66; }
 .picks, .cards { list-style: none; }
 .picks { margin-bottom: 14px; }
+#tools .db:has(.listReview) { padding-bottom: 0; scroll-padding-bottom: 80px; }
+.listReview .picks { margin-bottom: 0; }
+.listAction { position: sticky; bottom: 0; padding: 12px 0 16px; border-top: 1px solid var(--line); background: #fff; }
 .picks > li { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
 .picks > li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .picks > li > div > b { max-width: 100%; }

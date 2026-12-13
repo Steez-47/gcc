@@ -75,6 +75,7 @@ state.onTrolley = () => {
   if (state.section?.kind === 'usuals' && usualsFor !== accountSession() && trolley.settled(state.retailer)) load();
   rewards.sync(state.retailer);
   home.onTrolley();
+  tools.onTrolley();
   assistant.onTrolley();
 };
 

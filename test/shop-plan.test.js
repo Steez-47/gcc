@@ -580,3 +580,52 @@ test('trolley find follows additions and removals and clears on an account chang
   assert.equal(page.find('.cartFind').hidden, true);
   assert.equal(input.value, '');
 });
+
+test('a list only containing misses can be kept and retried after reopening', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  storage.clear();
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(view([]));
+  calls.matchList = () => ({ rows: [
+    { text: 'Out of stock', unavailable: true, options: [] },
+    { text: 'Lost connection', failed: true, options: [] },
+  ] });
+  calls.setQuantity = () => assert.fail('should not edit the trolley');
+  createTools({ state, trolley }).shoppingList();
+  page.find('#tools textarea').value = 'Out of stock\nLost connection';
+  await page.find('#tools form').emit('submit');
+  assert.match(page.find('#tools').textContent, /current price.*search failed/);
+  assert.match(page.find('#tools .wide').textContent, /Keep 2 unmatched/);
+  await page.find('#tools .wide').click();
+  assert.equal(storage.get('unmatched:newworld'), 'Out of stock\nLost connection');
+  createTools({ state, trolley }).shoppingList();
+  assert.equal(page.find('#tools textarea').value, 'Out of stock\nLost connection');
+  await page.find('#tools .close').click();
+});
+
+test('a shopping list review prices once, keeps photos and tracks items added from details', async () => {
+  storage.clear();
+  const local = { ...state };
+  const trolley = createTrolleyPanel({ state: local });
+  trolley.show(view([]));
+  let reads = 0;
+  const tools = createTools({ state: local, trolley: { ...trolley, lines(retailer) { reads++; return trolley.lines(retailer); } } });
+  local.onTrolley = tools.onTrolley;
+  calls.matchList = () => ({ rows: [milk, tea].map((product) => ({ text: product.name, options: [{ product, quantity: 1 }] })) });
+  tools.shoppingList();
+  page.find('#tools textarea').value = 'Milk\nTea';
+  await page.find('#tools form').emit('submit');
+  assert.equal(reads, 1);
+  const photo = page.find('.picks .thumb');
+  await page.find('.picks .step').lastChild.click();
+  assert.equal(page.find('.picks .thumb'), photo);
+  assert.match(page.find('#tools .wide').textContent, /13.00 extra/);
+  trolley.show(view([line(milk, 2)]));
+  assert.match(page.find('.picks small').textContent, /2 already in trolley/);
+  assert.match(page.find('#tools .wide').textContent, /Add 1 item.*5.00 extra/);
+  await page.find('#tools .link').click();
+  const before = reads;
+  trolley.show(view([]));
+  assert.equal(reads, before);
+  await page.find('#tools .close').click();
+});

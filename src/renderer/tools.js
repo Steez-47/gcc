@@ -8,7 +8,7 @@ import { createCompare } from './compare.js';
 import { metaFor } from './dialogs.js';
 import { openDialog } from './modal.js';
 import { createSwaps } from './swaps.js';
-import { $, NAMES, amount, call, dollars, el, icon, picture, toast } from './ui.js';
+import { $, NAMES, amount, call, dollars, el, icon, picture, setText, toast } from './ui.js';
 
 export function createTools({ state, trolley, openDetail, onDiet, onFilters, storeNote, shopAt }) {
   const dialog = $('#tools');
@@ -99,7 +99,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
       {
         onsubmit: async (event) => {
           event.preventDefault();
-          if (!input.value.trim()) return;
+          if (!input.value.trim() || find.disabled) return;
           find.disabled = true;
           results.replaceChildren(note('Looking through the store…'));
           try {
@@ -115,9 +115,10 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
               edit.focus();
             }
           } catch (error) {
-            results.replaceChildren(warn(error.message));
+            if (panel.current()) results.replaceChildren(warn(error.message));
+          } finally {
+            find.disabled = false;
           }
-          find.disabled = false;
         },
       },
       input,
@@ -131,20 +132,26 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
 
   function review(panel, { title, rows, remaining = [] }, submitted) {
     const add = el('button', { class: 'solid wide' });
+    const missed = rows.filter((row) => !row.options.length).map((row) => row.text);
+    let adding = false;
     const chosen = () => entries.filter((entry) => entry.tick.checked).map((entry) => ({ product: entry.option().product, quantity: entry.quantity }));
-    const plan = () => additions(trolley.lines(panel.retailer), chosen());
+    const plan = (items) => additions(trolley.lines(panel.retailer), items);
     const update = () => {
-      const { changes, extra } = plan();
-      add.disabled = !changes.length && !remaining.length;
-      add.textContent = changes.length
-        ? `Add ${changes.length} ${changes.length === 1 ? 'item' : 'items'} · about ${dollars(Math.abs(extra))} ${extra < 0 ? 'less' : 'extra'}`
+      if (adding) return;
+      const items = chosen();
+      const { changes, extra } = plan(items);
+      const waiting = trolley.settled(panel.retailer) === false;
+      add.disabled = waiting || (!changes.length && !remaining.length && !missed.length);
+      setText(add, waiting ? 'Updating your trolley…'
+        : changes.length ? `Add ${changes.length} ${changes.length === 1 ? 'item' : 'items'} · about ${dollars(Math.abs(extra))} ${extra < 0 ? 'less' : 'extra'}`
         : remaining.length ? 'Save remaining items for the next search'
-        : chosen().length ? 'Already in your trolley' : 'Nothing ticked';
+        : missed.length ? `Keep ${missed.length} unmatched ${missed.length === 1 ? 'item' : 'items'} on your list`
+        : items.length ? 'Already in your trolley' : 'Nothing ticked');
     };
 
     const entries = rows.map((row) => {
       if (!row.options.length) {
-        return { tick: { checked: false }, node: el('li', { class: 'missed' }, el('b', {}, row.text), note(row.failed ? 'The search failed. Try again.' : 'Nothing found.')) };
+        return { tick: { checked: false }, node: el('li', { class: 'missed' }, el('b', {}, row.text), note(row.failed ? 'The search failed. Try again.' : row.unavailable ? 'No matches with stock and a current price.' : 'Nothing found.')) };
       }
       const entry = { quantity: row.options[0].quantity, option: () => row.options[select.selectedIndex] };
       const photo = el('span', { class: 'shot' });
@@ -153,7 +160,11 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
       entry.tick = el('input', { type: 'checkbox', checked: !row.staple, onchange: update, 'aria-label': `Include ${row.text}` });
       const select = el(
         'select',
-        { 'aria-label': `Product for ${row.text}`, onchange: () => ((entry.quantity = entry.option().quantity), draw()) },
+        { 'aria-label': `Product for ${row.text}`, onchange: () => {
+          entry.quantity = entry.option().quantity;
+          draw();
+          update();
+        } },
         row.options.map((option) => el('option', {}, `${option.usual ? '★ ' : ''}${option.product.name}`)),
       );
       select.selectedIndex = 0;
@@ -161,15 +172,23 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
         const { product } = entry.option();
         entry.quantity = Number(Math.max(product.qtyMin, entry.quantity + direction * product.qtyStep).toFixed(3));
         draw();
+        update();
       };
+      let shown;
       const draw = () => {
         const { product } = entry.option();
-        photo.replaceChildren(peek(product));
-        meta.textContent = [metaFor(product), product.multibuy && `${product.multibuy.qty} for ${dollars(product.multibuy.cents)}`, `${dollars(totalCents([{ product, quantity: entry.quantity }]))}`].filter(Boolean).join(' · ');
+        if (product !== shown) {
+          photo.replaceChildren(peek(product));
+          shown = product;
+        }
         const held = trolley.quantity(product);
-        if (held) meta.textContent += ` · ${amount(product, held)} already in trolley`;
-        count.textContent = amount(product, entry.quantity);
-        update();
+        setText(meta, [
+          metaFor(product),
+          product.multibuy && `${product.multibuy.qty} for ${dollars(product.multibuy.cents)}`,
+          dollars(totalCents([{ product, quantity: entry.quantity }])),
+          held && `${amount(product, held)} already in trolley`,
+        ].filter(Boolean).join(' · '));
+        setText(count, amount(product, entry.quantity));
       };
       entry.node = el(
         'li',
@@ -184,9 +203,12 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     });
 
     add.addEventListener('click', async () => {
-      const { changes } = plan();
+      if (adding || add.disabled) return;
+      adding = true;
+      const { changes } = plan(chosen());
+      setText(add, changes.length ? 'Adding to your trolley…' : 'Saving your list…');
       // Put unsearched lines first so misses cannot block the next batch.
-      const left = [...remaining, ...rows.filter((row) => !row.options.length).map((row) => row.text)];
+      const left = [...remaining, ...missed];
       for (const field of panel.body.querySelectorAll('button, input, select, textarea')) field.disabled = true;
       const failed = await applyChanges(changes);
       for (const { product, quantity } of failed) left.push(product.perKg ? `${quantity}kg ${product.name}` : `${quantity} x ${product.name}`);
@@ -210,15 +232,21 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     const hasUsual = rows.some((row) => row.options.some((option) => option.usual));
     const node = el(
       'div',
-      {},
+      { class: 'listReview' },
       el('h3', {}, title ?? 'Check these are right'),
       remaining.length > 0 && note(`Showing the first ${rows.length} items. The next ${remaining.length} will stay on your list for the next search.`),
       title ? note('One pack of each to start with. Check the amounts against the recipe.') : hasUsual && note('★ marks things you have bought before.'),
       el('ul', { class: 'picks' }, entries.map((entry) => entry.node)),
-      add,
+      el('div', { class: 'listAction' }, add),
     );
-    for (const entry of entries) entry.draw?.();
-    update();
+    // A product opened from this review can change the trolley. The view
+    // owns the callback so that closing or editing the list releases it.
+    node.refresh = () => {
+      if (adding) return;
+      for (const entry of entries) entry.draw?.();
+      update();
+    };
+    node.refresh();
     return node;
   }
 
@@ -416,5 +444,6 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     );
   }
 
-  return { shoppingList, bundles, watches, compare, swaps, diet, filters };
+  const onTrolley = () => dialog.querySelector('.listReview')?.refresh();
+  return { shoppingList, bundles, watches, compare, swaps, diet, filters, onTrolley };
 }

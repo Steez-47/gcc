@@ -1,6 +1,7 @@
 // Turns a typed or pasted list into things to look for, and picks the likeliest
 // product for each. The shopper always confirms before anything is added.
 
+import { available } from './compare.js';
 import { nearestQuantity, parseSize } from './units.js';
 
 export const LIST_LIMIT = 40;
@@ -11,12 +12,22 @@ const SIZE = /\b(\d+\s*[x×]\s*)?\d+(\.\d+)?\s*(mg|kg|ml|g|l|pk|pack)\b/i;
 const CLAIMS = /\b(no added|reduced|low|less)\s+\w+|\b\w+\s+reduced\b/gi;
 const DEAR_PER_KG = 3000; // cents
 
+// Only rewrite fractions attached to a measure. Otherwise the size parser
+// reads "1/2kg" as two kilograms and leaves the numerator in the search.
+export function normaliseMeasures(text) {
+  return text
+    .replace(/(?<!\S)\.(?=\d)/g, '0.')
+    .replace(/[¼½¾⅓⅔⅛⅜⅝⅞](?=\s*(?:mg|kg|g|ml|l)\b)/gi, (part) => ` ${part.normalize('NFKC')}`)
+    .replace(/(?<![\d./])(?:(\d+)\s+)?(\d+)\s*[/⁄]\s*(\d+)(?=\s*(?:mg|kg|g|ml|l)\b)/gi,
+      (part, whole, top, bottom) => Number(bottom) ? String(Number(((Number(whole) || 0) + top / bottom).toFixed(4))) : part)
+    .trim();
+}
+
 export function parseLine(line) {
   let text = line.replace(/^\s*([-*•▪◦–]|\[[ xX]?\]|\d+(?:\)|\.(?!\d)))\s*/, '').replace(/^\[[ xX]?\]\s*/, '').trim();
   if (!text || text.endsWith(':')) return null;
   const original = text;
-  // A leading decimal point is common in weights copied from a recipe.
-  text = text.replace(/(?<!\S)\.(?=\d)/g, '0.');
+  text = normaliseMeasures(text);
   let quantity = 1;
   let pack = null;
   const times = /^(\d{1,2})\s*[x×](?:\s+|(?=\d))/i.exec(text) ?? /\s+[x×]\s*(\d{1,2})$/i.exec(text) ?? /\s*\((\d{1,2})\)$/.exec(text);
@@ -45,7 +56,7 @@ export function parseLine(line) {
   return query ? { text: original, query, quantity: Math.max(1, quantity), size } : null;
 }
 
-export const parseList = (text) => String(text ?? '').split(/\r?\n|;|,(?!\d)/).map(parseLine).filter(Boolean);
+export const parseList = (text) => String(text ?? '').split(/\r?\n|;|(?<!\d),|,(?!\d)/).map(parseLine).filter(Boolean);
 
 const stem = (word) => word.toLowerCase().replace(/(ies)$/, 'y').replace(/(oes)$/, 'o').replace(/s$/, '');
 const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
@@ -58,7 +69,7 @@ const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boo
 export function rankChoices(entry, results, usualIds = new Set(), { count = 6, addedIds = new Set() } = {}) {
   const wanted = wordsOf(entry.query);
   const keepClaims = /\b(no|reduced|low|less)\b/i.test(entry.query);
-  const scored = results.map((product, position) => {
+  const scored = results.filter(available).map((product, position) => {
     // "No Added Salt" tomato paste is not an answer to "salt".
     const name = wordsOf(keepClaims ? product.name : product.name.replace(CLAIMS, ' '));
     const hits = wanted.filter((word) => name.some((other) => other === word || other.startsWith(word))).length;
@@ -75,8 +86,7 @@ export function rankChoices(entry, results, usualIds = new Set(), { count = 6, a
       (sizeFits ? 2 : 0) +
       (ends ? 1 : 0) +
       // The last word is the thing itself: "cooking salt" is salt, not sauce.
-      (wanted.length > 1 && name.some((other) => other.startsWith(wanted.at(-1))) ? 1.5 : 0) +
-      (product.inStock === false ? -6 : 0) -
+      (wanted.length > 1 && name.some((other) => other.startsWith(wanted.at(-1))) ? 1.5 : 0) -
       position * 0.08;
     return { product, score, usual: usualIds.has(product.id) };
   });
