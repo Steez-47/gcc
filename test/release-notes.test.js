@@ -13,5 +13,5 @@ test('release notes are the section for that version only', () => {
 
 test('the changelog has notes for the released versions', () => {
   const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
-  for (const version of ['1.0.0', '1.1.0', '1.2.0', '2.0.0', '3.0.0']) assert.ok(releaseNotes(changelog, version), version);
+  for (const version of ['1.0.0', '1.1.0', '1.2.0', '2.0.0', '3.0.0', '3.1.0']) assert.ok(releaseNotes(changelog, version), version);
 });

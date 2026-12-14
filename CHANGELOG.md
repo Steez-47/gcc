@@ -8,6 +8,28 @@ follow [Semantic Versioning](https://semver.org/). Nightly builds are not listed
 
 In Nightly builds, not yet in a release.
 
+## [3.1.0] - 2026-12-14
+
+### Added
+
+- Press **Ctrl+F** to find an item in your trolley, even inside a folded bundle. **Enter** and **Shift+Enter** move between matches. **Escape** takes you to the selected product.
+- Bundles now expand in the trolley. The bin beside a bundle removes all its current items in one go, with **Undo**. The saved bundle stays available.
+- Use **Alt+←** and **Alt+→** or the side buttons on a mouse to go back and forward. GCC remembers your place in recent searches, aisles and Home shelves.
+- Press **Ctrl+K** or **/** to search. Recent searches narrow as you type. Remove just one with its cross or highlight it with the arrow keys and press **Delete**.
+
+### Changed
+
+- Long product lists and the Home feed keep fewer controls in memory. Changing one quantity leaves unrelated trolley rows alone.
+- Saving and exporting large catalogues uses smaller batches. GCC checks the export is complete before replacing your chosen file.
+- Store selection works with the arrow keys and matches names with or without macrons. If a shop is offline during setup, you can start at the other one and choose the missing location later.
+
+### Fixed
+
+- Shopping lists and recipes read weights such as **1/2 kg** and **1½ kg** correctly. Sold-out items and items without current prices stay out of the choices.
+- The shopping list estimate updates when you change the trolley from a product page. Searches stop after repeated store failures and keep the remaining lines for another try.
+- Repeated products from the same page appear only once. Protein per dollar is recalculated for the prices in the current list.
+- Closing a product page returns keyboard focus to the panel underneath. Late replies from a previous store or account no longer replace the current shelves or purchase cards.
+
 ## [3.0.0] - 2026-12-13
 
 ### Added
@@ -107,7 +129,8 @@ In Nightly builds, not yet in a release.
   store.
 - CSV and JSON export.
 
-[Unreleased]: https://github.com/Steez-47/gcc/compare/v3.0.0...main
+[Unreleased]: https://github.com/Steez-47/gcc/compare/v3.1.0...main
+[3.1.0]: https://github.com/Steez-47/gcc/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Steez-47/gcc/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/Steez-47/gcc/compare/v1.2.0...v2.0.0
 [1.2.0]: https://github.com/Steez-47/gcc/compare/v1.1.0...v1.2.0
