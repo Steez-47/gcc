@@ -35,6 +35,8 @@ export function watchRows(container, { root, mount, unmount, prune, itemSelector
     return changed;
   }
 
+  // Release controls while Chromium still lays out the row. With a much
+  // larger margin, content-visibility can park the old layout before removal.
   const observer = new IntersectionObserver((entries) => {
     let dropped = false;
     for (const { target, isIntersecting, boundingClientRect } of entries) {
@@ -49,7 +51,7 @@ export function watchRows(container, { root, mount, unmount, prune, itemSelector
       }
     }
     if (dropped) prune();
-  }, { root, rootMargin: '1200px 0px' });
+  }, { root, rootMargin: '400px 0px' });
 
   container.addEventListener('focusin', (event) => {
     const item = event.target.closest(itemSelector);

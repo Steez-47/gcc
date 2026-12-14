@@ -252,9 +252,8 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
 .sorts button.on { background: var(--ink); color: #fff; }
 .sorts button:focus-visible, .tabs button:focus-visible, .units button:focus-visible { outline-offset: 0; }
 
-/* Keep the height fixed as nearby controls are added and released. Explicit
-   containment lets Chromium discard old layout nodes as soon as they leave
-   the document, including rows well outside the viewport. */
+/* Keep row heights fixed as controls are added and released. Let Chromium
+   skip layout and painting of distant photo buttons. */
 #shelves {
   --min-cell: 184px;
   --gap: 14px;
@@ -271,6 +270,7 @@ h1 { font-size: 30px; line-height: 1.1; font-weight: 800; font-stretch: 85%; let
   overflow: hidden; /* trims the divider after the last product in a row */
   background: repeating-linear-gradient(to bottom, transparent 0 184px, #1d1d23 184px 187px, rgb(16 16 20 / 9%) 187px, transparent 202px 368px);
   contain: strict;
+  content-visibility: auto;
   height: calc(var(--chunk-rows, 2) * var(--row) + (var(--chunk-rows, 2) - 1) * var(--space));
 }
 .shelfChunk + .shelfChunk { margin-top: var(--space); }
@@ -904,7 +904,7 @@ button.brand:active:not(:disabled) { transform: none; }
 /* the feed */
 /* Off-screen feed rows keep their measured height and their photo buttons. */
 .feed { display: flex; flex-direction: column; gap: 34px; }
-.feed > .band { contain: layout style; }
+.feed > .band { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .feed:empty { display: none; }
 .seeAll { flex: none; align-self: center; display: flex; align-items: center; gap: 4px; padding: 5px 9px 5px 13px; background: var(--soft); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
 .seeAll:hover { background: var(--ink); color: #fff; }
