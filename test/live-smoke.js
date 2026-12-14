@@ -1,6 +1,6 @@
 // Hits the real sites with a handful of requests. Run: npm run smoke
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createNewWorldAccount, createWoolworthsAccount } from '../src/core/accounts.js';
@@ -13,10 +13,15 @@ const accounts = {
   woolworths: createWoolworthsAccount({ client: createClient({ cookies: true }) }),
   newworld: createNewWorldAccount({ client: createClient({ cookies: true }) }),
 };
-const service = await createService(await mkdtemp(path.join(tmpdir(), 'gcc-smoke-')), { accounts });
+const directory = await mkdtemp(path.join(tmpdir(), 'gcc-smoke-'));
+const service = await createService(directory, { accounts });
 let failures = 0;
 
-async function check(name, run) {
+async function check(name, run, blockedBy) {
+  if (blockedBy) {
+    console.log(`SKIP  ${name}: ${blockedBy}`);
+    return;
+  }
   try {
     console.log(`ok    ${name}: ${await run()}`);
   } catch (error) {
@@ -26,6 +31,11 @@ async function check(name, run) {
 }
 
 const results = {};
+// A missing sample already failed the search above the dependent checks.
+// Report the original outage and keep exercising the other shop independently.
+const withProducts = (retailer, name, run) =>
+  check(name, () => run(results[retailer]), !results[retailer]?.length && `no ${retailer} search results`);
+
 for (const retailer of RETAILERS) {
   let stores = [];
   await check(`${retailer} stores`, async () => {
@@ -35,17 +45,18 @@ for (const retailer of RETAILERS) {
   });
   await check(`${retailer} switch store`, async () => {
     const store = stores.find((s) => /Andersons Bay|Wellington City/.test(s.name));
+    assert.ok(store, 'test location missing from store list');
     await service.setStore(retailer, store.id);
     const result = await service.list(retailer, { query: 'milk' });
     results[retailer] = result.products;
     assert.ok(result.products.length > 10);
     assert.ok(result.products.every((p) => p.priceCents > 0 && p.name));
     return `${store.name} -> reported "${result.store}", ${result.total} hits`;
-  });
-  await check(`${retailer} page 2`, async () => {
+  }, !stores.length && 'store list unavailable');
+  await withProducts(retailer, `${retailer} page 2`, async ([first]) => {
     const result = await service.list(retailer, { query: 'milk', page: 2 });
     assert.ok(result.products.length > 0);
-    assert.notEqual(result.products[0].id, results[retailer][0].id);
+    assert.notEqual(result.products[0].id, first.id);
     return `${result.products.length} more`;
   });
   await check(`${retailer} specials`, async () => {
@@ -70,23 +81,24 @@ for (const retailer of RETAILERS) {
     assert.ok(empty.length <= 2, `empty: ${empty.join(', ')}`);
     return `${tree.length} departments, empty: ${empty.join(', ') || 'none'}`;
   });
-  await check(`${retailer} detail`, async () => {
-    const detail = await service.detail(retailer, results[retailer][0].id);
+  await withProducts(retailer, `${retailer} detail`, async ([first]) => {
+    const detail = await service.detail(retailer, first.id);
     assert.ok(detail.barcode, 'no barcode');
     return `barcode ${detail.barcode}, sections ${detail.sections.map((s) => s.title).join('/')}, ${detail.nutrition?.rows.length ?? 0} nutrition rows`;
   });
 }
 
-await check('find in other store by barcode', async () => {
-  const source = results.woolworths.find((p) => /anchor/i.test(p.brand)) ?? results.woolworths[0];
+await withProducts('woolworths', 'find in other store by barcode', async (products) => {
+  const source = products.find((p) => /anchor/i.test(p.brand)) ?? products[0];
   const found = await service.counterpart(source, source.barcode);
   return `${source.name} ${source.size} -> ${found.map((f) => `${f.product.name} ${f.product.size}${f.sameBarcode ? ' [same barcode]' : ''}`).slice(0, 2).join('; ') || 'nothing'}`;
 });
 
-await check('New World trolley (anonymous visitor)', async () => {
+await withProducts('newworld', 'New World trolley (anonymous visitor)', async (products) => {
   const account = accounts.newworld;
   assert.equal((await account.status()).signedIn, false);
-  const items = results.newworld.filter((p) => !p.perKg).slice(0, 2);
+  const items = products.filter((p) => !p.perKg).slice(0, 2);
+  assert.equal(items.length, 2, 'need two products sold by the item');
   await account.setStore(service.getSettings().stores.newworld);
   await account.setQuantity(items[0], 2);
   let cart = await account.setQuantity(items[1], 1);
@@ -98,12 +110,12 @@ await check('New World trolley (anonymous visitor)', async () => {
   return `added, changed and removed items at ${cart.store?.name}`;
 });
 
-await check('Woolworths trolley (signed out)', async () => {
+await withProducts('woolworths', 'Woolworths trolley (signed out)', async ([first]) => {
   const account = accounts.woolworths;
   assert.equal((await account.status()).signedIn, false);
   assert.equal((await account.cart()).lines.length, 0);
   // Visitors are refused; this shows the request itself is understood.
-  await assert.rejects(account.setQuantity(results.woolworths[0], 1), /banned for cart type 'GuestCart'/);
+  await assert.rejects(account.setQuantity(first, 1), /banned for cart type 'GuestCart'/);
   return 'trolley readable, adding refused until signed in (as expected)';
 });
 
@@ -132,7 +144,9 @@ for (const retailer of RETAILERS) {
   await check(`${retailer} purchase history (signed out)`, async () => {
     const history = await accounts[retailer].history({ lookup: async () => [] });
     assert.deepEqual([history.buyAgain, history.purchases], [[], []]);
-    return history.errors.join('; ') || 'empty';
+    const message = history.errors.join('; ');
+    assert.doesNotMatch(message, /HTTP 5\d\d|Could not reach/, message);
+    return message || 'empty';
   });
 }
 
@@ -161,17 +175,23 @@ await check('Woolworths account name request (signed out)', async () => {
   return 'refused until signed in';
 });
 
-await check('trolley for a signed-out shopper', async () => {
-  const [first] = results.woolworths;
+await withProducts('woolworths', 'Woolworths local trolley and store change', async ([first]) => {
   const view = await service.setQuantity('woolworths', first, 2);
   assert.equal(view.subtotalCents, first.priceCents * 2);
   const store = (await service.stores('woolworths')).find((s) => /Karori/.test(s.name));
+  assert.ok(store, 'Karori missing from store list');
   await service.setStore('woolworths', store.id);
   const repriced = await service.trolley('woolworths');
   assert.equal(repriced.lines[0].quantity, 2);
-  const nw = await service.setStore('newworld', service.getSettings().stores.newworld).then(() => service.setQuantity('newworld', results.newworld[0], 1));
-  assert.equal(nw.lines.length, 1);
   return `${first.name} x2, still there after moving to ${store.name}`;
+});
+
+await withProducts('newworld', 'New World local trolley', async ([first]) => {
+  await service.setStore('newworld', service.getSettings().stores.newworld);
+  const nw = await service.setQuantity('newworld', first, 1);
+  assert.equal(nw.lines.length, 1);
+  assert.equal(nw.lines[0].product.id, first.id);
+  return `${first.name} x1`;
 });
 
 // The two shops behind the experimental Clearance tab. These only warn: the tab
@@ -202,4 +222,5 @@ for (const shop of ['crackerjack', 'reducedtoclear']) {
 }
 
 await service.flush();
+await rm(directory, { recursive: true, force: true });
 process.exit(failures ? 1 : 0);
