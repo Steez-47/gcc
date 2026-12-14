@@ -3,10 +3,79 @@
 GCC is meant to run well on an old laptop with 8 GB of memory. This page says what
 was measured, what changed and how to measure it again.
 
-## Results
+## GCC 3.1.0
 
-Measured on the same machine, median of 3 runs each, before and after the
-changes in this branch. The window is a 1366 × 768 screen, and the page's own
+The comparison starts at `15c15bb`, the last commit on main before this work.
+Both versions used the same fixtures on Linux. Results are medians of three
+runs per version. The desktop benchmark uses Classic at 1366 × 768, with
+Chromium's renderer slowed 4× during interaction.
+
+### Large catalogue exports
+
+Each shop saved 25,000 synthetic products in its own version's format. A
+fresh Node 24 process then exported both shops. Extra peak memory is the
+increase in the process's peak resident set during the export. It excludes
+generating the data, starting Electron and checking the file afterwards.
+
+| Export of 50,000 products | Before | 3.1.0 |
+| --- | ---: | ---: |
+| CSV extra peak memory | 196 MiB | 50 MiB |
+| JSON extra peak memory | 176 MiB | 41 MiB |
+| CSV elapsed time | 290 ms | 256 ms |
+| JSON elapsed time | 371 ms | 377 ms |
+
+Both versions produced identical SHA-256 hashes for each format. Newly
+downloaded catalogues remain ordinary JSON. A line break every 128 products
+lets GCC read them in small batches. Older single-line catalogues still work
+and load one shop at a time. The new file replaces the destination only after
+GCC has finished writing it.
+
+### Browsing and trolley edits
+
+| Desktop benchmark | Before | 3.1.0 |
+| --- | ---: | ---: |
+| DOM nodes after scrolling Home | 11,444 | 5,556 |
+| DOM nodes after browsing 480 products | 14,524 | 3,541 |
+| Whole app after browsing 480 products | 379.8 MiB | 373.3 MiB |
+| Whole app at the end of the session | 397.0 MiB | 394.5 MiB |
+| Time to sort 480 products | 40 ms | 34 ms |
+| Slowest frame while folding the trolley | 116.7 ms | 16.8 ms |
+| First product on screen | 734 ms | 739 ms |
+| Open a product page | 35.3 ms | 44.6 ms |
+| Main-thread work scrolling Home | 3,246 ms | 3,646 ms |
+| Main-thread work scrolling an aisle | 508 ms | 685 ms |
+| Main-thread work scrolling 480 products | 5,129 ms | 4,678 ms |
+| Main-thread work scrolling the finished list again | 1,209 ms | 1,314 ms |
+| Scrolling Home | 58.9 fps | 58.7 fps |
+| Scrolling 480 products | 60 fps | 60 fps |
+| Tasks over 50 ms in the session | 3 | 5 |
+
+The browser kept 76% fewer DOM nodes for the long list. Whole-app memory
+(PSS across all processes) changed little in this short session. Sorting and
+folding the trolley were faster. Scrolling Home and aisles took more work
+on the main thread, and opening a product took about 9 ms longer. Frame rates
+stayed close to 60 fps on this machine. Slower laptops may see a larger cost.
+
+Long lists keep the product buttons in keyboard order. Prices and controls
+are built near the visible area and released when a row moves away. A row
+with keyboard focus stays active. Chromium can skip painting distant rows.
+Home keeps the measured height of each row so the page stays in place.
+
+Back and Forward can restore up to three recent pages of product data for
+two minutes from the original load. GCC drops the old view and its controls
+on navigation. A different shop, account, card or filter setting requires
+fresh results. A search with more than 1,000 products or a Home feed with
+more than 80 shelves reopens without a saved copy of the results.
+
+In a separate 100-line trolley test, a `MutationObserver` watched for changes
+to other product rows during 12 alternating quantity edits. The median was
+1,560 mutations per edit before and zero after. Edits that change a shared
+deal can still update other prices.
+
+## Earlier performance work
+
+The figures below predate 3.1.0. Compare columns within each table.
+The window is a 1366 × 768 screen, and the page's own
 JavaScript, layout and painting are slowed 4× to stand in for a slow processor.
 Memory is the real memory of every process the app starts (PSS, so shared
 libraries are counted once). Figures come from `scripts/bench`, below.
@@ -150,10 +219,15 @@ Three things are worth knowing.
 ## Measuring again
 
 ```sh
-git archive <older commit> | tar -x -C /tmp/before && ln -s "$PWD/node_modules" /tmp/before/node_modules
-npm run bench -- --app /tmp/before --out before.json
-npm run bench -- --out after.json
-node scripts/bench/compare.mjs before.json after.json
+work=$(mktemp -d)
+mkdir "$work/before"
+git archive 15c15bb src assets package.json | tar -x -C "$work/before"
+ln -s "$PWD/node_modules" "$work/before/node_modules"
+npm run bench -- --app "$work/before" --out "$work/old.json"
+npm run bench -- --out "$work/new.json"
+node scripts/bench/compare.mjs "$work/old.json" "$work/new.json"
+node scripts/bench/catalogue.mjs --app "$work/before"
+node scripts/bench/catalogue.mjs
 ```
 
 The harness measures whichever look the app starts in, which is Classic unless
@@ -164,8 +238,9 @@ The harness measures whichever look the app starts in, which is Classic unless
 folders (`out/before.json` beside `before/` is fine, `before.json` is not), and
 use three or more runs: one run can differ from the next by 10% or more.
 
-Needs Node 22 or newer (for the built-in WebSocket) and `openssl`. Nothing is
-installed. The harness starts the real app in headless Electron with
+Run from the repository root after `npm ci`. The desktop benchmark reads
+Linux process statistics from `/proc` and needs Node 22 or newer and
+`openssl`. The harness starts the real app in headless Electron with
 `NODE_OPTIONS=--import` pointing at the stand-in New World, serves the product
 photos from a local server, and drives the window over the DevTools protocol.
 `--runs 3` is the default; `--quick yes` stops after the home page (about 25
