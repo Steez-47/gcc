@@ -6,6 +6,9 @@ A desktop app for grocery shopping at New Zealand **Woolworths** or **New World*
 for Linux and Windows. Pick a store, fill your trolley, sign in to your own
 account and check out on the store's own page.
 
+If one supermarket is offline during setup, choose the other one to start.
+You can set the missing location later under **Settings → Shopping**.
+
 > **Unofficial.** GCC is not affiliated with, endorsed by or supported by
 > Woolworths, New World, Foodstuffs, CrackerJack or Reduced to Clear. Their names
 > and trademarks belong to them.
@@ -114,11 +117,24 @@ It uses OpenAI's [ChatGPT plan usage for open-source apps](https://developers.op
 
 ### Saving time
 
-- **Shopping list:** type or paste one item per line, or paste a link to a recipe. GCC searches up to 40 items at a time and keeps the rest for your next search. Check the matches and estimated extra cost before adding. GCC combines duplicate requests and only tops up what you need. Unmatched items and failed additions stay on the list on this computer until you edit it or try again.
+- **Shopping list** accepts one item per line or a link to a recipe. You can include quantities and weights such as `2 x milk 2L`, `1/2 kg mince` or `1½ kg potatoes`. GCC searches up to 40 items at a time and keeps the rest for your next search. Check the matches and estimated extra cost before adding. GCC combines duplicate requests and only tops up what you need. Unmatched items and failed additions stay on the list on this computer until you edit it or try again.
 - **Bundles:** save a trolley under a name and add it again in one click. Expand the bundle in your trolley to see or edit its products. The bin beside the bundle name removes all its current products, including their full quantities, with one **Undo**. The saved bundle stays available. Shared products appear once, under the most recently added bundle. GCC tells you which items were unavailable or short.
 - **Dietary needs** (New World): only show products tagged gluten free, vegan and so on.
 
-Fold either side panel with its arrow or the `[` and `]` keys. `/` jumps to search, which offers your recent searches. The arrow beside the logo, **Alt + ←** or a mouse's back button goes back.
+### Keyboard shortcuts
+
+| To | Press |
+| --- | --- |
+| Search the store | **Ctrl+K** or **/** |
+| Choose a recent search | **↑** or **↓**, then **Enter** to search or **Delete** to remove it |
+| Find an item in the trolley | **Ctrl+F**, then **Enter** for the next match or **Shift+Enter** for the previous one |
+| Go to the matching trolley item | **Escape** while finding |
+| Go back or forward | **Alt+←** or **Alt+→**, or the side buttons on your mouse |
+| Fold or unfold the aisles or trolley | `[` or `]` |
+
+GCC stores up to six recent searches on this computer and filters them as you type.
+Finding a trolley item opens its bundle if needed and leaves the total unchanged.
+The trolley also shows a search button once it has six different items.
 
 ## Your account and data
 
