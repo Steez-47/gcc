@@ -111,3 +111,27 @@ test('receipt writes retry without losing the prior session comparison', (t) => 
   assert.match(memory.changes.textContent, /0.50 more/);
   assert.deepEqual(JSON.parse(data.get(receipt)), [['milk', false, 1, 450]]);
 });
+
+test('a repeated trolley reply keeps the price-change panel and skips a duplicate receipt write', (t) => {
+  const { memory, storage, data } = setup(t, [], [['milk', false, 1, 400]]);
+  const writes = t.mock.method(storage, 'setItem');
+  memory.record(view);
+  memory.draw(retailer);
+  memory.changes.open = true;
+  const summary = memory.changes.firstChild;
+  memory.record(structuredClone(view));
+  memory.draw(retailer);
+  assert.equal(writes.mock.callCount(), 1);
+  assert.equal(memory.changes.firstChild, summary);
+  assert.ok(memory.changes.open);
+  const renamed = { ...view.lines[0], product: { ...milk, name: 'Milk 2L' } };
+  memory.record({ ...view, lines: [renamed] });
+  memory.draw(retailer);
+  assert.match(memory.changes.textContent, /Milk 2L/);
+  assert.equal(writes.mock.callCount(), 1);
+  memory.record({ ...view, lines: [{ ...renamed, quantity: 2, totalCents: 900 }] }, true);
+  memory.draw(retailer);
+  assert.equal(memory.changes.hidden, true);
+  assert.equal(writes.mock.callCount(), 2);
+  assert.deepEqual(JSON.parse(data.get(receipt)), [['milk', false, 2, 900]]);
+});

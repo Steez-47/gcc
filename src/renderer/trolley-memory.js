@@ -36,6 +36,7 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
   const later = el('details', { class: 'trolleyMemory' });
   const changes = el('details', { class: 'trolleyMemory' });
   const previous = new Map();
+  const lastWritten = new Map(); // at most one receipt per retailer
   const saved = new Map();
   const pending = new Set();
   let shownList;
@@ -188,21 +189,38 @@ export function createTrolleyMemory({ state, setQuantity, quantityOf, renderPane
       }
       previous.set(id, history);
     }
-    const before = previous.get(id);
-    // A manual edit can break a mix-and-match deal on another line. Only
-    // announce new changes on a store refresh, never on a quantity edit.
-    const diff = priceChanges(before, lines).filter(({ id, cents }) => !edited ||
-      notices.get(retailer)?.some((item) => item.id === id && item.cents === cents));
     try {
-      localStorage.setItem(id, JSON.stringify(receipt(lines)));
+      const stored = lastWritten.get(retailer);
+      const text = JSON.stringify(receipt(lines));
+      if (stored?.id !== id || stored.text !== text) {
+        localStorage.setItem(id, text);
+        lastWritten.set(retailer, { id, text });
+      }
     } catch {
       // Price reminders are optional.
+    }
+    const before = previous.get(id);
+    const prior = notices.get(retailer);
+    // A manual edit can break a mix-and-match deal on another line. Only
+    // announce new changes on a store refresh, never on a quantity edit.
+    if (!before.length || (edited && !prior)) {
+      notices.delete(retailer);
+      return;
+    }
+    let diff = priceChanges(before, lines);
+    if (edited) {
+      const announced = new Map(prior.map((item) => [item.id, item.cents]));
+      diff = diff.filter((item) => announced.get(item.id) === item.cents);
     }
     if (!diff.length) {
       notices.delete(retailer);
       return;
     }
     const names = new Map(lines.map(({ product }) => [product.id, product.name]));
+    if (prior?.length === diff.length && diff.every(({ id, was, cents }, index) => {
+      const old = prior[index];
+      return old.id === id && old.was === was && old.cents === cents && old.name === names.get(id);
+    })) return;
     notices.set(retailer, diff.map((change) => ({ ...change, name: names.get(change.id) })));
   }
 
