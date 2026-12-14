@@ -119,3 +119,22 @@ test('retrying an unavailable store picker repopulates the same dialog and resto
   assert.match(page.find('#picker .storeList').textContent, /Tawa/);
   page.find('#picker').close();
 });
+
+test('cancelling a first-run store picker focuses the same shop after the loading screen', async () => {
+  showWelcome({
+    storeName: () => null,
+    async pickStore(retailer) {
+      // Replacing the focused button moves focus back to the page in Chromium.
+      document.body.focus();
+      openPicker({ retailer, stores: [{ id: '1', name: 'Tawa' }] });
+      return true;
+    },
+  });
+  const shop = '#welcome [data-retailer="newworld"] .pick';
+  const original = page.find(shop);
+  await original.click();
+  assert.equal(document.activeElement, page.find('#picker input'));
+  page.find('#picker').close();
+  assert.notEqual(page.find(shop), original);
+  assert.equal(document.activeElement, page.find(shop));
+});

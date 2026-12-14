@@ -347,6 +347,15 @@ export function showWelcome({ storeName, pickStore, start }) {
     if (loaded) failed.delete(retailer);
     else failed.add(retailer);
     if (!box.hidden) draw(!loaded && current());
+    // Loading replaces the original button, so a cancelled picker has no
+    // connected opener. A completed choice may already have moved focus on.
+    const picker = $('#picker');
+    if (!loaded || !current() || !picker.open) return;
+    picker.addEventListener('close', () => {
+      if (current() && !box.inert && !box.contains(document.activeElement)) {
+        box.querySelector(`[data-retailer="${retailer}"] button`)?.focus();
+      }
+    }, { once: true });
   }
 
   /** `moveOn` puts the keyboard on what there is to do next. */

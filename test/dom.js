@@ -134,13 +134,16 @@ class Node {
   all() {
     return this.children.flatMap((child) => [child, ...child.all()]);
   }
-  /** Compound selectors (tag, #id, .class), separated by spaces for descendants. */
+  /** Tags, #ids, .classes and data attributes, separated by spaces for descendants. */
   matches(selector) {
     const parts = selector.trim().split(/\s+/);
-    const one = (node, part) =>
-      [...part.matchAll(/([#.]?)([\w-]+)/g)].every(([, kind, name]) =>
+    const one = (node, part) => {
+      const data = part.match(/^\[data-([\w-]+)="([^"]*)"\]$/);
+      if (data) return node.dataset[data[1]] === data[2];
+      return [...part.matchAll(/([#.]?)([\w-]+)/g)].every(([, kind, name]) =>
         kind === '#' ? node.id === name : kind === '.' ? node.classList.contains(name) : node.tagName === name.toUpperCase(),
       );
+    };
     if (!one(this, parts.pop())) return false;
     let node = this.parentNode;
     while (parts.length && node) {
