@@ -246,8 +246,13 @@ test('distant Home rows retain the measured height, photo button and position wh
   rows.observe(strip, true);
   const photo = card.querySelector('.peek');
   assert.equal(card.querySelector('.act').textContent, '1');
-  const size = { height: 416.25 };
-  update([{ target: strip, isIntersecting: false, boundingClientRect: size }]);
+  const initial = card.querySelector('.act');
+  const size = { height: 416.25, top: 1200 };
+  const below = { target: strip, isIntersecting: false, boundingClientRect: size, rootBounds: { bottom: 900 } };
+  update([below]);
+  update([{ target: strip, isIntersecting: true, boundingClientRect: size }]);
+  assert.equal(card.querySelector('.act'), initial, 'a new shelf below the window is only built once');
+  update([below]);
   assert.equal(strip.style.height, '416.25px');
   assert.equal(card.querySelector('.act'), null);
   assert.equal(card.querySelector('.peek'), photo);

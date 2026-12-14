@@ -39,14 +39,17 @@ export function watchRows(container, { root, mount, unmount, prune, itemSelector
   // larger margin, content-visibility can park the old layout before removal.
   const observer = new IntersectionObserver((entries) => {
     let dropped = false;
-    for (const { target, isIntersecting, boundingClientRect } of entries) {
+    for (const { target, isIntersecting, boundingClientRect, rootBounds } of entries) {
       if (!tracked.has(target) || !container.contains(target)) continue;
       if (variableHeight) tracked.set(target, boundingClientRect?.height ?? 0);
       if (isIntersecting) {
         near.add(target);
         fill(target);
       } else {
-        near.delete(target);
+        const wasNear = near.delete(target);
+        // A new Home shelf is built once to measure its height. Keep that
+        // first set of controls on the way in, then release on either exit.
+        if (variableHeight && !wasNear && boundingClientRect?.top > rootBounds?.bottom) continue;
         if (release(target)) dropped = true;
       }
     }
