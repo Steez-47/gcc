@@ -41,7 +41,7 @@ export function watchRows(container, { root, mount, unmount, prune, itemSelector
     let dropped = false;
     for (const { target, isIntersecting, boundingClientRect, rootBounds } of entries) {
       if (!tracked.has(target) || !container.contains(target)) continue;
-      if (variableHeight) tracked.set(target, boundingClientRect?.height ?? 0);
+      tracked.set(target, boundingClientRect?.height ?? 0);
       if (isIntersecting) {
         near.add(target);
         fill(target);
@@ -67,7 +67,9 @@ export function watchRows(container, { root, mount, unmount, prune, itemSelector
   });
   container.addEventListener('focusout', (event) => {
     const chunk = event.target.closest(itemSelector)?.parentNode;
-    if (!tracked.has(chunk) || near.has(chunk)) return;
+    // Moving focus into a dialog can happen before the first observer
+    // delivery. An unmeasured row must keep the button that opened it.
+    if (tracked.get(chunk) == null || near.has(chunk)) return;
     queueMicrotask(() => {
       if (tracked.has(chunk) && !near.has(chunk) && release(chunk)) prune();
     });
@@ -78,7 +80,7 @@ export function watchRows(container, { root, mount, unmount, prune, itemSelector
       tracked = new WeakMap();
     },
     observe(chunk, first) {
-      tracked.set(chunk, 0);
+      tracked.set(chunk, null);
       // The first screen should never wait a frame for the observer.
       if (first) fill(chunk);
       observer.observe(chunk);

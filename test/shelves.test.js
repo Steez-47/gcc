@@ -173,6 +173,8 @@ test('a long list keeps its order and only retains nearby controls, plus keyboar
   const last = container.lastChild;
   assert.equal(observed.size, 4);
   assert.equal(active.size, 12, 'initial rows are ready synchronously');
+  await container.emit('focusout', { target: cards[0].firstChild });
+  assert.equal(active.size, 12, 'opening a dialog before the first measurement keeps its return target');
   report([{ target: last, isIntersecting: true }]);
   shelves.append(cards.slice(19));
   assert.equal(last.children.length, 6);
