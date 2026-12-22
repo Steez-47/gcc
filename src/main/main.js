@@ -1,11 +1,17 @@
-import { app, BrowserWindow, dialog, ipcMain, net, Notification, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, screen, shell } from 'electron';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { whatsNew } from '../core/changelog.js';
 import { bestRateCents } from '../core/pricing.js';
 import { createService, RETAILERS } from '../core/service.js';
 import { SHOP_NAMES } from '../core/shops.js';
+import { addContextMenu } from './context-menu.js';
+import { printPage, savePdf } from './paper.js';
 import { clearStoreSession, createAccounts, openStoreWindow, storeFetch } from './stores.js';
 import { applyAppTuning } from './tuning.js';
+import { placeWindow, readPlace, rememberPlace } from './window-state.js';
+import { isZoomIn } from './zoom.js';
 
 applyAppTuning(app);
 
@@ -16,6 +22,7 @@ const linuxIconSource = path.join(here, '../../assets/icon.png');
 const appIcon = process.platform === 'win32' && app.isPackaged ? undefined : linuxIconSource;
 const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz', 'www.crackerjack.co.nz', 'reducedtoclearonline.co.nz']);
 const USAGE_PAGE = 'https://chatgpt.com/settings/usage';
+const LINKS = { issues: 'https://github.com/Steez-47/gcc/issues', releases: 'https://github.com/Steez-47/gcc/releases' };
 const CALLS = [
   'getSettings',
   'homeSeen',
@@ -74,6 +81,11 @@ async function openShopPage(address) {
   const url = new URL(address);
   if (url.protocol !== 'https:' || !SHOP_HOSTS.has(url.host)) throw new Error('Only the shops’ own pages can be opened');
   await shell.openExternal(url.href);
+}
+
+async function openLink(name) {
+  if (!Object.hasOwn(LINKS, name)) throw new Error(`Unknown link: ${name}`);
+  await shell.openExternal(LINKS[name]);
 }
 
 async function exportCatalogue(service, format) {
@@ -225,7 +237,11 @@ function buildCalls(service, accounts, updater) {
       }
     },
     exportCatalogue: (format) => exportCatalogue(service, format),
+    whatsNew: async () => whatsNew(await readFile(path.join(here, '../../CHANGELOG.md'), 'utf8'), app.getVersion()),
+    printPage: () => printPage(window),
+    savePdf: (title) => savePdf(window, title),
     openShopPage,
+    openLink,
   };
   return handlers;
 }
@@ -259,17 +275,15 @@ function registerCalls(ready) {
 }
 
 function createWindow() {
-  // A scaled laptop screen can be shorter than the window we would like, and
-  // Windows then leaves its bottom edge, with the chat box, behind the taskbar.
-  const area = screen.getPrimaryDisplay().workAreaSize;
-  const width = Math.min(1320, area.width);
-  const height = Math.min(860, area.height);
+  const placeFile = path.join(app.getPath('userData'), 'window.json');
+  const primary = screen.getPrimaryDisplay();
+  const others = screen.getAllDisplays().filter((display) => display.id !== primary.id);
+  const { maximized, ...bounds } = placeWindow(readPlace(placeFile), [primary, ...others].map((display) => display.workArea));
   window = new BrowserWindow({
-    width,
-    height,
+    ...bounds,
     minWidth: 880,
-    minHeight: Math.min(560, height),
-    center: true,
+    minHeight: Math.min(560, bounds.height),
+    center: bounds.x === undefined,
     title: 'GCC',
     // No system title bar on any platform: the header is the title bar.
     frame: false,
@@ -286,7 +300,15 @@ function createWindow() {
       enableWebSQL: false,
     },
   });
+  if (maximized) window.maximize();
+  rememberPlace(window, placeFile);
+  addContextMenu(window, Menu);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('before-input-event', (event, input) => {
+    if (!isZoomIn(input)) return;
+    event.preventDefault();
+    window.webContents.zoomLevel += 0.5;
+  });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   for (const change of ['maximize', 'unmaximize']) window.on(change, () => window.webContents.send('gcc:window', windowState()));
   window.on('closed', () => {

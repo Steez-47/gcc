@@ -3,10 +3,11 @@
 // trolley through the same session. Passwords never pass through app code. The
 // two clearance shops get the same, for their carts.
 
-import { BrowserWindow, session } from 'electron';
+import { BrowserWindow, Menu, session } from 'electron';
 import { createNewWorldAccount, createWoolworthsAccount, PAGES } from '../core/accounts.js';
 import { createClient } from '../core/http.js';
 import { createNewWorldSignIn, keepSessionCookies } from '../core/session.js';
+import { addContextMenu } from './context-menu.js';
 import { watchSignIn } from './signin.js';
 
 const RENEW_TIMEOUT_MS = 20000;
@@ -85,6 +86,7 @@ const isWeb = (address) => /^(https:|about:blank)/.test(address);
 /** Keeps a store window on secure pages and always shows whose page it is. */
 function guard(window, retailer) {
   const contents = window.webContents;
+  addContextMenu(window, Menu, { isPage: true });
   window.on('page-title-updated', (event, title) => {
     event.preventDefault();
     const host = URL.canParse(contents.getURL()) ? new URL(contents.getURL()).host : '';
