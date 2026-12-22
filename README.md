@@ -7,7 +7,9 @@ for Linux and Windows. Pick a store, fill your trolley, sign in to your own
 account and check out on the store's own page.
 
 If one supermarket is offline during setup, choose the other one to start.
-You can set the missing location later under **Settings → Shopping**.
+You can set the missing location later under **Settings → Shopping**. Setup also
+asks whether you have a Clubcard or an Everyday Rewards card, since that decides
+which prices you would pay.
 
 > **Unofficial.** GCC is not affiliated with, endorsed by or supported by
 > Woolworths, New World, Foodstuffs, CrackerJack or Reduced to Clear. Their names
@@ -42,6 +44,9 @@ hours. **Settings → Data & updates → Check for updates** looks straight away
   with a version in its file name is replaced by one named for the new version.
 - **Portable exe and tar.gz:** **Get the update** opens the download page.
 
+After an update GCC offers to show what changed. **Settings → Help → What’s new** has
+it at any time.
+
 Version 1.0.0 has no updater, so move from it to a later version by hand.
 
 ### Nightly builds
@@ -58,14 +63,16 @@ Turning it off again keeps the build you have until a newer release is out.
 - **Browse** the store the way you would walk it. A department opens as its aisles and an aisle as its shelves, each one a labelled row of like products with the size and price per kg or litre, so *Dried Pasta* is all pasta. A sign at the top lists what is down the aisle. Sorting applies within each shelf, not across the whole department. At New World, Specials are grouped by department too.
 - **Bought, or only added:** your usual shop, your usuals, running low and buy again come only from your store account's order history, so they stay empty until you are signed in and have bought something. Putting something in the trolley only brings it up as a suggestion, with far less weight. The bin on an item in **Your usuals** takes it off, there and wherever else GCC calls it yours, and you can put it back from the bottom of that page. Your store's order history is not changed.
 - **Lists:** a single shelf, search results and your usuals are lists, sorted by price, price per kg or litre, or protein per dollar.
-- **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley. If the store accepts only part of a quantity at sign-in, GCC keeps the original request on this computer and retries it on refresh. The bin on a line removes it, and **Clear trolley** empties the lot, both with Undo. Use the bookmark beside a line to **Save for later**. Restore checks availability and brings the quantity back up to the saved amount. Saved items are kept on this computer for each retailer.
+- **Trolley:** saved on your computer while signed out. Signed in, it is your real account trolley. If the store accepts only part of a quantity at sign-in, GCC keeps the original request on this computer and retries it on refresh. To set an amount, use **−** and **+**, hold one to keep going, or select the number and type it (`750g` and `1.5` both work for loose food). The bin on a line removes it, and **Clear trolley** empties the lot. Each has its own Undo for a short while, and **Ctrl+Z** presses the latest. Use the bookmark beside a line to **Save for later**. Restore checks availability and brings the quantity back up to the saved amount. Saved items are kept on this computer for each retailer.
 - **Price changes** appears in the trolley when comparable lines cost more or less than last session. Expand it to see the old and new totals. Only unchanged quantities and units at the same location, card setting and sign-in state count.
+- **Print** in the trolley makes a list to take to the shop, grouped by the store's departments. Print it, copy it as text for your phone, or save it as a PDF, with or without prices. Neither store says which numbered aisle anything is in, so the list does not either.
 - **Check out** on the store's own page. GCC never places an order itself.
 - **Product pages** show photos, ingredients, allergens, nutrition and prices at the other enabled stores. Open a match to check the label or add it to that store’s trolley.
 - **Compare** in the trolley checks up to 60 lines against each other enabled store. Select a store to see both totals for the items it could supply, including multibuys. Check the matched count before comparing totals, as each store may carry a different set of items. If one store is down, the others still work and you can retry that store separately. **Review copy** lets you choose matching items to copy before switching stores. The preview uses the destination trolley known to GCC. After confirmation GCC checks the supermarket account, keeps higher quantities and leaves the original trolley intact. Different pack sizes and unmatched items stay out of the copy.
 - **Everyday Rewards** (Woolworths): balance, Boosts, and using Rewards on an order.
 - **Membership cards:** some prices only apply with Clubcard (New World) or an Everyday Rewards card (Woolworths). If you have no card, switch it off in **Settings → Shopping → Membership cards** and GCC shows only the prices anyone pays, everywhere: shelves, specials, the trolley estimate and price history. Rewards are hidden too.
-- **Settings** (bottom left): store locations, membership cards, layout (including the **Classic** or **Glass** look), data export and updates, with Ask GCC on its own tab.
+- **Settings** (bottom left): store locations, membership cards, layout, data export and updates, with Ask GCC and Help on their own tabs. **Layout** has the **Classic** or **Glass** look and the size of products: **Compact** fits about twice as many on a laptop screen. The grid button beside the sort buttons switches it too.
+- **The window** opens where you left it, at the size you left it. On Wayland the desktop chooses the place.
 - **Data & export** (in Settings): download a store's product list as CSV or JSON.
 
 ### Clearance tab (experimental)
@@ -117,7 +124,8 @@ It uses OpenAI's [ChatGPT plan usage for open-source apps](https://developers.op
 
 ### Saving time
 
-- **Shopping list** accepts one item per line or a link to a recipe. You can include quantities and weights such as `2 x milk 2L`, `1/2 kg mince` or `1½ kg potatoes`. GCC searches up to 40 items at a time and keeps the rest for your next search. Check the matches and estimated extra cost before adding. GCC combines duplicate requests and only tops up what you need. Unmatched items and failed additions stay on the list on this computer until you edit it or try again.
+- **Shopping list** accepts one item per line or a link to a recipe. You can include quantities and weights such as `2 x milk 2L`, `1/2 kg mince` or `1½ kg potatoes`. GCC searches up to 40 items at a time and keeps the rest for your next search. Check the matches and estimated extra cost before adding. GCC combines duplicate requests and only tops up what you need. Unmatched items, failed additions and anything you leave unticked stay on the list.
+- **One list for every store:** the list is kept on this computer until you add it or clear it, whichever store you are at. **Price at every store** looks it up at each one you use and shows the totals side by side. Only what every supermarket has is compared, so check how many items that is, and look through the matches: it points out pairs that come in different amounts. **Shop at** carries your choices on to that store to check and add. The Clearance tab's shops stock too little to be ranked against two supermarkets, so there they are only totalled.
 - **Bundles:** save a trolley under a name and add it again in one click. Expand the bundle in your trolley to see or edit its products. The bin beside the bundle name removes all its current products, including their full quantities, with one **Undo**. The saved bundle stays available. Shared products appear once, under the most recently added bundle. GCC tells you which items were unavailable or short.
 - **Dietary needs** (New World): only show products tagged gluten free, vegan and so on.
 
@@ -129,8 +137,11 @@ It uses OpenAI's [ChatGPT plan usage for open-source apps](https://developers.op
 | Choose a recent search | **↑** or **↓**, then **Enter** to search or **Delete** to remove it |
 | Find an item in the trolley | **Ctrl+F**, then **Enter** for the next match or **Shift+Enter** for the previous one |
 | Go to the matching trolley item | **Escape** while finding |
+| Undo what was just removed | **Ctrl+Z** |
 | Go back or forward | **Alt+←** or **Alt+→**, or the side buttons on your mouse |
 | Fold or unfold the aisles or trolley | `[` or `]` |
+| Make everything bigger or smaller, or go back | **Ctrl+=**, **Ctrl+−** or **Ctrl+0** |
+| See these in GCC | **F1** or **?** |
 
 GCC stores up to six recent searches on this computer and filters them as you type.
 Finding a trolley item opens its bundle if needed and leaves the total unchanged.
@@ -139,7 +150,7 @@ The trolley also shows a search button once it has six different items.
 ## Your account and data
 
 - You type your password into the store's own sign-in page, in a separate window that GCC's interface cannot reach into.
-- Each store's sign-in session, your trolley, settings, bundles, watched prices and price history are kept only on your computer (`~/.config/GCC` on Linux, `%APPDATA%\GCC` on Windows). **Sign out** erases that store's session.
+- Each store's sign-in session, your trolley, shopping list, settings, bundles, watched prices and price history are kept only on your computer (`~/.config/GCC` on Linux, `%APPDATA%\GCC` on Windows). **Sign out** erases that store's session.
 - To open quickly, GCC also keeps the stores' lists of locations and aisles, and the specials and best sellers it last read, in the `last-seen` folder there. Nothing in it comes from your account, and you can delete it at any time.
 - You stay signed in after closing GCC, until the store ends the session. A New World sign-in lasts half an hour at a time, so GCC renews it by loading New World's site out of sight.
 - The New World location you pick is kept, and your account trolley is moved to it. A change made on New World's own checkout page is followed.

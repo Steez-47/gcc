@@ -8,11 +8,35 @@ follow [Semantic Versioning](https://semver.org/). Nightly builds are not listed
 
 In Nightly builds, not yet in a release.
 
+### Added
+
+- **Price at every store:** see what your shopping list costs at each store side by side, change any match, then carry on at the store you choose.
+- Type an amount: select the number between **−** and **+**, in the trolley, on a shelf or in a list. For loose food, **750g** and **1.5** both work. Hold either button to keep going.
+- **Print** in the trolley turns it into a list to take shopping, grouped by department. Print it, copy it as text or save it as a PDF.
+- **Compact** shows about twice as many products on a laptop screen. Use the grid button beside the sort buttons, or **Settings → Layout → Product size**.
+- Removing several things one after another leaves an **Undo** for each. **Ctrl+Z** undoes the latest.
+- Setting up GCC asks whether you have a Clubcard and an Everyday Rewards card, so it shows the prices you would pay from the start.
+- A **Help** tab in Settings (**F1** or **?**) lists the keyboard shortcuts, says what is new and links to where to report a problem. After an update, GCC offers to show what changed.
+- Right-click text for cut, copy and paste, in the stores' own windows too.
+
 ### Changed
 
 - GCC opens onto today's specials straight away when you have already had it open that day, then updates them if they are more than 15 minutes old. Yesterday's prices are never shown.
 - The Linux AppImage opens its window sooner, including after **Restart to update**.
 - The first launch shows products sooner too. GCC asks for them while its window is still opening.
+- One shopping list for every store. It stays until you add the items or clear it, even after closing GCC, and what you leave unticked stays on it.
+- The trolley shows each item's pack size, and the shopping list's choices show sizes and prices, so two milks with the same name can be told apart.
+- The bin and **Save for later** on a trolley line are always in sight, not only under the pointer.
+- The window opens where you left it, at the size you left it.
+- A new search starts in the store's own order instead of the order picked for the last one.
+- When a store is down, its page says what is still safe on your computer, and the shopping list offers to look at the other store.
+- **Ctrl+=** makes everything bigger without Shift, and so does **+** on the number pad with **Ctrl**.
+- Messages wait while the pointer is on them.
+
+### Fixed
+
+- "Toilet paper" on a shopping list finds toilet tissue, not paper towels.
+- Comparing with a store that is down no longer says which area its prices are for.
 
 ## [3.1.0] - 2026-12-14
 
