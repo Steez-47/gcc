@@ -2,6 +2,7 @@
 // accepted by the Foodstuffs product API. Undocumented; can change any time.
 
 import { createClient, HttpError } from './http.js';
+import { NOTHING_SEEN } from './lastseen.js';
 import { createMemo } from './memo.js';
 import { dealText } from './pricing.js';
 import { DEFAULT_STORE } from './storechoice.js';
@@ -176,25 +177,30 @@ export function createNewWorldApi(client, { signIn } = {}) {
 
 // New World answers a handful of requests at once without complaint (its own site sends
 // several for one page), so a short burst is allowed; the longer-run pace is unchanged.
-export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
+export function createNewWorld({ client = createClient({ burst: 4 }), lastSeen = NOTHING_SEEN } = {}) {
   const { call } = createNewWorldApi(client);
   let storeId = DEFAULT_STORE;
   let card = true; // whether the shopper has a Clubcard
   const normalize = (item) => normalizeProduct(item, { card });
 
   // Several things ask for the stores at once when the app opens; they share one answer.
-  const storeList = createMemo(async () => {
+  const readStores = async () => {
     const data = await call('/store');
-    return (data.stores ?? data).filter((store) => store.banner === 'MNW');
-  }, { ttlMs: Infinity });
+    return (data.stores ?? data)
+      .filter((store) => store.banner === 'MNW')
+      .map(({ id, name, address, region }) => ({ id, name, address, region }));
+  };
+  const has = (stores, id) => stores.some((store) => store.id === id);
+  const storeList = createMemo(() => lastSeen.lasting('newworld-stores', '', readStores, { usable: (stores) => has(stores, storeId) }), { ttlMs: Infinity });
   const allStores = () => storeList.get();
   const sortedStores = createMemo(async () =>
     (await allStores())
-      .map((store) => ({ id: store.id, name: store.name, address: store.address }))
+      .map(({ id, name, address }) => ({ id, name, address }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   { ttlMs: Infinity });
   // The aisles of one store, which the window and the home feed both want on opening.
-  const aisles = createMemo(async (id) => {
+  const aisles = createMemo((id) => lastSeen.lasting('newworld-aisles', id, () => readAisles(id)));
+  async function readAisles(id) {
     const tree = await call(`/store/${id}/categories`);
     return tree.map((department) => ({
       name: department.name,
@@ -205,7 +211,7 @@ export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
         shelves: (aisle.children ?? []).map((shelf) => shelf.name),
       })),
     }));
-  });
+  }
 
   // The cheapest per unit on a shelf. Trolley items often share a shelf, and it
   // is asked about again each time swaps are opened. Only the first page is read:
@@ -216,12 +222,19 @@ export function createNewWorld({ client = createClient({ burst: 4 }) } = {}) {
     return (data.products ?? []).map((item) => normalizeProduct(item, { card: cardHeld }));
   }, { max: 80 });
 
-  async function currentStore() {
-    const stores = await allStores();
-    const store = stores.find((entry) => entry.id === storeId) ?? stores.find((entry) => entry.id === DEFAULT_STORE);
+  const selected = createMemo(async (id) => {
+    let stores = await allStores();
+    // One that opened since the list was last read must not be taken for the default.
+    if (!has(stores, id)) {
+      storeList.forget();
+      sortedStores.forget();
+      stores = await allStores();
+    }
+    const store = stores.find((entry) => entry.id === id) ?? stores.find((entry) => entry.id === DEFAULT_STORE);
     if (!store) throw new Error('The selected New World store no longer exists. Pick another one.');
     return store;
-  }
+  }, { ttlMs: Infinity, max: 8 });
+  const currentStore = () => selected.get(storeId);
 
   /** One raw search request. page is 0-based. */
   async function search({ query = '', filters = [], page = 0, sort, facets = [], store }) {

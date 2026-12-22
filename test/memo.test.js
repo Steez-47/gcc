@@ -41,6 +41,21 @@ test('an answer is only kept for so long', async () => {
   assert.equal(await memo.get(), 3);
 });
 
+test('an answer from earlier lasts only as long as if it had been asked for then', async () => {
+  let clock = 5000;
+  let runs = 0;
+  const memo = createMemo(async () => ++runs, { ttlMs: 1000, now: () => clock });
+  memo.put('a', 'earlier', 4500);
+  assert.equal(await memo.get('a'), 'earlier');
+  clock = 5500;
+  assert.equal(await memo.get('a'), 1);
+  memo.put('a', 'earlier', 5400);
+  assert.equal(await memo.get('a'), 1, 'and never replaces a newer one');
+  memo.put('b', 'too old', 4500);
+  assert.equal(await memo.get('b'), 2);
+  memo.forget();
+});
+
 /** A New World that counts what it is asked. */
 function fakeNewWorld() {
   const asked = [];

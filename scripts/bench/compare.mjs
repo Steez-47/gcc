@@ -56,6 +56,8 @@ const ROWS = [
 
 const fmt = (value) => (value === undefined || value === null ? '–' : Number.isInteger(value) ? String(value) : value.toFixed(Math.abs(value) < 1 ? 2 : 1));
 const lines = [`Median of ${before.runs} runs before and ${after.runs} after. Renderer slowdown ${before.throttle}× before and ${after.throttle}× after.`, ''];
+if (before.restart !== after.restart) lines.push('⚠️ One of these measured opening GCC again and the other opening it for the first time.', '');
+else if (after.restart) lines.push('GCC had been opened before in each run.', '');
 for (const [label, route, unit, lowerIsBetter = true] of ROWS) {
   if (!route) {
     lines.push('', label, '', '| | before | after | change |', '|---|---:|---:|---:|');

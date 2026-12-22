@@ -8,6 +8,12 @@ follow [Semantic Versioning](https://semver.org/). Nightly builds are not listed
 
 In Nightly builds, not yet in a release.
 
+### Changed
+
+- GCC opens onto today's specials straight away when you have already had it open that day, then updates them if they are more than 15 minutes old. Yesterday's prices are never shown.
+- The Linux AppImage opens its window sooner, including after **Restart to update**.
+- The first launch shows products sooner too. GCC asks for them while its window is still opening.
+
 ## [3.1.0] - 2026-12-14
 
 ### Added

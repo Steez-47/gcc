@@ -146,6 +146,59 @@ test('an incomplete bay stops fetching and keeps See all available', async () =>
   assert.deepEqual(opened, ['dairy']);
 });
 
+test('Home shows what was there earlier today until the store answers, and nothing older over newer', async (t) => {
+  const { createHome } = await import('../src/renderer/home.js');
+  const root = document.createElement('div');
+  root.id = 'home';
+  page.body.append(root);
+  t.after(() => root.remove());
+  const trolley = createTrolleyPanel({ state });
+  trolley.show(view(0));
+  const offer = (name) => ({ total: 1, capped: false, top: [{ ...cheese, id: name, name, wasCents: 1600, special: true }], aisles: [] });
+  Object.assign(calls, {
+    homePersonal: () => ({ session: undefined, usualShop: [], buyAgain: [], runningLow: [], onSpecial: [], picks: [], errors: [] }),
+    homeEssentials: () => [], homePairs: () => [], watches: () => ({ watches: [] }), homeFeed: () => ({ groups: [], next: null }),
+  });
+  const open = () => createHome({ state: { ...state, categories: {} }, trolley, rewards: { summary: () => null } });
+  const shows = (name) => root.textContent.includes(name);
+
+  let answer = Promise.withResolvers();
+  calls.homeDeals = () => answer.promise;
+  calls.homeSeen = () => ({ deals: offer('Earlier cheese'), essentials: null, fresh: null });
+  let home = open();
+  home.show();
+  await settle();
+  assert.ok(shows('Earlier cheese'));
+  answer.resolve(offer('Fresh cheese'));
+  await settle();
+  assert.ok(shows('Fresh cheese') && !shows('Earlier cheese'));
+  home.hide();
+
+  const slow = Promise.withResolvers();
+  calls.homeSeen = () => slow.promise;
+  home = open();
+  home.show();
+  await settle();
+  assert.ok(shows('Fresh cheese'));
+  slow.resolve({ deals: offer('Earlier cheese'), essentials: null, fresh: null });
+  await settle();
+  assert.ok(shows('Fresh cheese') && !shows('Earlier cheese'));
+  home.hide();
+
+  // A store that is down says so. Earlier prices would look as if they could be bought.
+  const late = Promise.withResolvers();
+  calls.homeSeen = () => late.promise;
+  calls.homeDeals = async () => { throw new Error('New World answered HTTP 503'); };
+  home = open();
+  home.show();
+  await settle();
+  late.resolve({ deals: offer('Earlier cheese'), essentials: null, fresh: null });
+  await settle();
+  assert.ok(!shows('Earlier cheese'));
+  home.hide();
+  calls.homeSeen = () => ({ deals: null, essentials: null, fresh: null });
+});
+
 test('Home clears purchase cards between sessions and ignores replies for a different session', async (t) => {
   const { createHome } = await import('../src/renderer/home.js');
   const root = document.createElement('div');

@@ -3,7 +3,7 @@
 //
 // `burst` lets that many requests go out together after a quiet spell, so a page
 // that needs a handful of answers does not wait for them one at a time. The pace
-// over a longer time is still one request every `minIntervalMs`.
+// over a longer time is still one request every `minIntervalMs`, to each host.
 
 export class HttpError extends Error {
   constructor(message, status, body) {
@@ -30,14 +30,14 @@ export function createClient({
 } = {}) {
   const jar = new Map();
   const hostHealth = new Map(); // host -> { failures, degradedUntil }
-  let nextSlot = 0;
+  const nextSlot = new Map(); // host -> when it may next be asked
 
-  async function waitForSlot() {
+  async function waitForSlot(host) {
     if (minIntervalMs <= 0) return;
     const now = Date.now();
     // The schedule may run up to `burst - 1` intervals behind the clock; that slack is the burst.
-    const slot = Math.max(now - (burst - 1) * minIntervalMs, nextSlot);
-    nextSlot = slot + minIntervalMs;
+    const slot = Math.max(now - (burst - 1) * minIntervalMs, nextSlot.get(host) ?? 0);
+    nextSlot.set(host, slot + minIntervalMs);
     if (slot > now) await sleep(slot - now);
   }
 
@@ -69,7 +69,7 @@ export function createClient({
     let lastError;
     const attempts = idempotent && !degraded ? retries : 0;
     for (let attempt = 0; attempt <= attempts; attempt++) {
-      await waitForSlot();
+      await waitForSlot(host);
       try {
         const allHeaders = { ...(userAgent && { 'user-agent': userAgent }), accept: 'application/json', ...headers };
         if (cookies && jar.size) allHeaders.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');

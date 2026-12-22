@@ -25,6 +25,15 @@ test('a burst goes out together, then the pace goes back to one at a time', asyn
   assert.ok(times[4] - times[3] >= 60, `then one at a time: ${times}`);
 });
 
+test('each host is paced by itself', async () => {
+  const started = Date.now();
+  const times = {};
+  const client = createClient({ minIntervalMs: 80, fetchImpl: async (url, ...rest) => (times[url] = Date.now() - started, ok(url, ...rest)) });
+  await Promise.all(['https://one.example/a', 'https://one.example/b', 'https://two.example/a'].map((url) => client.request(url)));
+  assert.ok(times['https://two.example/a'] < 40, `a second shop does not wait for the first: ${JSON.stringify(times)}`);
+  assert.ok(times['https://one.example/b'] >= 60, `the same shop does: ${JSON.stringify(times)}`);
+});
+
 test('after a quiet spell the burst is there again', async () => {
   const times = [];
   const client = createClient({ minIntervalMs: 40, burst: 2, fetchImpl: async (...args) => (times.push(Date.now()), ok(...args)) });

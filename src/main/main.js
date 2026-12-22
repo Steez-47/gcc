@@ -18,6 +18,7 @@ const SHOP_HOSTS = new Set(['www.woolworths.co.nz', 'www.newworld.co.nz', 'www.c
 const USAGE_PAGE = 'https://chatgpt.com/settings/usage';
 const CALLS = [
   'getSettings',
+  'homeSeen',
   'homeDeals',
   'homeEssentials',
   'homePersonal',
@@ -357,6 +358,8 @@ if (process.env.APPIMAGE_EXIT_AFTER_INSTALL === 'true') {
       const servicing = createService(app.getPath('userData'), { accounts, clearanceFetch: (url, options) => net.fetch(url, options) });
       let updating;
       const ready = servicing.then((service) => {
+        // The window is still starting. The answers can be on their way by the time it asks.
+        service.warmUp();
         // Only once the window has shown its first page is the update library read in.
         updating = loaded.then(async () => {
           const { createUpdater } = await import('./updater.js');

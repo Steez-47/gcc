@@ -2,6 +2,7 @@
 // undocumented and can change without notice.
 
 import { createClient, HttpError } from './http.js';
+import { NOTHING_SEEN } from './lastseen.js';
 import { createMemo } from './memo.js';
 import { dealText } from './pricing.js';
 import { woolworthsProtein } from './protein.js';
@@ -150,7 +151,7 @@ export function normalizeDetail(data) {
   };
 }
 
-export function createWoolworths({ client = createClient({ cookies: true }) } = {}) {
+export function createWoolworths({ client = createClient({ cookies: true }), lastSeen = NOTHING_SEEN } = {}) {
   let wantedStore = null;
   let applying = null;
   let card = true; // whether the shopper has an Everyday Rewards card
@@ -180,7 +181,8 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
     throw error;
   }));
 
-  const storeList = createMemo(async () => {
+  const storeList = createMemo(() => lastSeen.lasting('woolworths-stores', '', readStores), { ttlMs: Infinity });
+  async function readStores() {
     const data = await call('/addresses/pickup-addresses');
     const byId = new Map();
     for (const area of data.storeAreas ?? []) {
@@ -194,10 +196,11 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
       }
     }
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, { ttlMs: Infinity });
+  }
 
   // Each store has its own aisles, so the store is part of the key.
-  const aisles = createMemo(async () => {
+  const aisles = createMemo((id) => lastSeen.lasting('woolworths-aisles', id, readAisles, { still: () => id === (wantedStore ?? '') }));
+  async function readAisles() {
     await ensureStore();
     const shell = shellCache ?? (await call('/shell'));
     shellCache = null;
@@ -208,7 +211,7 @@ export function createWoolworths({ client = createClient({ cookies: true }) } = 
       value: department.url.split('/').pop(),
       children: (department.dasFacets ?? []).map((aisle) => ({ name: aisle.name, value: slugify(aisle.name) })),
     }));
-  });
+  }
 
   async function products(params) {
     await ensureStore();

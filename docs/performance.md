@@ -3,6 +3,72 @@
 GCC is meant to run well on an old laptop with 8 GB of memory. This page says what
 was measured, what changed and how to measure it again.
 
+## Opening GCC again (unreleased, after 3.1.0)
+
+Compared with 3.1.0, old and new taking turns, medians of five runs for
+reopening, three for a first launch and nine for the AppImage. The store is the
+stand-in, answering in 35 ms. A real one takes longer, which widens the gap.
+
+| From launching the program | 3.1.0 | After | |
+| --- | ---: | ---: | ---: |
+| **Reopened: first products** | 717 ms | 180 ms | −75% |
+| **Reopened: home page and its first four shelves** | 2,226 ms | 377 ms | −83% |
+| First launch ever: first products | 710 ms | 470 ms | −34% |
+| First launch ever: home page and its first four shelves | 2,215 ms | 1,965 ms | −11% |
+| **AppImage: window open** | 525 ms | 375 ms | −29% |
+| AppImage: first paint | 761 ms | 617 ms | −19% |
+
+GCC's own code was already only about 12 ms of a launch. The rest was waiting: for
+the store, for the polite gap between requests, and for the AppImage to unpack.
+
+**What the shops last said is kept on disk** (`src/core/lastseen.js`). That is
+their locations, aisles, specials, best sellers and latest arrivals, about 180 KB
+for New World and nothing from an account.
+
+- Specials read in the last 15 minutes are used as they are, the same as if GCC
+  had stayed open. Older ones from the same day are shown while today's are asked
+  for. Yesterday's are never shown, because prices change overnight.
+- They belong to one store, card and set of filters. Change any of those and they
+  are ignored.
+- Locations and aisles are used for up to a week, and read again in the
+  background once they are a day old.
+- `SHAPE` in that file has to go up when a product gains or loses a field.
+  `test/lastseen.test.js` fails until it does.
+
+**The main process asks for the home page while the window is still starting**,
+and the pace between requests is now kept for each host by itself. New World's
+sign-on and product services no longer wait for each other.
+
+**The AppImage reads its program ahead** (`scripts/AppRun`, in place of
+electron-builder's script). An AppImage is unpacked as it is read, on every
+launch, and Electron wants 92% of its 235 MB program in small pieces. One reader
+going straight through stays ahead of it. Several readers at once, other block
+sizes and reading more files made no difference. An uncompressed AppImage would
+be a 278 MB download instead of 119 MB.
+
+### Memory
+
+Memory did not go down. Nearly all of it is Electron itself.
+
+| All processes, PSS | 3.1.0 | After |
+| --- | ---: | ---: |
+| Reopened, home page loaded | 343 MiB | 340 MiB |
+| After scrolling the home feed | 366 MiB | 368 MiB |
+| End of the full session | 339 MiB | 337 MiB |
+| AppImage on the welcome screen | 245 MiB | 253 MiB |
+| – of that, private to GCC | 103 MiB | 101 MiB |
+
+- The AppImage's extra 8 MiB is more of the program file being mapped, which the
+  system can take back whenever it is short.
+- In 3 of 45 launches the graphics process held 20–50 MiB more than usual. 3.1.0
+  did not do that in 45, though an earlier build once did. The cause was not found.
+- Moving the network service into the main process saved 14 MB. It is not
+  supported on desktop and it carries the store sign-ins, so it is not used.
+- The page's drawing layers come to 12–16 MB, with nothing to trim.
+
+Scrolling, trolley edits, sorting and photo downloads were within the spread of
+the runs.
+
 ## GCC 3.1.0
 
 The comparison starts at `15c15bb`, the last commit on main before this work.
@@ -243,6 +309,7 @@ Linux process statistics from `/proc` and needs Node 22 or newer and
 `openssl`. The harness starts the real app in headless Electron with
 `NODE_OPTIONS=--import` pointing at the stand-in New World, serves the product
 photos from a local server, and drives the window over the DevTools protocol.
-`--runs 3` is the default; `--quick yes` stops after the home page (about 25
+`--runs 3` is the default; `--restart yes` measures opening GCC for the second
+time instead of the first; `--quick yes` stops after the home page (about 25
 seconds a run, enough for start-up and memory); `--flags "--some-switch"` tries a
 Chromium switch without editing the app.

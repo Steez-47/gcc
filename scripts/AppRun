@@ -1,0 +1,24 @@
+#!/bin/sh
+# Starts GCC from inside its AppImage. It takes the place of electron-builder's
+# own script, setting up the same surroundings, and reads the program ahead.
+#
+# An AppImage is unpacked as it is read, on every launch. Left to itself Electron
+# asks for its 235 MB program a small piece at a time, waiting on each one, and
+# ends up wanting nearly all of it. One reader going straight through stays ahead.
+set -e
+
+[ -n "$APPDIR" ] || APPDIR=$(dirname "$(readlink -f "$0")")
+bin="$APPDIR/gcc-desktop"
+
+# In a shell of its own, so that GCC is not left with a finished child to clear up.
+(cat "$bin" >/dev/null 2>&1 &)
+
+export PATH="$APPDIR:$APPDIR/usr/sbin${PATH:+:$PATH}"
+export XDG_DATA_DIRS="$APPDIR/usr/share/${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}:/usr/share/gnome:/usr/local/share/:/usr/share/"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export GSETTINGS_SCHEMA_DIR="$APPDIR/usr/share/glib-2.0/schemas${GSETTINGS_SCHEMA_DIR:+:$GSETTINGS_SCHEMA_DIR}"
+
+# Chromium's sandbox needs user namespaces. Where they are turned off, or cannot be
+# checked for, starting without the sandbox beats not starting.
+unshare -Ur true 2>/dev/null || set -- --no-sandbox "$@"
+exec "$bin" "$@"

@@ -617,6 +617,18 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     }
   }
 
+  /** The top of the page as it was earlier today, until the store has answered. */
+  async function showEarlier() {
+    const mine = ticket;
+    const { parts } = memo();
+    const { deals, essentials, fresh } = await call('homeSeen', state.retailer);
+    if (mine !== ticket || page.down) return;
+    // Whatever has already arrived is newer.
+    if (deals && !parts.deals) showDeals((parts.deals = deals));
+    if (fresh && !parts.fresh) showFresh((parts.fresh = fresh));
+    if (essentials && !parts.essentials) showEssentials((parts.essentials = essentials));
+  }
+
   let shownSession;
   let basket = '';
 
@@ -643,6 +655,7 @@ export function createHome({ state, trolley, rewards, openDetail, go, openList, 
     if (seen.personal) showPersonal(seen.personal);
     if (seen.pairs) showPairs(seen.pairs);
     trolley.prune?.();
+    if (!seen.deals || !seen.essentials) showEarlier().catch((error) => console.warn(error.message));
     fetchPart('homeDeals', showDeals, (error) => {
       // Clearance specials come from one of the two shops, so the rest carries on.
       if (isOutage(error.message) && !clearance()) {

@@ -140,6 +140,7 @@ The trolley also shows a search button once it has six different items.
 
 - You type your password into the store's own sign-in page, in a separate window that GCC's interface cannot reach into.
 - Each store's sign-in session, your trolley, settings, bundles, watched prices and price history are kept only on your computer (`~/.config/GCC` on Linux, `%APPDATA%\GCC` on Windows). **Sign out** erases that store's session.
+- To open quickly, GCC also keeps the stores' lists of locations and aisles, and the specials and best sellers it last read, in the `last-seen` folder there. Nothing in it comes from your account, and you can delete it at any time.
 - You stay signed in after closing GCC, until the store ends the session. A New World sign-in lasts half an hour at a time, so GCC renews it by loading New World's site out of sight.
 - The New World location you pick is kept, and your account trolley is moved to it. A change made on New World's own checkout page is followed.
 - GCC has no server of its own and sends no analytics. It talks to the two stores, their sign-in and image services, and GitHub to look for updates, and to CrackerJack and Reduced to Clear if you turn on the Clearance tab. If you paste a recipe link, it fetches that one page from that website.

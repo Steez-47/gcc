@@ -63,6 +63,13 @@ export function createMemo(work, { ttlMs = 10 * 60 * 1000, max = Infinity, now =
       value.catch(discard);
       return value;
     },
+    /** An answer given earlier, at `at`. It lasts only as long as if it had been asked for then. */
+    put(key, value, at) {
+      const left = at + ttlMs - now();
+      if (left <= 0 || held.has(key)) return;
+      held.set(key, { until: at + ttlMs, value: Promise.resolve(value) });
+      schedule(left);
+    },
     forget(matches) {
       if (!matches) held.clear();
       else for (const key of held.keys()) if (matches(key)) held.delete(key);

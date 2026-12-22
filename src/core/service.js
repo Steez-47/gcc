@@ -8,6 +8,7 @@ import { compareLine } from './compare.js';
 import { searchOtherStore } from './counterpart.js';
 import { createHomeData } from './home.js';
 import { jsonFile } from './jsonfile.js';
+import { createLastSeen } from './lastseen.js';
 import { createMemo } from './memo.js';
 import { multibuySpecials } from './multibuy.js';
 import { createNewWorld, DEFAULT_STORE, DIETS } from './newworld.js';
@@ -54,7 +55,8 @@ async function mapConcurrent(items, limit, fn) {
 export async function createService(
   dataDirectory,
   {
-    adapters: stores = { woolworths: createWoolworths(), newworld: createNewWorld() },
+    lastSeen = createLastSeen(path.join(dataDirectory, 'last-seen')),
+    adapters: stores = { woolworths: createWoolworths({ lastSeen }), newworld: createNewWorld({ lastSeen }) },
     accounts = { woolworths: signedOutAccount, newworld: signedOutAccount },
     readRecipe = fetchRecipe,
     clearanceFetch,
@@ -152,7 +154,7 @@ export async function createService(
   // Only New World tags its products well enough to filter on. The Clearance tab's
   // own filters travel the same way.
   const dietOf = (retailer) => (retailer === 'newworld' ? (settings.diet ?? []) : retailer === CLEARANCE ? (settings.clearanceFilters ?? []) : []);
-  const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf, cardOf: hasCard, notUsualOf: saved.notUsualIds });
+  const home = createHomeData({ adapters, accounts, trolley, storeOf: (retailer) => settings.stores[retailer], dietOf, cardOf: hasCard, notUsualOf: saved.notUsualIds, lastSeen });
 
   /** Today's prices for bundles and watched products. Old ones stay if the store is unreachable. */
   function refreshSaved(retailer) {
@@ -225,6 +227,12 @@ export async function createService(
 
   return {
     getSettings: () => settings,
+    /** Asks for the top of the home page before the window is up to asking for it. */
+    async warmUp() {
+      const { retailer } = settings;
+      if (retailer) await Promise.allSettled([home.deals(retailer), home.essentials(retailer)]);
+    },
+    homeSeen: (retailer) => (adapter(retailer), home.seen(retailer)),
     homeDeals: (retailer) => (adapter(retailer), home.deals(retailer)),
     homeEssentials: (retailer) => (adapter(retailer), home.essentials(retailer)),
     homePersonal: (retailer) => (adapter(retailer), home.personal(retailer)),
@@ -751,6 +759,6 @@ export async function createService(
 
     catalogueProducts: () => catalogues.products(RETAILERS),
     exportCatalogue: (destination, format) => catalogues.exportTo(RETAILERS, destination, format),
-    flush: () => Promise.all([settingsFile.flush(), trolley.flush(), history.flush(), saved.flush(), nutritionFile.flush()]),
+    flush: () => Promise.all([settingsFile.flush(), trolley.flush(), history.flush(), saved.flush(), nutritionFile.flush(), lastSeen.flush()]),
   };
 }

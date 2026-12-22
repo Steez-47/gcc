@@ -6,6 +6,7 @@
 //   node scripts/bench/bench.mjs --app <folder with package.json> --out result.json [--runs 3] [--throttle 4]
 //                                [--flags "--some-chromium-switch --another"]   (to try switches without editing the app)
 //                                [--quick yes]   (stop after the home page: about 25 seconds a run)
+//                                [--restart yes]   (measure opening GCC again, not opening it for the first time)
 //
 // Needs Node 22+ (a built-in WebSocket) and `openssl`. Nothing is installed.
 
@@ -174,15 +175,12 @@ const PAGE_HELPERS = `
   window.__first = window.__appears('.tile, .item:not(.ghost)');
 `;
 
-async function run() {
-  const userData = mkdtempSync(path.join(os.tmpdir(), 'gcc-bench-user-'));
-  writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ retailer: 'newworld' }));
+function launch(userData) {
   // An editor built on Electron may export this to its terminal. The benchmark
   // needs a desktop app and its own debugging port, even in concurrent runs.
   const env = { ...process.env, NODE_OPTIONS: `--import=${path.join(here, 'fixtures.mjs')}` };
   delete env.ELECTRON_RUN_AS_NODE;
-  const started = Date.now();
-  const child = spawn(
+  return spawn(
     electron,
     [
       '--no-sandbox',
@@ -196,6 +194,24 @@ async function run() {
     ],
     { env, stdio: 'ignore', cwd: appDir },
   );
+}
+
+/** Opens GCC, gives the home page time to load, and closes it again. */
+async function openOnce(userData) {
+  const child = launch(userData);
+  const closed = new Promise((resolve) => child.once('exit', resolve));
+  await sleep(6000);
+  child.kill('SIGTERM');
+  await closed;
+  rmSync(path.join(userData, 'DevToolsActivePort'), { force: true });
+}
+
+async function run() {
+  const userData = mkdtempSync(path.join(os.tmpdir(), 'gcc-bench-user-'));
+  writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ retailer: 'newworld' }));
+  if (args.restart) await openOnce(userData);
+  const started = Date.now();
+  const child = launch(userData);
   const result = { startup: {}, memory: {}, scenarios: {} };
   try {
     // The window exists as soon as its page shows up in the list of targets.
@@ -270,13 +286,15 @@ async function run() {
     const first = await ev('window.__first');
     const origin = await ev('performance.timeOrigin');
     result.startup.firstProductMs = Math.round(origin + first - started);
+    await waitFor(`performance.getEntriesByName('first-contentful-paint').length`); // the page can be built before it is drawn
     result.startup.paint = await ev(`Object.fromEntries(performance.getEntriesByType('paint').map((e) => [e.name, e.startTime]))`);
     result.startup.firstPaintMs = Math.round(origin + result.startup.paint['first-contentful-paint'] - started);
     result.startup.domMs = await ev(`(() => { const n = performance.getEntriesByType('navigation')[0]; return { domContentLoaded: n.domContentLoadedEventEnd, loaded: n.loadEventEnd }; })()`);
     say('first product seen');
     await waitFor(`document.querySelectorAll('#home .fed').length >= 4`);
     result.startup.homeReadyMs = Date.now() - started;
-    await sleep(1500);
+    // Chromium gives back what it used to start with after a few seconds, so a build that loads sooner must not be weighed sooner.
+    await sleep(Math.max(1500, started + 7000 - Date.now()));
     await snapshot('homeLoaded');
 
     // ---- IPC round trips
@@ -438,6 +456,7 @@ function merge(values) {
 const summary = merge(all);
 summary.runs = runs;
 summary.throttle = THROTTLE;
+summary.restart = Boolean(args.restart);
 summary.app = appDir;
 const out = args.out ?? path.join(os.tmpdir(), 'gcc-bench.json');
 writeFileSync(out, JSON.stringify({ summary, all }, null, 2));

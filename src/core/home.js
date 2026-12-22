@@ -2,7 +2,9 @@
 // soon as it is ready, and the feed below arrives a few shelves at a time.
 
 import { COLLECTIONS, pickForFeed, planFeed } from './feed.js';
+import { NOTHING_SEEN } from './lastseen.js';
 import { createMemo } from './memo.js';
+import { dayOf } from './prices.js';
 import { savingCents } from './pricing.js';
 import { hasEach, inUnit } from './units.js';
 import { aisleDeals, canSuggest, habits, pairIdeas, percentOff, pickEssentials, pickPair, rankDeals, runningLow } from './recommend.js';
@@ -25,14 +27,44 @@ function asBought(habit) {
   return product.perKg ? { ...habit, quantity: product.qtyMin } : { ...habit, product };
 }
 
-export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], cardOf = () => true, notUsualOf = () => new Set(), random = Math.random }) {
-  const { get: remember, forget } = createMemo(null, { max: CACHE_LIMIT, ttlMs: FRESH_FOR });
+export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = () => [], cardOf = () => true, notUsualOf = () => new Set(), lastSeen = NOTHING_SEEN, random = Math.random }) {
+  const { get: remember, put, forget } = createMemo(null, { max: CACHE_LIMIT, ttlMs: FRESH_FOR });
   const feeds = new Map(); // only the current location and filters per retailer
 
   const inTrolley = async (retailer) => (await trolley.view(retailer)).lines.map((line) => line.product);
 
-  const specials = (retailer) =>
-    remember(`specials:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}:${cardOf(retailer)}`, async () => {
+  /** What a shopper with these settings is shown. Each part of the page that is kept goes under one of these. */
+  const keyOf = (part, retailer) => `${part}:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}:${cardOf(retailer)}`;
+
+  /**
+   * The specials, best sellers and latest arrivals on disk from the last time GCC
+   * was open. Read recently enough, they are as good as if it had never been
+   * closed, so the shop is not asked for them again.
+   */
+  const before = (retailer) =>
+    remember(keyOf('before', retailer), async () => {
+      const found = {};
+      await Promise.all(
+        ['specials', 'popular', 'fresh'].map(async (part) => {
+          const key = keyOf(part, retailer);
+          const kept = await lastSeen.read(`${retailer}-${part}`, key);
+          if (!kept) return;
+          found[part] = kept;
+          put(key, kept.value, kept.at);
+        }),
+      );
+      return found;
+    });
+
+  /** Settings changed while the shop was answering leave no telling which ones it answered for. */
+  const keep = (part, retailer, key, value) => {
+    if (key === keyOf(part, retailer)) lastSeen.save(`${retailer}-${part}`, key, value);
+  };
+
+  async function specials(retailer) {
+    await before(retailer);
+    const key = keyOf('specials', retailer);
+    return remember(key, async () => {
       const diet = dietOf(retailer);
       // Without a card each page is thinner (and made of several of the store's own), so fewer are needed.
       const wanted = cardOf(retailer) ? SPECIAL_PAGES[retailer] : SPECIAL_PAGES[retailer].slice(0, 2);
@@ -41,13 +73,26 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       if (!pages.length) throw results[0].reason;
       const products = pages.flatMap((page) => page.products);
       // A count of what was read is all there is when the store cannot be asked for card-free specials.
-      if (pages[0].partial) return { total: products.length, capped: pages.some((page) => page.hasMore), products };
-      return { total: pages[0].total, capped: Boolean(pages[0].capped), products };
+      const found = pages[0].partial
+        ? { total: products.length, capped: pages.some((page) => page.hasMore), products }
+        : { total: pages[0].total, capped: Boolean(pages[0].capped), products };
+      if (products.length && pages.length === results.length && !pages.some((page) => page.notice)) keep('specials', retailer, key, found);
+      return found;
     });
+  }
 
   /** The first page of everything the store sells, which it puts best sellers at the top of. */
-  const popular = (retailer) =>
-    remember(`popular:${retailer}:${storeOf(retailer)}:${dietOf(retailer)}:${cardOf(retailer)}`, async () => (await adapters[retailer].list({ diet: dietOf(retailer) })).products);
+  async function popular(retailer) {
+    await before(retailer);
+    const key = keyOf('popular', retailer);
+    return remember(key, async () => {
+      const { products, notice } = await adapters[retailer].list({ diet: dietOf(retailer) });
+      if (products.length && !notice) keep('popular', retailer, key, products);
+      return products;
+    });
+  }
+
+  const dealsAmong = ({ total, capped, products }) => ({ total, capped, top: rankDeals(products), aisles: aisleDeals(products) });
 
   async function feedFor(retailer, fromTop) {
     const context = () => JSON.stringify([storeOf(retailer), dietOf(retailer), cardOf(retailer)]);
@@ -175,9 +220,20 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
       feeds.delete(retailer);
     },
 
-    async deals(retailer) {
-      const { total, capped, products } = await specials(retailer);
-      return { total, capped, top: rankDeals(products), aisles: aisleDeals(products) };
+    deals: async (retailer) => dealsAmong(await specials(retailer)),
+
+    /**
+     * The top of the page as it was earlier today, to look at while the shop is
+     * being asked. Prices change overnight, so nothing older than that will do.
+     */
+    async seen(retailer) {
+      const kept = await before(retailer);
+      const today = dayOf(Date.now());
+      const [offers, best, fresh] = [kept.specials, kept.popular, kept.fresh].map((part) => (part && dayOf(part.at) === today ? part.value : null));
+      const deals = offers && dealsAmong(offers);
+      // Without the specials there is no knowing which basics are on screen above.
+      const essentials = deals && best && pickEssentials(best, { shown: [...deals.top, ...trolley.added(retailer).map((entry) => entry.product)] });
+      return { deals, essentials, fresh };
     },
 
     /** Basics to start a shop with, leaving out what the shopper already buys. */
@@ -203,7 +259,15 @@ export function createHomeData({ adapters, accounts, trolley, storeOf, dietOf = 
     },
 
     /** The latest arrivals, where a shop can say what they are. */
-    fresh: (retailer) => remember(`fresh:${retailer}:${dietOf(retailer)}`, () => adapters[retailer].fresh({ diet: dietOf(retailer) })),
+    async fresh(retailer) {
+      await before(retailer);
+      const key = keyOf('fresh', retailer);
+      return remember(key, async () => {
+        const products = await adapters[retailer].fresh({ diet: dietOf(retailer) });
+        if (products.length) keep('fresh', retailer, key, products);
+        return products;
+      });
+    },
 
     /** The next few sections from `cursor`. `next` is null at the very end. */
     async feed(retailer, cursor = 0) {

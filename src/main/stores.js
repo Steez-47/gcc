@@ -31,7 +31,12 @@ export const storeFetch = (retailer) => (url, options) => storeSession(retailer)
 export function createAccounts() {
   const client = (retailer) =>
     createClient({ userAgent: null, fetchImpl: storeFetch(retailer) });
-  const newWorldSignIn = createNewWorldSignIn({ cookies: storeSession('newworld').cookies, renew: renewNewWorld });
+  // Each session is opened by the first thing that needs it, so shopping at one store does not start the others'.
+  const cookies = {
+    get: (filter) => storeSession('newworld').cookies.get(filter),
+    remove: (url, name) => storeSession('newworld').cookies.remove(url, name),
+  };
+  const newWorldSignIn = createNewWorldSignIn({ cookies, renew: renewNewWorld });
   return {
     woolworths: createWoolworthsAccount({ client: client('woolworths') }),
     newworld: createNewWorldAccount({ client: client('newworld'), signIn: newWorldSignIn }),
