@@ -76,6 +76,7 @@ test('the empty trolley keeps budgeting available and only shows checkout and to
     onCompare: () => actions.push('compare'),
     onSwaps: () => actions.push('swaps'),
     onBundles: () => actions.push('bundle'),
+    onTake: () => actions.push('print'),
   });
   const view = { retailer: 'newworld', lines: [], account: { signedIn: false }, unavailable: [], subtotalCents: 0 };
   trolley.show(view);
@@ -93,7 +94,7 @@ test('the empty trolley keeps budgeting available and only shows checkout and to
   assert.ok(empty.hidden && !checkout.hidden && !tools.hidden && !subtotal.hidden);
   assert.equal(checkout.textContent, 'Sign in & check out');
   for (const button of tools.children) await button.click();
-  assert.deepEqual(actions, ['swaps', 'compare', 'bundle']);
+  assert.deepEqual(actions, ['swaps', 'compare', 'bundle', 'print']);
   trolley.show({ ...full, account: { signedIn: true } });
   assert.equal(checkout.textContent, 'Check out');
   trolley.show(view);
@@ -106,7 +107,7 @@ test('clearance has checkout for the relevant shop and can compare with supermar
   const product = { retailer: 'clearance', shop: 'crackerjack', id: 'tea', name: 'Tea', priceCents: 200 };
   trolley.show({ retailer: 'clearance', lines: [{ product, quantity: 1, totalCents: 200 }], account: {}, unavailable: [], subtotalCents: 200 });
   const visible = (selector) => page.findAll(selector).filter((button) => !button.hidden).map((button) => button.textContent);
-  assert.deepEqual(visible('#cart .cartTools button'), ['Swaps', 'Compare', 'Bundle']);
+  assert.deepEqual(visible('#cart .cartTools button'), ['Swaps', 'Compare', 'Bundle', 'Print']);
   assert.deepEqual(visible('#cart .go'), ['Check out at CrackerJack']);
 });
 
@@ -132,4 +133,41 @@ test('Settings opens Shopping by default, supports keyboard navigation and opens
   assert.equal(page.find('#page-assistant').hidden, false);
   assert.equal(page.find('#tab-assistant').tabIndex, 0);
   page.find('#settings').close();
+});
+
+test('Help lists the shortcuts and a click event still opens Shopping', async () => {
+  const open = createSettings({
+    state: { settings: { stores: { woolworths: '', newworld: DEFAULT_STORE } } },
+    assistantPanel: () => document.createElement('div'),
+  });
+  open('help');
+  assert.equal(page.find('#page-help').hidden, false);
+  assert.match(page.find('#page-help .shortcuts').textContent, /Undo what was just removedCtrl \+ Z/);
+  page.find('#settings').close();
+  open({ type: 'click' });
+  assert.equal(page.find('#page-shopping').hidden, false);
+  page.find('#settings').close();
+});
+
+test('Compact is remembered, and only says the layout changed when it did', async (t) => {
+  const saved = new Map();
+  let changes = 0;
+  const kept = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: (key) => saved.delete(key) } });
+  window.dispatchEvent = () => (changes += 1);
+  t.after(() => {
+    delete window.dispatchEvent;
+    if (kept) Object.defineProperty(globalThis, 'localStorage', kept);
+    else delete globalThis.localStorage;
+  });
+  const { getDensity, setDensity } = await import('../src/renderer/look.js');
+  assert.equal(getDensity(), 'standard');
+  setDensity('compact');
+  setDensity('compact');
+  assert.equal(getDensity(), 'compact');
+  assert.equal(saved.get('density'), 'compact');
+  setDensity('standard');
+  assert.equal(getDensity(), 'standard');
+  assert.equal(saved.has('density'), false);
+  assert.equal(changes, 2);
 });

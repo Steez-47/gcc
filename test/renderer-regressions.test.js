@@ -93,13 +93,13 @@ for (const limited of [false, true]) {
     await page.find('#tools .close').click();
     tools.shoppingList();
     assert.equal(page.find('#tools textarea').value, 'milk and bread');
-    const leftovers = limited ? 'missing\n1 x Cheese' : undefined;
-    assert.equal(storage.get('unmatched:newworld'), leftovers);
+    const leftovers = limited ? '\nmissing\n1 x Cheese' : '';
+    assert.equal(storage.get('shoppingList'), `milk and bread${leftovers}`);
     await type('a newer draft');
-    assert.equal(storage.get('unmatched:newworld'), leftovers);
+    assert.equal(storage.get('shoppingList'), `a newer draft${leftovers}`);
     await page.find('#tools .close').click();
     createTools({ state, trolley }).shoppingList();
-    assert.equal(page.find('#tools textarea').value, leftovers ?? '');
+    assert.equal(page.find('#tools textarea').value, `a newer draft${leftovers}`);
     await page.find('#tools .close').click();
   });
 }

@@ -165,7 +165,7 @@ class Node {
 }
 
 const IDS = ['app', 'head', 'rail', 'main', 'cart', 'welcome', 'winbar', 'scrim', 'toast', 'storeNotice'];
-const DIALOGS = ['settings', 'picker', 'tools', 'detail', 'data', 'rewards', 'aiWelcome'];
+const DIALOGS = ['settings', 'picker', 'tools', 'detail', 'data', 'rewards', 'aiWelcome', 'news'];
 
 /**
  * Puts a page up as the globals the renderer expects. `calls` answers

@@ -1,11 +1,12 @@
 // Settings: stores, membership cards, side panels, data export, updates and
-// Nightly, with the assistant on a tab of its own.
+// Nightly, with the assistant and help on tabs of their own.
 
 import { CARDS, hasCard } from '../core/cards.js';
 import { SHOP_NAMES } from '../core/shops.js';
 import { storeChosen } from '../core/storechoice.js';
 import { closeButton } from './dialogs.js';
-import { LOOKS, getLook, setLook } from './look.js';
+import { helpPanel } from './help.js';
+import { DENSITIES, LOOKS, getDensity, getLook, setDensity, setLook } from './look.js';
 import { openDialog } from './modal.js';
 import { $, NAMES, RETAILERS, call, el, toast } from './ui.js';
 
@@ -158,20 +159,20 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
       el('input', { type: 'checkbox', role: 'switch', checked: !state[key], onchange: () => toggleFold(key) }),
     );
 
-  /** Classic or Glass. Applies at once and is remembered on this computer. */
-  function lookRow() {
-    const buttons = LOOKS.map(([key, label]) => el('button', { type: 'button', onclick: () => choose(key) }, label));
-    const mark = () => LOOKS.forEach(([key], index) => buttons[index].setAttribute('aria-pressed', String(key === getLook())));
+  /** A choice of two. Applies at once and is remembered on this computer. */
+  function pickRow(name, note, choices, get, set) {
+    const buttons = choices.map(([key, label]) => el('button', { type: 'button', onclick: () => choose(key) }, label));
+    const mark = () => choices.forEach(([key], index) => buttons[index].setAttribute('aria-pressed', String(key === get())));
     function choose(key) {
-      setLook(key);
+      set(key);
       mark();
     }
     mark();
     return el(
       'div',
       { class: 'setting' },
-      el('span', {}, 'Look', el('small', {}, 'Classic has a dark frame. Glass uses light panels.')),
-      el('div', { class: 'units lookPick', role: 'group', 'aria-label': 'Look' }, buttons),
+      el('span', {}, name, el('small', {}, note)),
+      el('div', { class: 'units lookPick', role: 'group', 'aria-label': name }, buttons),
     );
   }
 
@@ -180,6 +181,7 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     ['layout', 'Layout'],
     ['assistant', 'Ask GCC'],
     ['app', 'Data & updates'],
+    ['help', 'Help'],
   ];
 
   /** The tab buttons and their pages, with `first` showing. */
@@ -209,7 +211,7 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     return [list, body];
   }
 
-  /** `tab` is 'assistant' to open there; a click event, or nothing, opens Shopping. */
+  /** `tab` is the key of one to open there; a click event, or nothing, opens Shopping. */
   return (tab) => {
     const shopping = [
       el('h3', {}, 'Your stores'),
@@ -222,7 +224,8 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     ];
     const layout = [
       el('h3', {}, 'Appearance'),
-      lookRow(),
+      pickRow('Look', 'Classic has a dark frame. Glass uses light panels.', LOOKS, getLook, setLook),
+      pickRow('Product size', 'Compact fits more products on the screen.', DENSITIES, getDensity, setDensity),
       el('h3', {}, 'Side panels'),
       panelRow('foldLeft', 'Show aisle names', 'Expand the navigation on the left', '['),
       panelRow('foldRight', 'Show full trolley', 'Show items and checkout on the right', ']'),
@@ -237,7 +240,7 @@ export function createSettings({ state, storeLabel, loadStores, chooseStore, cha
     ];
     dialog.replaceChildren(
       el('div', { class: 'dh' }, el('b', {}, 'Settings'), closeButton(dialog)),
-      ...tabbed({ shopping, layout, assistant: assistantPanel(), app }, tab === 'assistant' ? 'assistant' : 'shopping'),
+      ...tabbed({ shopping, layout, assistant: assistantPanel(), app, help: helpPanel() }, TABS.some(([key]) => key === tab) ? tab : 'shopping'),
     );
     openDialog(dialog);
     call('appVersion').then(

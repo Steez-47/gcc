@@ -30,6 +30,7 @@
   --ring: 0 0 0 1px rgb(30 30 70 / 6%);
   --lift: 0 3px 8px -2px rgb(40 40 90 / 28%);
   --good: #17803f;
+  --shot: 146px;
 }
 
 body { background: var(--canvas); font-family: Inter, Archivo, system-ui, 'Segoe UI', sans-serif; }
@@ -123,6 +124,7 @@ body { background: var(--canvas); font-family: Inter, Archivo, system-ui, 'Segoe
 #title { padding: 16px 0 14px; }
 h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.035em; }
 .sorts button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgb(40 40 90 / 17%); }
+.dense.on { background: color-mix(in srgb, var(--store) 12%, #fff); color: var(--store); }
 
 /* One edge runs across the whole row. The price, name and unit price always
    start at the same height, even when only some products are on special. */
@@ -139,7 +141,6 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 .item:not(.ghost)::after { top: calc(var(--photo) + 20px); bottom: 6px; background: var(--divider); }
 .item > .forget { top: 6px; }
 .ph { height: var(--photo); padding: 10px 8px 0; }
-.ph img { width: 156px; height: 156px; }
 .gone .ph img, .tile.gone .peek img, .face.out { filter: none; }
 .item .ticket { margin-top: 0; padding: 19px 6px 0; }
 .item .flag { position: absolute; top: calc(8px - var(--photo)); left: 4px; max-width: calc(100% - 8px); pointer-events: none; }
@@ -176,8 +177,8 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 
 /* A shared ledge below the photos on scrolling shelves, including two-row
    pantry strips. Extend left into the gap to avoid adding scrollable width. */
-.tile .shot { height: 146px; margin-bottom: 14px; }
-.strip:not(.pantry):has(> .tile) { background: var(--shelf) 0 146px / 100% 12px no-repeat; }
+.tile .shot { margin-bottom: 14px; }
+.strip:not(.pantry):has(> .tile) { background: var(--shelf) 0 var(--shot) / 100% 12px no-repeat; }
 :is(.pantry, .pairing) .tile .shot::after { content: ''; position: absolute; inset: 100% 0 auto -18px; height: 12px; background: var(--shelf); pointer-events: none; }
 .tile .shot .peek { --py: 0px; }
 .tile .peek img { object-position: bottom; }
@@ -265,12 +266,19 @@ h1 { font-size: 28px; font-stretch: 100%; font-weight: 750; letter-spacing: -0.0
 .ln + .ln::before { background: rgb(30 30 70 / 7%); }
 .ln img, .mini .stack img { background: #fff; box-shadow: var(--ring); }
 .ln .step { background: rgb(30 30 70 / 7%); }
+/* The panel floats, so a row is narrower here, and narrower again beside a scrollbar. */
+.ln { gap: 8px; }
+.ln .step button { width: 24px; }
+.ln .step b { padding-inline: 2px; }
+.ln .units button { min-width: 21px; padding: 0 3px; }
+.lnTools { column-gap: 4px; }
+.lnSize { font-size: 10.5px; letter-spacing: -0.02em; }
 .ln .step button:hover { background: rgb(30 30 70 / 10%); }
 .shopGroup header { color: var(--muted); }
 .cartBundle { background: rgb(255 255 255 / 48%); box-shadow: var(--ring); }
 .cartBundle summary:hover { background: rgb(255 255 255 / 65%); }
 .cartBundle summary > .ic:first-child { color: var(--store); }
-.bin { color: var(--muted); }
+.bin, .lnSize { color: var(--muted); }
 .pennyGuide { background: none; }
 #cart .empty b { color: var(--ink); }
 #cart .empty, .stale { color: var(--muted); }
@@ -315,7 +323,7 @@ dialog { border-radius: 28px; background: #fff; box-shadow: 0 0 0 1px rgb(30 30 
 #detail .addBar .act .plus:hover:not(:disabled) { filter: none; box-shadow: inset 0 0 0 99px rgb(255 255 255 / 14%); }
 #detail .ticket .price { font-size: 36px; }
 .addBar > span .price { font-size: 24px; }
-.match, .swapCard, .aiCard, #tools .compared, #tools .missed { padding-inline: 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.match, .swapCard, .aiCard, #tools .compared, #tools .swapCard.missed { padding-inline: 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .swapRow.now, .swapFoot { border-radius: 0; }
 .matchFoot .plus { background: var(--store); color: #fff; box-shadow: none; }
 .matchFoot .plus:hover:not(:disabled) { box-shadow: inset 0 0 0 99px rgb(255 255 255 / 14%); }
@@ -348,7 +356,10 @@ dialog { border-radius: 28px; background: #fff; box-shadow: 0 0 0 1px rgb(30 30 
   .hello { padding: 32px 16px 22px; gap: 8px; }
   .hello img { width: 56px; height: 56px; }
 }
-#toast { background: rgb(25 25 35 / 90%); }
+.choices .cardAsk .units { background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
+.choices .cardAsk .units button { background: none; color: var(--muted); }
+.choices .cardAsk .units button[aria-pressed='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(40 40 90 / 18%); }
+.toastItem { background: rgb(25 25 35 / 90%); }
 
 /* ------------------------------------------------------------ the assistant */
 
@@ -379,4 +390,18 @@ dialog { border-radius: 28px; background: #fff; box-shadow: 0 0 0 1px rgb(30 30 
   h1 { font-size: 24px; }
   #home h1 { font-size: 28px; }
   .headline .price { font-size: 32px; }
+}
+
+/* Compact, with this look's own proportions. */
+[data-density='compact'] { --shot: 108px; }
+[data-density='compact'] #shelves { --min-cell: 130px; --gap: 12px; --row: 226px; --space: 16px; --photo: 116px; }
+[data-density='compact'] .item .ticket { padding-top: 16px; }
+[data-density='compact'] .item .cost { margin: 0; }
+[data-density='compact'] .item .cost .price { font-size: 21px; }
+[data-density='compact'] .item .cost:has(> .units) .price { font-size: 18px; }
+[data-density='compact'] .tile .price { font-size: 20px; }
+[data-density='compact'] .item .act { top: -24px; right: 4px; }
+[data-density='compact'] .tile .act { right: 3px; }
+@media (max-width: 1180px) {
+  [data-density='compact'] #shelves { --min-cell: 122px; --gap: 8px; }
 }

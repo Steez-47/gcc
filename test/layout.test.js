@@ -43,3 +43,15 @@ test('the Glass look stays cheap to draw: no blur, filters or blend modes', () =
   // Folding a panel never animates the layout itself.
   assert.doesNotMatch(rules, /transition:[^;}]*(?:grid-template|width|height|margin|padding)/);
 });
+
+test('Compact fits two whole rows of five on a laptop, in both looks', () => {
+  const compact = /\[data-density='compact'\] #shelves \{([^}]*)\}/;
+  const px = (rules, name) => Number(new RegExp(`--${name}: (\\d+)px`).exec(rules)[1]);
+  for (const [sheet, frame, pad] of [[css, 10, 22], [glass, 0, 21]]) {
+    const rules = compact.exec(sheet)[1];
+    // 1366 across, less the panels at full width, and 728 down, less the header and the heading.
+    assert.equal(columnsFor(1366 - frame - 244 - 316 - 2 * pad - 10, px(rules, 'gap'), px(rules, 'min-cell')), 5);
+    assert.ok(2 * px(rules, 'row') + px(rules, 'space') <= 728 - 68 - 10 - 100);
+    assert.ok(px(rules, 'photo') < px(rules, 'row'));
+  }
+});

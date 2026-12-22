@@ -597,7 +597,7 @@ test('a list only containing misses can be kept and retried after reopening', as
   assert.match(page.find('#tools').textContent, /current price.*search failed/);
   assert.match(page.find('#tools .wide').textContent, /Keep 2 unmatched/);
   await page.find('#tools .wide').click();
-  assert.equal(storage.get('unmatched:newworld'), 'Out of stock\nLost connection');
+  assert.equal(storage.get('shoppingList'), 'Out of stock\nLost connection');
   createTools({ state, trolley }).shoppingList();
   assert.equal(page.find('#tools textarea').value, 'Out of stock\nLost connection');
   await page.find('#tools .close').click();

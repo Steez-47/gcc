@@ -96,10 +96,11 @@ export function createCompare({ open, trolley, openDetail, storeNote, state, sho
       const progress = el('progress', { max: ids.length, value: 0, 'aria-label': 'Items checked' });
       const warning = el('p', { class: 'warn', hidden: true });
       const list = el('div', { class: 'compareList' });
+      const thereNote = storeNote(other, show);
       const body = el('div', {},
         el('header', { class: 'swapSummary' }, el('div', {}, headline, status), progress),
-        storeNote(retailer, show), storeNote(other, show), warning, list);
-      const view = { other, there, button, count, headline, status, progress, warning, list, body, matches: 0 };
+        storeNote(retailer, show), thereNote, warning, list);
+      const view = { other, there, button, count, headline, status, progress, warning, list, thereNote, body, matches: 0 };
       return view;
     }
 
@@ -224,6 +225,7 @@ export function createCompare({ open, trolley, openDetail, storeNote, state, sho
 
       view.failed = false;
       warning.hidden = true;
+      if (view.thereNote) view.thereNote.hidden = false;
       draw(false);
       for (let start = 0; start < ids.length; start += AT_ONCE) {
         try {
@@ -242,6 +244,8 @@ export function createCompare({ open, trolley, openDetail, storeNote, state, sho
             headline.textContent = `Couldn’t ${rows.length ? 'finish checking' : 'check'} ${there}`;
             status.textContent = isOutage(error.message) ? `${there} isn’t answering right now.` : error.message;
             progress.hidden = true;
+            // Which of its stores the prices are for does not matter when there are none.
+            if (view.thereNote && !rows.length) view.thereNote.hidden = true;
             list.prepend(el('button', { class: 'solid retry', onclick: () => check(view) }, 'Try again'));
             if (!picked && selected === view) select(views.find((entry) => !entry.failed) ?? view);
             return;

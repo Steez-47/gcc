@@ -7,6 +7,28 @@ export const LOOKS = [
   ['glass', 'Glass'],
 ];
 
+/** How much room each product gets. Compact fits about twice as many on a laptop's screen. */
+export const DENSITIES = [
+  ['standard', 'Standard'],
+  ['compact', 'Compact'],
+];
+
+export const getDensity = () => (document.documentElement.dataset.density === 'compact' ? 'compact' : 'standard');
+
+export function setDensity(density) {
+  const next = density === 'compact' ? 'compact' : 'standard';
+  if (next === getDensity()) return;
+  try {
+    if (next === 'compact') localStorage.setItem('density', 'compact');
+    else localStorage.removeItem('density');
+  } catch {
+    // Not remembered, but still applied for this session.
+  }
+  if (next === 'compact') document.documentElement.dataset.density = 'compact';
+  else delete document.documentElement.dataset.density;
+  window.dispatchEvent(new Event('lookchange'));
+}
+
 export function getLook() {
   return document.documentElement.dataset.look === 'glass' ? 'glass' : 'classic';
 }

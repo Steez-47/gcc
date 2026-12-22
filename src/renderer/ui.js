@@ -14,6 +14,9 @@ export const $ = (selector) => document.querySelector(selector);
 /** Whether an error means the store itself could not be used, not that one thing failed. */
 export const isOutage = (message) => /answered HTTP (?:5\d\d|429)|Could not reach/.test(String(message));
 
+/** An error in words: a store that is down is said plainly, without the address it failed at. */
+export const plainly = (message, name) => (isOutage(message) ? `${name} isn’t answering right now.` : message);
+
 /** Match names such as Ōtāhuhu with or without the macrons. */
 export const searchText = (text) => text.normalize('NFKD').replace(/\p{M}|['’]/gu, '').toLowerCase();
 
@@ -90,6 +93,11 @@ const ICONS = {
   list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   bundle: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
   bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+  print: 'M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7z',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  save: 'M12 3v11M8 10l4 4 4-4M5 17v4h14v-4',
+  help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.500 2.300c-.7.3-1 .8-1 1.700M12 16.500h.01',
+  dense: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z',
   leaf: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8',
   filter: 'M4 5h16l-6 7.500V20l-4-2v-5.500z',
   // The clearance aisles.
@@ -201,7 +209,7 @@ export function storeDown({ retailer, message, retry, shopAt, other = RETAILERS.
     el('span', { class: 'mark' }, icon('offline')),
     el('h2', {}, retailer === CLEARANCE ? 'Neither clearance shop is answering right now' : `${NAMES[retailer]} is unavailable`),
     el('p', {}, advice),
-    el('p', { class: 'note' }, retailer === CLEARANCE ? 'Your trolley is saved on this computer.' : 'You can still open your shopping list and saved bundles.'),
+    el('p', { class: 'note' }, 'Your shopping list and bundles are safe on this computer. Finding items and prices has to wait until the store answers.'),
     el(
       'div',
       { class: 'row' },
@@ -248,19 +256,85 @@ export function picture(src, alt = '', shownAt = 0) {
   return image;
 }
 
-let toastTimer;
-export function toast(message, action, stay = 7000) {
+const UNDO = 'Undo';
+const TOASTS = 3; // messages with something to press, at most
+const LINGER = 2500; // after the pointer has been over them
+const toasts = []; // oldest first: { node, message, action, left, since, timer }
+let toastsHeld = false;
+
+function dropToast(entry) {
+  clearTimeout(entry.timer);
+  const at = toasts.indexOf(entry);
+  if (at < 0) return;
+  toasts.splice(at, 1);
+  entry.node.remove(); // Undo can hold a whole trolley or a completed swap review.
   const box = $('#toast');
-  const dismiss = () => {
-    clearTimeout(toastTimer);
-    box.hidden = true;
-    box.replaceChildren(); // Undo can hold a whole trolley or a completed swap review.
-  };
-  box.textContent = message;
-  if (action) {
-    box.append(el('button', { type: 'button', onclick: () => (dismiss(), action.run()) }, action.label));
+  if (toasts.length) return;
+  box.hidden = true;
+  toastsHeld = false;
+}
+
+function runToast(entry) {
+  entry.since = Date.now();
+  entry.timer = setTimeout(dropToast, entry.left, entry);
+}
+
+/** Nothing goes away while it is being read or reached for. */
+function holdToasts(on) {
+  if (on === toastsHeld) return;
+  toastsHeld = on;
+  for (const entry of toasts) {
+    if (on) {
+      clearTimeout(entry.timer);
+      entry.left -= Date.now() - entry.since;
+    } else {
+      entry.left = Math.max(entry.left, LINGER);
+      runToast(entry);
+    }
   }
+}
+
+const watched = new WeakSet();
+function watchToasts(box) {
+  if (watched.has(box)) return;
+  watched.add(box);
+  box.addEventListener('pointerenter', () => holdToasts(true));
+  box.addEventListener('pointerleave', () => holdToasts(false));
+  box.addEventListener('focusin', () => holdToasts(true));
+  box.addEventListener('focusout', () => holdToasts(false));
+}
+
+/**
+ * Says something at the bottom of the window for a while. A plain message takes
+ * the place of the last one. One with an `action` stays until its own time is up,
+ * so two removals in a row can both be undone.
+ */
+export function toast(message, action, stay = action ? 10000 : 7000) {
+  const box = $('#toast');
+  watchToasts(box);
+  for (const old of [...toasts]) {
+    if (!old.action || (action?.label !== UNDO && old.message === message)) dropToast(old);
+  }
+  const pressable = toasts.filter((entry) => entry.action);
+  if (action && pressable.length >= TOASTS) dropToast(pressable[0]);
+  const entry = { message, action, left: stay };
+  entry.node = el('div', { class: 'toastItem' }, el('span', {}, message), action && el('button', { type: 'button', onclick: () => press(entry) }, action.label));
+  toasts.push(entry);
+  box.prepend(entry.node); // on top, so that older ones stay where they are
   box.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(dismiss, stay);
+  if (toastsHeld) entry.since = Date.now();
+  else runToast(entry);
+}
+
+function press(entry) {
+  dropToast(entry);
+  return entry.action.run();
+}
+
+/** Ctrl+Z: presses the newest Undo on screen. Says whether there was one. */
+export function undoLast() {
+  const entry = toasts.findLast(({ action }) => action?.label === UNDO);
+  if (!entry) return false;
+  press(entry);
+  return true;
 }

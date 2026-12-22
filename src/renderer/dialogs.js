@@ -1,5 +1,6 @@
 // Product page, store picker, first-run welcome and data export.
 
+import { CARDS } from '../core/cards.js';
 import { available, priceGap, unitGap } from '../core/compare.js';
 import { dealText } from '../core/pricing.js';
 import { CLEARANCE, comparisonStores } from '../core/shops.js';
@@ -325,8 +326,13 @@ export function openPicker({ retailer, stores, selected, anyStore = true, onPick
  * `storeName` is the chosen store's name, or null. `pickStore` opens the list and
  * resolves false when it could not be loaded. `start` goes on to the shop.
  */
-export function showWelcome({ storeName, pickStore, start }) {
+/**
+ * First run: a store at each supermarket, and whether there is a card for it,
+ * since that decides which prices are shown. `setCard(retailer, on)` saves that.
+ */
+export function showWelcome({ storeName, pickStore, start, hasCard, setCard }) {
   const box = $('#welcome');
+  const cards = Object.fromEntries(RETAILERS.map((retailer) => [retailer, hasCard(retailer)]));
   const failed = new Set();
   let choice = 0;
   let skipped = false;
@@ -358,6 +364,28 @@ export function showWelcome({ storeName, pickStore, start }) {
     }, { once: true });
   }
 
+  function cardQuestion(retailer) {
+    const answers = [[true, 'Yes'], [false, 'No']];
+    const buttons = answers.map(([on, label]) => el('button', { type: 'button', onclick: () => choose(on) }, label));
+    const mark = () => answers.forEach(([on], index) => buttons[index].setAttribute('aria-pressed', String(on === cards[retailer])));
+    async function choose(on) {
+      const before = cards[retailer];
+      if (on === before) return;
+      cards[retailer] = on;
+      mark();
+      try {
+        await setCard(retailer, on);
+      } catch (error) {
+        cards[retailer] = before;
+        mark();
+        toast(error.message);
+      }
+    }
+    mark();
+    const question = `Do you have ${CARDS[retailer].a}?`;
+    return el('div', { class: 'cardAsk' }, el('span', {}, question, el('small', {}, 'So GCC shows the prices you would pay')), el('div', { class: 'units', role: 'group', 'aria-label': question }, buttons));
+  }
+
   /** `moveOn` puts the keyboard on what there is to do next. */
   function draw(moveOn = false) {
     const ready = skipped || RETAILERS.every((retailer) => storeName(retailer));
@@ -369,6 +397,7 @@ export function showWelcome({ storeName, pickStore, start }) {
         { 'data-retailer': retailer },
         el('b', {}, NAMES[retailer]),
         el('span', {}, name ?? (unavailable ? 'Store list unavailable' : 'No store chosen yet')),
+        name && cardQuestion(retailer),
         el(
           'p',
           { class: 'row' },

@@ -21,10 +21,16 @@ test('a store counts as chosen once the shopper, or their account, has said whic
 });
 
 /** The welcome screen over a pretend store picker that takes the first store offered. */
-function welcome({ broken = [] } = {}) {
+function welcome({ broken = [], cardFails = false } = {}) {
   const chosen = {};
   const started = [];
+  const cards = [];
   showWelcome({
+    hasCard: () => true,
+    async setCard(retailer, on) {
+      cards.push([retailer, on]);
+      if (cardFails) throw new Error('Disk full');
+    },
     storeName: (retailer) => chosen[retailer] ?? null,
     async pickStore(retailer, done) {
       if (broken.includes(retailer)) return false;
@@ -40,7 +46,7 @@ function welcome({ broken = [] } = {}) {
     await button.click();
     await settle();
   };
-  return { press, started, starts: () => page.findAll('#welcome .start').length };
+  return { press, started, cards, starts: () => page.findAll('#welcome .start').length };
 }
 
 test('shopping starts only once both stores are chosen', async () => {
@@ -80,6 +86,38 @@ test('a shopper can start directly at the working shop after the other list fail
   assert.match(page.find('#welcome .start').textContent, /New World/);
   await press('#welcome .start');
   assert.deepEqual(started, ['newworld']);
+});
+
+test('setting up asks for each membership card once its store is chosen', async () => {
+  const { press, cards } = welcome();
+  assert.equal(page.findAll('#welcome .cardAsk').length, 0);
+  await press('#welcome .pick');
+  await press('#welcome .pick');
+  const asked = page.findAll('#welcome .cardAsk');
+  assert.match(asked[0].textContent, /Do you have an Everyday Rewards card\?/);
+  assert.match(asked[1].textContent, /Do you have a Clubcard\?/);
+  const [yes, no] = asked[1].querySelectorAll('button');
+  assert.equal(yes.getAttribute('aria-pressed'), 'true');
+  await no.click();
+  assert.deepEqual(cards, [['newworld', false]]);
+  assert.equal(no.getAttribute('aria-pressed'), 'true');
+  assert.equal(yes.getAttribute('aria-pressed'), 'false');
+  // The same answer again is not saved twice.
+  await no.click();
+  assert.equal(cards.length, 1);
+  await press('#welcome .start');
+});
+
+test('a card answer that cannot be saved goes back to what it was', async () => {
+  const { press } = welcome({ cardFails: true });
+  await press('#welcome .pick');
+  const [yes, no] = page.find('#welcome .cardAsk').querySelectorAll('button');
+  await no.click();
+  await settle();
+  assert.equal(yes.getAttribute('aria-pressed'), 'true');
+  assert.match(page.find('#toast').textContent, /Disk full/);
+  await press('#welcome .pick');
+  await press('#welcome .start');
 });
 
 test('store picker accepts macron-free queries and keyboard navigation without selecting ambiguous results', async () => {
@@ -122,6 +160,7 @@ test('retrying an unavailable store picker repopulates the same dialog and resto
 
 test('cancelling a first-run store picker focuses the same shop after the loading screen', async () => {
   showWelcome({
+    hasCard: () => true,
     storeName: () => null,
     async pickStore(retailer) {
       // Replacing the focused button moves focus back to the page in Chromium.

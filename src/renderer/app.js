@@ -8,8 +8,10 @@ import { storeChosen } from '../core/storechoice.js';
 import { createAisle } from './aisle.js';
 import { createAssistantView } from './assistant.js';
 import { createDataDialog, createDetail, metaFor, openPicker, shelfFlag, showWelcome } from './dialogs.js';
+import { announceUpdate } from './help.js';
 import { createHome } from './home.js';
 import { appendPage, emptyListing, readProtein } from './listing.js';
+import { getDensity, setDensity } from './look.js';
 import { anchorAt, createNavigation, offsetFor } from './navigation.js';
 import { createRewards } from './rewards.js';
 import { bindSearch } from './search.js';
@@ -18,7 +20,7 @@ import { createTitleBar } from './titlebar.js';
 import { createTools } from './tools.js';
 import { createTrolleyPanel } from './trolley.js';
 import { createUpdateButton } from './update.js';
-import { $, NAMES, RETAILERS, call, departmentIcon, dollars, el, icon, isOutage, picture, price, storeDown, toast } from './ui.js';
+import { $, NAMES, RETAILERS, call, departmentIcon, dollars, el, icon, isOutage, picture, price, storeDown, toast, undoLast } from './ui.js';
 import { createShelfChunks } from './shelves.js';
 
 const remembered = (key) => {
@@ -58,6 +60,7 @@ const trolley = createTrolleyPanel({
   onSwaps: () => tools.swaps(),
   onCompare: () => tools.compare(),
   onBundles: () => tools.bundles(),
+  onTake: () => tools.take(),
   onStoreChanged: async (retailer) => {
     state.settings = await call('getSettings');
     delete state.categories[retailer];
@@ -112,6 +115,8 @@ const tools = createTools({
   state,
   trolley,
   storeNote: (retailer, after) => defaultPricesNote(retailer, after),
+  storeLabel: (retailer) => chosenStoreName(retailer) ?? '',
+  departments: (retailer) => (state.categories[retailer] ?? []).map((department) => department.name),
   openDetail: (product) => openDetail(product),
   async onDiet(tags) {
     state.settings = await call('setDiet', tags);
@@ -470,13 +475,13 @@ function travel(forward = false) {
   const page = navigation.move(forward);
   if (!page) return;
   const same = page.context === pageContext();
-  state.sort = page.sort;
-  go(page.section, { anyDiet: same && page.anyDiet, revisit: same ? page : {} });
+  go(page.section, { anyDiet: same && page.anyDiet, revisit: same ? page : {}, sort: page.sort });
 }
 
-function go(section, { anyDiet = false, revisit } = {}) {
+function go(section, { anyDiet = false, revisit, sort = state.sort } = {}) {
   const from = state.section;
   if (!revisit && from && JSON.stringify(from) !== JSON.stringify(section)) navigation.visit();
+  state.sort = sort; // after the page being left has been noted with its own
   $('#back').disabled = !navigation.hasBack();
   state.section = section;
   state.anyDiet = anyDiet;
@@ -932,6 +937,7 @@ function renderTitle() {
   const multi = section.kind === 'specials' && (!failed || section.multibuy);
   // The buttons are made anew each time, so keyboard focus has to be handed on.
   const sorting = Boolean(document.activeElement?.closest?.('.sorts'));
+  const sizing = Boolean(document.activeElement?.closest?.('.dense'));
   const filtering = Boolean(document.activeElement?.closest?.('.multiChip'));
   const diet = section.kind === 'usuals' ? [] : dietNow();
   $('#title').replaceChildren(
@@ -961,10 +967,17 @@ function renderTitle() {
         )
       : '',
     // There is nothing to sort when nothing could be loaded.
-    failed ? '' : el('div', { class: 'sortBar' }, el('span', { 'aria-hidden': 'true' }, 'Sort by'), sort),
+    failed ? '' : el('div', { class: 'sortBar' }, el('span', { 'aria-hidden': 'true' }, 'Sort by'), sort, denseButton()),
   );
   if (sorting) $('#title .sorts .on')?.focus();
   if (filtering) $('#title .multiChip')?.focus();
+  if (sizing) $('#title .dense')?.focus();
+}
+
+/** Fits more products on the page, or goes back. The same choice is in Settings. */
+function denseButton() {
+  const on = getDensity() === 'compact';
+  return el('button', { type: 'button', class: `dense ${on ? 'on' : ''}`, 'aria-pressed': String(on), 'aria-label': 'Compact view', title: on ? 'Bigger products' : 'Fit more products on the screen', onclick: () => setDensity(on ? 'standard' : 'compact') }, icon('dense'));
 }
 
 /** Narrows the specials on screen to multibuys, or widens them again. It is a filter, so Back does not undo it. */
@@ -1285,10 +1298,17 @@ window.addEventListener('resize', () => {
 });
 // Switching look changes panel widths and padding, so the measurements are taken again.
 window.addEventListener('lookchange', () => {
+  // Rows of another height would otherwise put the reader somewhere else in the list.
+  const shelves = $('#shelves');
+  const main = $('#main');
+  const columns = Number(shelves.dataset.columns);
+  const anchor = !shelves.hidden && shelfChunks.count() > 0 && columns ? anchorAt(main.scrollTop - shelves.offsetTop, columns, readLayoutMetrics().stride) : null;
   layoutMetrics = null;
+  if (state.section) renderTitle();
   requestAnimationFrame(() => {
     fitColumns();
     measureRows();
+    if (anchor) main.scrollTop = shelves.offsetTop + offsetFor(anchor, Number(shelves.dataset.columns), readLayoutMetrics().stride);
   });
 });
 // Each bay's sticky label sits just under the page title, which takes a second line in a narrow window.
@@ -1307,11 +1327,15 @@ document.addEventListener('mouseup', (event) => {
   if ((event.button === 3 || event.button === 4) && $('#welcome').hidden && !document.querySelector('dialog[open]')) travel(event.button === 4);
 });
 $('.searchIcon').replaceWith(icon('search'));
-const focusSearch = bindSearch((query) => go({ kind: 'search', query }));
+// The order picked for the last search says nothing about this one, and lowest price
+// first puts a bag of ice above the chicken.
+const focusSearch = bindSearch((query) => go({ kind: 'search', query }, state.section?.query === query ? {} : { sort: '' }));
 document.addEventListener('keydown', (event) => {
   if (!$('#welcome').hidden || document.querySelector('dialog[open]') || event.isComposing) return;
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
     if (event.key.toLowerCase() === 'f' && trolley.find()) event.preventDefault();
+    // In a text box it undoes typing.
+    if (event.key.toLowerCase() === 'z' && !event.target?.closest?.('input, textarea') && undoLast()) event.preventDefault();
     if (event.key.toLowerCase() === 'k') {
       event.preventDefault();
       focusSearch();
@@ -1323,10 +1347,16 @@ document.addEventListener('keydown', (event) => {
     travel(event.key === 'ArrowRight');
     return;
   }
+  if (event.key === 'F1') {
+    event.preventDefault();
+    openSettings('help');
+    return;
+  }
   if (event.target?.closest?.('input, select, textarea') || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === '[') toggleFold('foldLeft');
   else if (event.key === ']') toggleFold('foldRight');
   else if (event.key === '/') focusSearch();
+  else if (event.key === '?') openSettings('help');
   else return;
   event.preventDefault();
 });
@@ -1338,14 +1368,20 @@ async function start() {
   state.settings = await call('getSettings');
   if (state.settings.retailer) {
     await enter(state.settings.retailer);
+    await announceUpdate();
     return;
   }
+  announceUpdate({ firstRun: true }).catch((error) => console.warn(error.message));
   renderFrame();
   // One may already be chosen, if GCC was closed part way through.
   await Promise.all(RETAILERS.filter((retailer) => storeChosen(state.settings, retailer)).map(loadStores));
   showWelcome({
     storeName: chosenStoreName,
     pickStore: pickFirstStore,
+    hasCard: (retailer) => hasCard(state.settings, retailer),
+    async setCard(retailer, on) {
+      state.settings = await call('setCard', retailer, on);
+    },
     async start(retailer) {
       state.settings = await call('setRetailer', retailer);
       await enter(retailer);

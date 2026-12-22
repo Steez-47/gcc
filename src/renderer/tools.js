@@ -1,48 +1,17 @@
-// The side panels for saving money and time: shopping list, bundles, price watch,
-// dietary needs and the Clearance tab's filters. Cheaper swaps has a file of its own.
+// The side panels for saving money and time: bundles, price watch, dietary needs
+// and the Clearance tab's filters. The longer ones have files of their own.
 
-import { bestRateCents, totalCents } from '../core/pricing.js';
-import { additions } from '../core/shop-plan.js';
+import { bestRateCents } from '../core/pricing.js';
 import { CLEARANCE, IN_DATE, SHOP_NAMES } from '../core/shops.js';
 import { createCompare } from './compare.js';
-import { metaFor } from './dialogs.js';
 import { openDialog } from './modal.js';
+import { createShoppingList } from './shopping-list.js';
 import { createSwaps } from './swaps.js';
-import { $, NAMES, amount, call, dollars, el, icon, picture, setText, toast } from './ui.js';
+import { createTake } from './take.js';
+import { $, NAMES, amount, call, dollars, el, icon, picture, plainly, toast } from './ui.js';
 
-export function createTools({ state, trolley, openDetail, onDiet, onFilters, storeNote, shopAt }) {
+export function createTools({ state, trolley, openDetail, onDiet, onFilters, storeNote, shopAt, storeLabel = () => '', departments = () => [] }) {
   const dialog = $('#tools');
-  const drafts = new Map();
-  const listKey = (retailer) => `unmatched:${retailer}`;
-  function draft(retailer) {
-    if (!drafts.has(retailer)) {
-      let value = '';
-      try {
-        value = localStorage.getItem(listKey(retailer)) ?? '';
-      } catch {
-        // Storage may be disabled.
-      }
-      drafts.set(retailer, { value, kept: value, extra: '' });
-    }
-    return drafts.get(retailer);
-  }
-
-  function saveDraft(retailer, value, kept = '', extra = '') {
-    drafts.set(retailer, { value, kept, extra });
-    persist(retailer);
-  }
-
-  function persist(retailer) {
-    const { kept, extra } = draft(retailer);
-    try {
-      // Persist just the leftovers. Free-form input and recipe URLs stay in memory.
-      const saved = [kept, extra].filter(Boolean).join('\n');
-      if (saved) localStorage.setItem(listKey(retailer), saved);
-      else localStorage.removeItem(listKey(retailer));
-    } catch {
-      // The draft remains available until the app closes.
-    }
-  }
   let showing = 0; // so a slow answer never lands on a different panel
 
   /** Opens the panel and returns its body, and a test for whether it is still showing. */
@@ -76,179 +45,10 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
   }
 
   const swaps = createSwaps({ open, trolley, openDetail, state });
-  const compare = createCompare({ open, trolley, openDetail, storeNote, state, shopAt, close: () => dialog.close() });
-
-  // ---------------------------------------------------------------- shopping list
-
-  function shoppingList() {
-    const panel = open('Shopping list');
-    const results = el('div');
-    const input = el('textarea', {
-      rows: 8,
-      value: draft(panel.retailer).value,
-      placeholder: '2 x milk 2L\nbread\n6 eggs\n500g beef mince\n\n…or paste a link to a recipe',
-      'aria-label': 'Your list, one item per line, or a recipe link',
-      oninput: () => {
-        saveDraft(panel.retailer, input.value, '', draft(panel.retailer).extra);
-        results.replaceChildren();
-      },
-    });
-    const find = el('button', { class: 'solid', type: 'submit' }, 'Find items');
-    const form = el(
-      'form',
-      {
-        onsubmit: async (event) => {
-          event.preventDefault();
-          if (!input.value.trim() || find.disabled) return;
-          find.disabled = true;
-          results.replaceChildren(note('Looking through the store…'));
-          try {
-            const source = input.value;
-            const found = await call('matchList', panel.retailer, source);
-            if (panel.current() && source === input.value) {
-              results.replaceChildren();
-              const edit = el('button', { class: 'link', onclick: () => {
-                panel.body.replaceChildren(intro, form, results);
-                input.focus();
-              } }, '← Edit list');
-              panel.body.replaceChildren(edit, review(panel, found, draft(panel.retailer)));
-              edit.focus();
-            }
-          } catch (error) {
-            if (panel.current()) results.replaceChildren(warn(error.message));
-          } finally {
-            find.disabled = false;
-          }
-        },
-      },
-      input,
-      find,
-    );
-    const where = panel.retailer === CLEARANCE ? Object.values(SHOP_NAMES).join(' and ') : NAMES[panel.retailer];
-    const intro = note(`One item per line. Searching ${where}.`);
-    panel.body.replaceChildren(intro, form, results);
-    input.focus();
-  }
-
-  function review(panel, { title, rows, remaining = [] }, submitted) {
-    const add = el('button', { class: 'solid wide' });
-    const missed = rows.filter((row) => !row.options.length).map((row) => row.text);
-    let adding = false;
-    const chosen = () => entries.filter((entry) => entry.tick.checked).map((entry) => ({ product: entry.option().product, quantity: entry.quantity }));
-    const plan = (items) => additions(trolley.lines(panel.retailer), items);
-    const update = () => {
-      if (adding) return;
-      const items = chosen();
-      const { changes, extra } = plan(items);
-      const waiting = trolley.settled(panel.retailer) === false;
-      add.disabled = waiting || (!changes.length && !remaining.length && !missed.length);
-      setText(add, waiting ? 'Updating your trolley…'
-        : changes.length ? `Add ${changes.length} ${changes.length === 1 ? 'item' : 'items'} · about ${dollars(Math.abs(extra))} ${extra < 0 ? 'less' : 'extra'}`
-        : remaining.length ? 'Save remaining items for the next search'
-        : missed.length ? `Keep ${missed.length} unmatched ${missed.length === 1 ? 'item' : 'items'} on your list`
-        : items.length ? 'Already in your trolley' : 'Nothing ticked');
-    };
-
-    const entries = rows.map((row) => {
-      if (!row.options.length) {
-        return { tick: { checked: false }, node: el('li', { class: 'missed' }, el('b', {}, row.text), note(row.failed ? 'The search failed. Try again.' : row.unavailable ? 'No matches with stock and a current price.' : 'Nothing found.')) };
-      }
-      const entry = { quantity: row.options[0].quantity, option: () => row.options[select.selectedIndex] };
-      const photo = el('span', { class: 'shot' });
-      const meta = el('small');
-      const count = el('b');
-      entry.tick = el('input', { type: 'checkbox', checked: !row.staple, onchange: update, 'aria-label': `Include ${row.text}` });
-      const select = el(
-        'select',
-        { 'aria-label': `Product for ${row.text}`, onchange: () => {
-          entry.quantity = entry.option().quantity;
-          draw();
-          update();
-        } },
-        row.options.map((option) => el('option', {}, `${option.usual ? '★ ' : ''}${option.product.name}`)),
-      );
-      select.selectedIndex = 0;
-      const step = (direction) => {
-        const { product } = entry.option();
-        entry.quantity = Number(Math.max(product.qtyMin, entry.quantity + direction * product.qtyStep).toFixed(3));
-        draw();
-        update();
-      };
-      let shown;
-      const draw = () => {
-        const { product } = entry.option();
-        if (product !== shown) {
-          photo.replaceChildren(peek(product));
-          shown = product;
-        }
-        const held = trolley.quantity(product);
-        setText(meta, [
-          metaFor(product),
-          product.multibuy && `${product.multibuy.qty} for ${dollars(product.multibuy.cents)}`,
-          dollars(totalCents([{ product, quantity: entry.quantity }])),
-          held && `${amount(product, held)} already in trolley`,
-        ].filter(Boolean).join(' · '));
-        setText(count, amount(product, entry.quantity));
-      };
-      entry.node = el(
-        'li',
-        {},
-        entry.tick,
-        photo,
-        el('div', {}, el('span', { class: 'asked' }, row.text, row.staple ? ' · probably in your cupboard' : ''), select, meta),
-        el('span', { class: 'step soft' }, el('button', { type: 'button', onclick: () => step(-1), 'aria-label': 'Less' }, '−'), count, el('button', { type: 'button', onclick: () => step(1), 'aria-label': 'More' }, '+')),
-      );
-      entry.draw = draw;
-      return entry;
-    });
-
-    add.addEventListener('click', async () => {
-      if (adding || add.disabled) return;
-      adding = true;
-      const { changes } = plan(chosen());
-      setText(add, changes.length ? 'Adding to your trolley…' : 'Saving your list…');
-      // Put unsearched lines first so misses cannot block the next batch.
-      const left = [...remaining, ...missed];
-      for (const field of panel.body.querySelectorAll('button, input, select, textarea')) field.disabled = true;
-      const failed = await applyChanges(changes);
-      for (const { product, quantity } of failed) left.push(product.perKg ? `${quantity}kg ${product.name}` : `${quantity} x ${product.name}`);
-      const current = draft(panel.retailer);
-      // A reopened list may have been edited while these writes were in flight.
-      // Carry its older leftovers into the next result without changing its text.
-      if (current === submitted) {
-        const value = [...left, current.extra].filter(Boolean).join('\n');
-        saveDraft(panel.retailer, value, value);
-      } else if (left.length) {
-        current.extra = [current.extra, ...left].filter(Boolean).join('\n');
-        persist(panel.retailer);
-      }
-      if (panel.current()) dialog.close();
-      const count = changes.length - failed.length;
-      const added = changes.length ? `Added ${count} ${count === 1 ? 'item' : 'items'}.` : '';
-      const kept = left.length ? `Kept ${left.length} on your shopping list.` : '';
-      toast([added, kept].filter(Boolean).join(' '));
-    });
-
-    const hasUsual = rows.some((row) => row.options.some((option) => option.usual));
-    const node = el(
-      'div',
-      { class: 'listReview' },
-      el('h3', {}, title ?? 'Check these are right'),
-      remaining.length > 0 && note(`Showing the first ${rows.length} items. The next ${remaining.length} will stay on your list for the next search.`),
-      title ? note('One pack of each to start with. Check the amounts against the recipe.') : hasUsual && note('★ marks things you have bought before.'),
-      el('ul', { class: 'picks' }, entries.map((entry) => entry.node)),
-      el('div', { class: 'listAction' }, add),
-    );
-    // A product opened from this review can change the trolley. The view
-    // owns the callback so that closing or editing the list releases it.
-    node.refresh = () => {
-      if (adding) return;
-      for (const entry of entries) entry.draw?.();
-      update();
-    };
-    node.refresh();
-    return node;
-  }
+  const close = () => dialog.close();
+  const compare = createCompare({ open, trolley, openDetail, storeNote, state, shopAt, close });
+  const shoppingList = createShoppingList({ open, close, trolley, state, peek, applyChanges, storeNote, shopAt });
+  const take = createTake({ open, trolley, state, storeLabel, departments });
 
   // ---------------------------------------------------------------- bundles
 
@@ -322,7 +122,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     function draw(all, problem) {
       if (!panel.current()) return;
       list.replaceChildren(
-        problem ? warn(problem) : '',
+        problem ? warn(plainly(problem, NAMES[panel.retailer])) : '',
         all.length ? el('ul', { class: 'cards' }, all.map(row)) : note('No bundles yet. Fill your trolley with the things that go together, then save it under a name.'),
       );
     }
@@ -330,7 +130,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     panel.body.replaceChildren(note('Groups of things you add together, in one click.'), form, list);
     Promise.all([call('bundles', panel.retailer), trolley.ensure(panel.retailer)]).then(
       ([{ bundles: all, problem }]) => draw(all, problem),
-      (error) => list.replaceChildren(warn(error.message)),
+      (error) => list.replaceChildren(warn(plainly(error.message, NAMES[panel.retailer]))),
     );
   }
 
@@ -344,7 +144,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
       if (!panel.current()) return;
       const sorted = [...all].sort((a, b) => b.hit - a.hit);
       list.replaceChildren(
-        problem ? warn(problem) : '',
+        problem ? warn(plainly(problem, NAMES[panel.retailer])) : '',
         sorted.length
           ? el(
               'ul',
@@ -371,7 +171,7 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
     }
 
     panel.body.replaceChildren(note('GCC checks these every few hours while it is open, and sends a notification when one reaches your price.'), list);
-    call('watches', panel.retailer).then(({ watches: all, problem }) => draw(all, problem), (error) => list.replaceChildren(warn(error.message)));
+    call('watches', panel.retailer).then(({ watches: all, problem }) => draw(all, problem), (error) => list.replaceChildren(warn(plainly(error.message, NAMES[panel.retailer]))));
   }
 
   // ---------------------------------------------------------------- dietary needs
@@ -445,5 +245,5 @@ export function createTools({ state, trolley, openDetail, onDiet, onFilters, sto
   }
 
   const onTrolley = () => dialog.querySelector('.listReview')?.refresh();
-  return { shoppingList, bundles, watches, compare, swaps, diet, filters, onTrolley };
+  return { shoppingList: () => shoppingList(), bundles, watches, compare, swaps, take, diet, filters, onTrolley };
 }

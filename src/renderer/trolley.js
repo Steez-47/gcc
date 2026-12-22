@@ -6,9 +6,11 @@
 import { dealText, multibuyNudges, priceLines } from '../core/pricing.js';
 import { CLEARANCE, comparisonStores, SHOP_NAMES } from '../core/shops.js';
 import { hasEach, inUnit, nearestQuantity, quantityIn } from '../core/units.js';
+import { metaFor } from './dialogs.js';
+import { createStepper, showCount } from './stepper.js';
 import { createTrolleyFind } from './trolley-find.js';
 import { createTrolleyMemory } from './trolley-memory.js';
-import { $, NAMES, amount, call, centsFrom, dollars, el, icon, isOutage, keepIn, picture, price, setText, toast } from './ui.js';
+import { $, NAMES, call, centsFrom, dollars, el, icon, isOutage, keepIn, picture, price, setText, toast } from './ui.js';
 
 const BY_ITEM = 'boughtByItem';
 const BY_ITEM_LIMIT = 200;
@@ -29,7 +31,7 @@ const nudgeText = ({ need, extraCents, deal }) => {
   return `${dealText(deal)}: add ${need} more for ${dollars(extraCents)}`;
 };
 
-export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChanged, onSwaps, onBundles, onCompare, extra = () => null }) {
+export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChanged, onSwaps, onBundles, onCompare, onTake, extra = () => null }) {
   const views = { woolworths: null, newworld: null, [CLEARANCE]: null };
   const lineMaps = { woolworths: new Map(), newworld: new Map(), [CLEARANCE]: new Map() };
   const latest = { woolworths: 0, newworld: 0, [CLEARANCE]: 0 };
@@ -241,24 +243,42 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     return node;
   }
 
-  // Only replay the number transition when the displayed amount changes.
-  function showCount(node, value) {
-    if (node.textContent !== value) node.replaceChildren(el('span', {}, value));
+  /**
+   * Takes a line out, with Undo. Each removal can be undone on its own, whatever
+   * has been removed since.
+   */
+  function removeLine(product) {
+    const session = views[product.retailer].account.session;
+    const had = held(product);
+    const bundle = memory.bundles(product.retailer)?.get(product.id);
+    toast(`Removed ${product.name}`, {
+      label: 'Undo',
+      run: () => {
+        if (session !== views[product.retailer].account.session) return toast('The account has changed. Could not undo removal.');
+        restoreAtLeast(product, had, bundle);
+        // It comes back at the end of the list, which may be out of sight.
+        const lists = [rows, ...panel.open.shops.map((group) => group.rows)];
+        const key = bundle ? bundleKey(product.retailer, bundle) : keyOf(product);
+        queueMicrotask(() => lists.find((list) => list.has(key))?.get(key).node.scrollIntoView({ block: 'nearest' }));
+      },
+    });
+    return setQuantity(product, 0);
   }
 
   /** A − quantity + pill. `current` returns the product it stands for. */
-  function stepper(current) {
-    const count = el('b');
-    const node = el(
-      'span',
-      { class: 'step' },
-      el('button', { type: 'button', onclick: () => less(current()), 'aria-label': `Remove ${current().name}` }, '−'),
-      count,
-      el('button', { type: 'button', onclick: () => more(current()), 'aria-label': `Add more ${current().name}` }, '+'),
-    );
-    node.refresh = () => showCount(count, amount(chosen(current()), held(current())));
-    node.refresh();
-    return node;
+  function stepper(current, { inRow = false } = {}) {
+    return createStepper({
+      product: () => chosen(current()),
+      quantity: () => held(current()),
+      press(direction) {
+        if (direction > 0) return more(current());
+        const product = chosen(current());
+        // On a shelf + is still there to add it again. In the trolley the line goes.
+        const last = Number((held(product) - product.qtyStep).toFixed(3)) < product.qtyMin - 0.0001;
+        return inRow && last ? removeLine(lineFor(product)?.product ?? product) : less(product);
+      },
+      set: (quantity) => (quantity ? setQuantity(chosen(current()), quantity) : removeLine(lineFor(current())?.product ?? chosen(current()))),
+    });
   }
 
   function fill(holder, product) {
@@ -454,6 +474,7 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
         el('button', { onclick: onSwaps, title: 'Find cheaper swaps' }, icon('swap'), 'Swaps'),
         compare,
         el('button', { onclick: onBundles, title: 'Save as a bundle to add again' }, icon('bundle'), 'Bundle'),
+        el('button', { onclick: onTake, title: 'Print or copy this trolley as a list to take shopping' }, icon('print'), 'Print'),
       ),
     };
     open.go.addEventListener('click', () => checkout(state.retailer));
@@ -555,7 +576,8 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
     const row = { product: line.product };
     const name = el('div', { class: 'lnName' });
     const total = el('b');
-    const steps = stepper(() => row.product);
+    const size = el('small', { class: 'lnSize ell' });
+    const steps = stepper(() => row.product, { inRow: true });
     let units, hint, old, gone, shown;
     const later = el('button', {
       type: 'button', class: 'bin later', title: 'Save for later',
@@ -565,27 +587,10 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       type: 'button',
       class: 'bin',
       title: 'Remove from trolley',
-      onclick: () => {
-        const product = row.product;
-        const session = views[product.retailer].account.session;
-        const had = held(product);
-        const bundle = memory.bundles(product.retailer).get(product.id);
-        setQuantity(product, 0);
-        toast(`Removed ${product.name}`, {
-          label: 'Undo',
-          run: () => {
-            if (session !== views[product.retailer].account.session) return toast('The account has changed. Could not undo removal.');
-            restoreAtLeast(product, had, bundle);
-            // It comes back at the end of the list, which may be out of sight.
-            const lists = [rows, ...panel.open.shops.map((group) => group.rows)];
-            const key = bundle ? bundleKey(product.retailer, bundle) : keyOf(product);
-            queueMicrotask(() => lists.find((list) => list.has(key))?.get(key).node.scrollIntoView({ block: 'nearest' }));
-          },
-        });
-      },
+      onclick: () => removeLine(row.product),
     }, icon('bin'));
     const thumb = el('button', { class: 'thumb', onclick: () => openDetail(row.product) });
-    const tools = el('span', { class: 'lnTools' }, steps, remove, later);
+    const tools = el('span', { class: 'lnTools' }, steps, size, el('span', { class: 'lnAct' }, remove, later));
     const text = el('div', { class: 't' }, el('div', { class: 'lnCaption' }, name, total), tools);
     function warning(node, visible, message) {
       if (!visible) {
@@ -605,24 +610,27 @@ export function createTrolleyPanel({ state, openDetail, toggleFold, onStoreChang
       const before = shown?.product;
       row.product = product;
       const renamed = before?.name !== product.name;
-      const unitChanged = before?.perKg !== product.perKg || before?.each?.grams !== product.each?.grams;
+      const unitChanged = !before || before?.perKg !== product.perKg || before?.each?.grams !== product.each?.grams;
       if (renamed) {
         setText(name, product.name);
         name.title = product.name;
         thumb.setAttribute('aria-label', product.name);
         remove.setAttribute('aria-label', `Remove ${product.name} from the trolley`);
         later.setAttribute('aria-label', `Save ${product.name} for later`);
-        if (before) {
-          steps.firstChild.setAttribute('aria-label', `Remove ${product.name}`);
-          steps.lastChild.setAttribute('aria-label', `Add more ${product.name}`);
-        }
       }
       if (!before || before.image !== product.image) thumb.replaceChildren(picture(product.image, '', 48));
       if (shown?.totalCents !== next.totalCents) setText(total, dollars(next.totalCents));
-      if (unitChanged || shown?.quantity !== next.quantity) steps.refresh();
+      if (renamed || unitChanged || shown?.quantity !== next.quantity) steps.refresh();
+      // Names alone do not tell a 1 L milk from a 3 L one. Something with a kg / ea
+      // switch has no pack, and no room.
+      if (unitChanged || before.size !== product.size || before.priceCents !== product.priceCents) {
+        const rate = product.priceCents > 0 ? `${dollars(product.priceCents)}/kg` : '';
+        setText(size, hasEach(product) ? '' : product.perKg ? rate : (product.size ?? ''));
+        size.title = metaFor(product);
+      }
       if (hasEach(product) && !units) {
         units = unitSwitch(() => row.product);
-        remove.before(units);
+        size.before(units);
       }
       if (units && (renamed || unitChanged)) {
         units.hidden = !hasEach(product);
