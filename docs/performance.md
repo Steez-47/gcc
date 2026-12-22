@@ -3,7 +3,7 @@
 GCC is meant to run well on an old laptop with 8 GB of memory. This page says what
 was measured, what changed and how to measure it again.
 
-## Opening GCC again (unreleased, after 3.1.0)
+## GCC 3.2.0: opening it again
 
 Compared with 3.1.0, old and new taking turns, medians of five runs for
 reopening, three for a first launch and nine for the AppImage. The store is the

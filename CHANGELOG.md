@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/). Nightly builds are not listed
 
 In Nightly builds, not yet in a release.
 
+## [3.2.0] - 2026-12-22
+
 ### Added
 
 - **Price at every store:** see what your shopping list costs at each store side by side, change any match, then carry on at the store you choose.
@@ -159,7 +161,8 @@ In Nightly builds, not yet in a release.
   store.
 - CSV and JSON export.
 
-[Unreleased]: https://github.com/Steez-47/gcc/compare/v3.1.0...main
+[Unreleased]: https://github.com/Steez-47/gcc/compare/v3.2.0...main
+[3.2.0]: https://github.com/Steez-47/gcc/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/Steez-47/gcc/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Steez-47/gcc/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/Steez-47/gcc/compare/v1.2.0...v2.0.0
