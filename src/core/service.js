@@ -67,6 +67,8 @@ export async function createService(
   const comparisonRefreshes = new Map();
   const savedRefreshes = new Map();
   const listCache = createMemo(null, { max: LIST_CACHE_MAX, ttlMs: LIST_CACHE_TTL_MS });
+  // Pricing a recipe at every store reads the page once.
+  const recipes = createMemo((address) => readRecipe(address), { max: 4 });
   const detailCache = createMemo(null, { max: DETAIL_CACHE_MAX, ttlMs: DETAIL_CACHE_TTL_MS });
   // `retailer` stays null until the shopper has picked where to shop.
   // `storePicked` marks a location chosen in the app, which a store account does not override.
@@ -476,7 +478,7 @@ export async function createService(
       let title = null;
       let entries;
       if (isLink(text?.trim())) {
-        const recipe = await readRecipe(text.trim());
+        const recipe = await recipes.get(text.trim());
         title = recipe.title;
         entries = recipe.ingredients.flatMap((line) => {
           const normal = normaliseMeasures(line);

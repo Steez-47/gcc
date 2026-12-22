@@ -87,6 +87,26 @@ export function nearestQuantity(product, quantity) {
   return Number((product.qtyMin + steps * product.qtyStep).toFixed(3));
 }
 
+const MOST_KG = 99;
+const MOST_ITEMS = 999;
+
+/**
+ * An amount of `product` as somebody types it: "3", or for loose food "1.5",
+ * "1,5 kg" or "750g". Zero means none of it. Null when it is not an amount.
+ */
+export function parseQuantity(product, text) {
+  const found = /^\s*(\d+(?:[.,]\d+)?|[.,]\d+)\s*(kg|g|ea|each)?\s*$/i.exec(String(text));
+  if (!found) return null;
+  const number = Number(found[1].replace(',', '.'));
+  const unit = found[2]?.toLowerCase();
+  const weight = unit === 'kg' || unit === 'g';
+  if (unit && weight !== Boolean(product.perKg)) return null;
+  // Nobody means 500 kg of mince.
+  const grams = product.perKg && (unit === 'g' || (!unit && number >= 50));
+  const quantity = grams ? number / 1000 : number;
+  return quantity <= (product.perKg ? MOST_KG : MOST_ITEMS) ? quantity : null;
+}
+
 const SMALL_PACK = 500; // grams
 
 /**

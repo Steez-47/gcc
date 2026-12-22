@@ -24,7 +24,7 @@ export function normaliseMeasures(text) {
 }
 
 export function parseLine(line) {
-  let text = line.replace(/^\s*([-*•▪◦–]|\[[ xX]?\]|\d+(?:\)|\.(?!\d)))\s*/, '').replace(/^\[[ xX]?\]\s*/, '').trim();
+  let text = line.replace(/^\s*([-*•▪◦–☐☑☒]|\[[ xX]?\]|\d+(?:\)|\.(?!\d)))\s*/, '').replace(/^\[[ xX]?\]\s*/, '').trim();
   if (!text || text.endsWith(':')) return null;
   const original = text;
   text = normaliseMeasures(text);
@@ -61,6 +61,22 @@ export const parseList = (text) => String(text ?? '').split(/\r?\n|;|(?<!\d),|,(
 const stem = (word) => word.toLowerCase().replace(/(ies)$/, 'y').replace(/(oes)$/, 'o').replace(/s$/, '');
 const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
 
+const TOP = 5; // how many of the store's own first results are looked at
+
+/**
+ * The word that says what the thing is. It is usually the last: "cooking salt" is
+ * salt, not sauce. But a store may call it something else, as with toilet paper,
+ * which is sold as toilet tissue. If the store's first results all have another
+ * of the words and none has the last, that other word is the one to go by.
+ */
+function mainWord(wanted, names) {
+  const top = names.slice(0, TOP);
+  const last = wanted.at(-1);
+  const has = (word) => top.filter((name) => name.some((other) => other.startsWith(word))).length;
+  if (wanted.length < 2 || top.length < 2 || has(last)) return last;
+  return wanted.find((word) => has(word) === top.length) ?? last;
+}
+
 /**
  * Orders search results for one list entry: things you buy first, then names
  * that contain every word, with the size asked for, in the store's own order.
@@ -69,9 +85,12 @@ const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boo
 export function rankChoices(entry, results, usualIds = new Set(), { count = 6, addedIds = new Set() } = {}) {
   const wanted = wordsOf(entry.query);
   const keepClaims = /\b(no|reduced|low|less)\b/i.test(entry.query);
-  const scored = results.filter(available).map((product, position) => {
-    // "No Added Salt" tomato paste is not an answer to "salt".
-    const name = wordsOf(keepClaims ? product.name : product.name.replace(CLAIMS, ' '));
+  const onSale = results.filter(available);
+  // "No Added Salt" tomato paste is not an answer to "salt".
+  const names = onSale.map((product) => wordsOf(keepClaims ? product.name : product.name.replace(CLAIMS, ' ')));
+  const main = mainWord(wanted, names);
+  const scored = onSale.map((product, position) => {
+    const name = names[position];
     const hits = wanted.filter((word) => name.some((other) => other === word || other.startsWith(word))).length;
     const size = parseSize(product.size);
     // A recipe says how much it uses, which says little about which pack.
@@ -85,8 +104,7 @@ export function rankChoices(entry, results, usualIds = new Set(), { count = 6, a
       (all && (usualIds.has(product.id) || product.boughtBefore) ? 4 : all && addedIds.has(product.id) ? 1 : 0) +
       (sizeFits ? 2 : 0) +
       (ends ? 1 : 0) +
-      // The last word is the thing itself: "cooking salt" is salt, not sauce.
-      (wanted.length > 1 && name.some((other) => other.startsWith(wanted.at(-1))) ? 1.5 : 0) -
+      (wanted.length > 1 && name.some((other) => other.startsWith(main)) ? 1.5 : 0) -
       position * 0.08;
     return { product, score, usual: usualIds.has(product.id) };
   });
